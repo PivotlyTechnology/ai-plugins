@@ -1,0 +1,100 @@
+import React, { useEffect, useState } from 'react';
+import { Stack, Title, Text, Loader, Alert, Button, Group } from '@mantine/core';
+import { resolvePage, pageActions } from '../pivotly/api/resolve';
+import { coreDataRead } from '../pivotly/api/records';
+import { executeView } from '../pivotly/api/views';
+import PAGE_FIELDS from '../pivotly/pageFields.json';
+import { DataTable } from '../components/DataTable';
+import { RecordCrud } from '../components/RecordCrud';
+
+// Default page. Domain source + record_* actions → full RecordCrud (paged list, search, typed
+// create/edit form, delete). Otherwise a read-only table, with every action shown disabled. The typed
+// field specs (name, label, type, required, picklist / options / fk) and the search field come from
+// src/pivotly/pageFields.json, keyed by page_slug, in live and preview mode alike (the page resolve
+// carries none); a page it does not list shows its source's read_attributes as text fields.
+const RECORD_TYPES = new Set(['record_insert', 'record_update', 'record_delete']);
+const isRecordAction = (a) => RECORD_TYPES.has(a.action_type);
+const NON_RECORD_TITLE = 'Non-record action — needs its run endpoint';
+const NO_DOMAIN_TITLE = 'Record action — needs a readable domain source on this page';
+
+// The page's field specs and search field: its pageFields.json entry, else text fields named by the
+// source's read_attributes; the search field defaults to the first text field.
+function pageSpec(pageSlug, src) {
+  const entry = Object.hasOwn(PAGE_FIELDS, pageSlug) ? PAGE_FIELDS[pageSlug] : null;
+  const listed = Array.isArray(entry?.fields) && entry.fields.length > 0;
+  const fields = listed ? entry.fields : (src?.read_attributes || []).map((n) => ({ name: n, type: 'text' }));
+  const searchField = entry?.searchField || fields.find((f) => (f.type || 'text').toLowerCase() === 'text')?.name;
+  return { fields, searchField };
+}
+
+export function GenericPage({ pageSlug }) {
+  const [s, setS] = useState({ loading: true, error: null, page: null, dataAccess: [], actions: [] });
+  const [grid, setGrid] = useState({ rows: [], columns: [], loading: false });
+
+  useEffect(() => {
+    let alive = true;
+    // Fire-and-forget: the body catches its own errors, and `alive` drops results after unmount.
+    void (async () => {
+      try {
+        const d = await resolvePage(pageSlug);
+        if (!alive) return;
+        setS({ loading: false, error: null, page: d.page || null, dataAccess: d.data_access || [], actions: pageActions(d) });
+      } catch (error) { if (alive) setS((x) => ({ ...x, loading: false, error: error.message || String(error) })); }
+    })();
+    return () => { alive = false; };
+  }, [pageSlug]);
+
+  const da = s.dataAccess || [];
+  const domainSrc = da.find((x) => x.source_type === 'domain' && x.read);
+  const viewSrc = da.find((x) => x.source_type === 'view' && x.read);
+  const recordActions = (s.actions || []).filter(isRecordAction);
+  const useCrud = domainSrc && recordActions.length > 0;
+  const { fields, searchField } = pageSpec(pageSlug, domainSrc || viewSrc);
+
+  useEffect(() => {
+    if (s.loading || s.error || useCrud) return;
+    const src = domainSrc || viewSrc;
+    if (!src) return;
+    let alive = true;
+    void (async () => {
+      setGrid((g) => ({ ...g, columns: fields, loading: true }));
+      try {
+        const { rows } = src.source_type === 'domain'
+          ? await coreDataRead({ domain: src.domain, system: src.system, limit: 25, offset: 0, count_mode: 'auto' })
+          : await executeView(src.source_slug, {});
+        if (alive) setGrid({ rows, columns: fields, loading: false });
+      } catch (error) { if (alive) setS((x) => ({ ...x, error: error.message || String(error) })); }
+    })();
+    return () => { alive = false; };
+  }, [s.loading, s.error, pageSlug, useCrud]);
+
+  if (s.loading) return <Loader />;
+  if (s.error) return <Alert color="red" title="Failed to load page">{s.error}</Alert>;
+
+  let gridBody;
+  if (grid.loading) gridBody = <Loader />;
+  else if (grid.columns.length || grid.rows.length) gridBody = <DataTable columns={grid.columns} rows={grid.rows} />;
+  else gridBody = <Text c="dimmed">No readable data source for this page yet.</Text>;
+
+  return (
+    <Stack>
+      <Title order={3}>{s.page?.identity?.name || pageSlug}</Title>
+      {s.page?.identity?.description && <Text c="dimmed">{s.page.identity.description}</Text>}
+      {useCrud ? (
+        <RecordCrud domain={domainSrc.domain} system={domainSrc.system} fields={fields} actions={s.actions} searchField={searchField} />
+      ) : (
+        <>
+          {/* As RecordCrud shows a non-record action: disabled, since nothing here can run it. */}
+          {s.actions.length > 0 && (
+            <Group>
+              {s.actions.map((a) => (
+                <Button key={a.action_key} disabled variant="default" title={isRecordAction(a) ? NO_DOMAIN_TITLE : NON_RECORD_TITLE}>{a.action_key}</Button>
+              ))}
+            </Group>
+          )}
+          {gridBody}
+        </>
+      )}
+    </Stack>
+  );
+}

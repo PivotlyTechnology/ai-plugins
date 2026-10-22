@@ -1,0 +1,17 @@
+{
+  "_note": "Declared app surface (the trace-back record). Add one entry to pages[] for EVERY page the app builds. The navigation is NOT built from it: App.jsx renders the pages the app resolves (app.pages, visible ones, by display_order). scripts/check_surface.py diffs pages[] against the app / app_page manifests, and in preview App.jsx shows a drift alert when pages[] and the resolved pages differ.",
+  "_example_entry": {
+    "page_slug": "apg-orders",
+    "path": "/orders",
+    "required_claims": ["apg-orders.view"],
+    "reads": [
+      { "kind": "domain", "slug": "orders" },
+      { "kind": "picklist", "slug": "order-status" },
+      { "kind": "view", "slug": "orders-by-region" }
+    ],
+    "writes": [{ "domain": "orders" }]
+  },
+  "pages": [],
+  "_multi_tenant_note": "multi_tenant_domains: every domain the app reads or writes whose schema has multi_tenant: true, or whose FK targets such a domain. The Core Data helpers add parameters.tenant_id (VITE_PIVOTLY_DATA_TENANT_ID, else VITE_PIVOTLY_TENANT_ID) for these domains only; the build and verify fail when one is listed and no tenant is baked.",
+  "multi_tenant_domains": []
+}
