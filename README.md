@@ -1,2 +1,19 @@
-# ai-plugins
-Pivotly Technology AI tool plugins, extensions, etc...
+# Pivotly client setup
+
+@pivotly/plugin 0.1.0 · sha256:d192a778084b
+
+Pinned to https://dev.mcp.pivotly.com/mcp — nothing to set.
+
+Sign-in happens in your client: on the first connection it opens a browser window from
+the server's sign-in challenge. There is no token to set. The server calls the Pivotly
+API On-Behalf-Of you (`PIVOTLY_AUTH_MODE=obo` in its env).
+
+## Install
+
+**Claude Code plugin**
+
+```bash
+claude plugin marketplace add . && claude plugin install pivotly
+```
+
+Skills: hello-world, manage-app, manage-app-page, manage-data-extension, manage-data-view, manage-domain, manage-files, manage-form, manage-picklist, manage-prompt, manage-report, manage-script, manage-system, manage-template, transact-core-data, write-script
