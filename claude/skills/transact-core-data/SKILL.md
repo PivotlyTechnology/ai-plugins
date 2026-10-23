@@ -1,6 +1,6 @@
 ---
 name: transact-core-data
-description: "Read and write the records inside published Pivotly domains through the MCP tool operation_core-data: insert, update, upsert, soft delete, purge (hard delete), undelete, link a source reference, bundles of up to 1000 writes and related child writes, plus following up on queued write transactions and uploading, listing or removing record attachments. Use it whenever someone wants the actual data in a Pivotly domain rather than its definition, even without naming Pivotly, e.g. add a customer record, update the status of order C-1001, upsert these rows, show me active customers created this year, how many orders are open, delete that record, restore the deleted record, did my async write go through, why did the write fail with TARGET_NOT_FOUND, attach this PDF to the record, what files are on this record, remove that attachment."
+description: Read and write the records inside published Pivotly domains through the MCP tool operation_core-data. It reads records with filters, paging, counts and related-record expansion; inserts, updates, upserts, soft deletes, purges (permanent delete), undeletes and links a source reference; runs related child writes and all-or-nothing bundles of up to 1000 writes; follows up on queued write transactions; and uploads, lists or removes record attachments. Use it whenever someone wants the actual data in a Pivotly domain rather than its definition, even without naming Pivotly, e.g. add a customer record, update the status of order C-1001, show me active customers created this year, how many orders are open, delete that record, restore the deleted record, purge it for good, did my async write go through, why did the write fail with TARGET_NOT_FOUND, attach this PDF to the record, what files are on this record.
 category: core
 ---
 
@@ -14,27 +14,133 @@ Everything here is drawn from the internal Core Data API reference (`doc_revisio
 
 ## Safety / confirmation policy
 
-These rules apply to every call. They are repeated at each ⚠️ step because they are easy to skip mid-task.
+- **Never write without a yes.** Every call that changes data needs its own confirmation through the Review card: `write` (any `operation`: `insert`, `update`, `upsert`, `delete`, `undelete`, `purge`, `link`, a bundle, `_expands` child writes), `save_attachment` and `delete_attachment`. `read`, `list_transactions`, `get_transaction` and `list_attachments` run without asking.
+- **Every ⚠️ step renders the Review card with `show_widget`; Markdown only when that tool is unavailable or the call fails.** Then end the turn and wait.
+- **One confirmation covers one call.** "Add the customer and attach the PDF" is two cards: the `write`, report its result (with the new `core_record_id`), then the `save_attachment` card. A switch of operation after an error (insert failed with `INVALID_INSERT_TARGET`, so upsert instead) is a new card.
+- **There is no draft.** A `synchronous` write is live when the call returns. A queued write (`asynchronous`, `batch`) goes live when the background run executes it, possibly minutes later, with no further chance to stop it through this tool. Say so on the card.
+- **Never advance unasked.** After a write, report the outcome and offer the next step (read back, attach, poll); don't run another write.
+- **Resolve every value before the card.** `domain`, `system`, `tenant_id` (multi-tenant domains), the target id or unique key, and attribute values are asked for first; the card shows the exact payload that will be sent, never a placeholder.
+- **⚠️⚠️ irreversible or wide-reaching:** `purge` (or `delete` + `hard_delete: true`); `delete` with `core_record_id` (removes the record's attachments first, kept even if the delete fails); `delete_attachment` (can detach the file from every other record). Their cards carry a warning line and a risk-naming button.
+- Don't choose `staged` or `seeded` latency, `suppress_events`, `force_fww_override`, `enforce_not_null: false`, or `_parameters.user_id` / `_parameters.override_transaction_policy` in bundle elements or `_expands` items unless the user asks for that exact thing; when they do, put it on the card's warning line.
+- Authentication is handled by the MCP connection. Never ask for, accept or paste a token.
 
-1. **Only the MCP tool.** Use `operation_core-data` and nothing else. Never call the REST API directly, never build URLs, and never ask for or pass tokens, hosts, keys or headers. `x-tenant-id` and `x-app-slug` are request headers of the MCP connection, **not tool inputs**.
-2. **Reads need no confirmation**: `read`, `list_transactions`, `get_transaction`, `list_attachments`.
-3. **Every write needs its own explicit yes, per call.** That covers `write` (any record operation), `save_attachment` and `delete_attachment`. One yes covers exactly one call. "Insert it and attach the file" is two gates. "Delete it and then purge it" is two gates. Never chain a second write on a yes you got for the first.
-4. **Hard delete needs a second confirmation.** For `operation: "purge"`, or `operation: "delete"` with `hard_delete: true` anywhere (top level, a bundle element's `_parameters`, or an `_expands` child's `_parameters`): after the first yes, ask again, naming the domain and each record (`core_record_id` or the unique-key values) that will be permanently removed. Only a second, separate yes sends the call.
-5. **Delete with `core_record_id` removes attachments first.** When confirming any `operation: "delete"` that carries `core_record_id` (with or without `hard_delete`), say: "This first removes every attachment of this record in `<domain>`, before the write runs. That removal stays even if the write is refused, fails, or is only queued." (`operation: "purge"` does not run this pre-step.)
-6. **Never set these:** `_parameters.user_id` or `_parameters.override_transaction_policy` (in bundle elements or `_expands` children). They make a write run as another user or skip rule sets without any right check. The top-level `user_id` is server-set; never send it.
-7. **Defaults this skill chose** (these are not platform defaults; `latency` has no platform default):
-   - `latency: "synchronous"`. Use `asynchronous` or `batch` only when the user asks for queued or background processing. Use `staged` (parked, never executed) or `seeded` (recorded only, never executed) only on an explicit request that names them.
-   - Never send `suppress_events: true` unless the user asks for no events. It needs the suppress-events right; without it the call fails 403 `EVENT_SUPPRESS_DENIED` with side effects kept.
-8. **Never invent** `domain`, `system`, `tenant_id`, record ids (`core_record_id`, `file_id`, transaction `id`), attribute names or attribute values. Take them from the user or from a prior tool result. If one is missing, ask.
-9. **Never retry a failed write unchanged.** Report the failure (`error_code`, `message`, and what the doc says was kept), then propose a changed call. That proposal is a new gate.
-10. **Writes take effect immediately.** There is no draft or review stage for records. A synchronous write is live when it returns. A queued write is not done when it returns 202. Never report "done" until the outcome has been verified (Workflow D).
+## Review card
 
-**How a confirmation preview looks.** Every ⚠️ gate uses this format:
+Every ⚠️ step shows this card and waits for the reply. Never call the tool before it.
 
-- First, say in plain words what will change: the operation, the domain, the target record(s), and anything permanent (purge, attachment removal, file-entry deletion).
-- Then show the exact call in a fenced `json` block, pretty-printed: 2-space indent, one key per line, one array element per line. Show `operation` and `args` exactly as they will be sent. Never put JSON inline in a sentence or collapse it onto one line.
-- **Bulk writes** (a bundle `data` array, or `_expands` children): state the count of writes and that the bundle is all-or-nothing. Then show each element so it can be checked, either as one formatted object per element or as a table with one row per element (`# | operation | key | changed attributes`). Remember that `_expands` children are **not** all-or-nothing when the parent fails (see Pitfalls).
-- **Resolve gaps before the gate.** Ask for any unknown `system`, `tenant_id`, id or value first, then show the final payload. A preview never contains a `<placeholder>`. The approval asks one question: send *this* payload, yes or no.
+**Render procedure (required, in this order):**
+1. If `mcp__visualize__read_me` / `mcp__visualize__show_widget` are deferred, load both in one call: `ToolSearch` → `select:mcp__visualize__read_me,mcp__visualize__show_widget`.
+2. Once per conversation, call `read_me` with modules `["elicitation"]` and platform `desktop` (unless the client is mobile), silently.
+3. Call `show_widget` with the HTML card below and a specific `title` such as `review_upsert_customers_c1001` or `review_purge_orders_record`.
+4. End the turn. Don't restate the card in prose (one line at most, e.g. what happens on yes). Call the tool only after a button click or a reply.
+5. Only if those tools are neither loaded nor deferred, or `show_widget` fails, use the Markdown fallback. Never put `<details>` or HTML in the fallback.
+
+**What the card shows per write**
+- Header title: domain + target ("customers · C-1001", "6 order records", "contract.pdf → customers record"). Subtitle: `{what happens} · {latency in plain words}`.
+- Summary "Field" | "New value" for single writes: one row per attribute in `data`. For `update`, show "old → new" when you read the record first. For delete/undelete/purge/link: "Setting" | "Value" with domain, system, how the target is found, the target's key values.
+- Bulk (bundle): title has the count and "all-or-nothing"; "Record" | "Details", one row per element (key attribute | other values | element operation if overridden), up to ~20 rows, the rest in *All settings*; JSON holds every element.
+- Settings line: system, tenant, latency, `return_record`.
+- Warning line when: permanent (`purge`), attachments removed (`delete` with `core_record_id`), file detached from other records (`delete_attachment`), queued (cannot be stopped), `_expands` (children inherit parent parameters), or any flag from the "unless the user asks" list.
+
+**Plain words** (visible summary and All settings only; Markdown preview and JSON keep exact names)
+| Source value | Say |
+|---|---|
+| `insert` / `update` / `upsert` | Add record / Change record (only listed fields) / Change if found, else add |
+| `delete` / `undelete` / `purge` / `link` | Soft delete (can be restored) / Restore deleted record / Delete permanently / Link a source reference |
+| `synchronous` | Runs now, result shown |
+| `asynchronous` / `batch` | Queued, runs in the background |
+| `staged` / `seeded` | Parked, never run by this API / Recorded as complete, never run |
+| `system: "core"` | Pivotly itself (no cross-references) |
+| `return_record: true` | Send back the stored record |
+| `hard_delete: true` | Delete permanently |
+| `enforce_not_null: false` | Required-field checks off |
+| `suppress_events: true` | No events from this write |
+| `version_token` | Version last seen |
+| `require_fww_lock: true` | Refuse if first-write-wins lock not held |
+| `source_change_ref` / `force_source_change: true` | Source change number / Apply even if not newer |
+| `""` or `null` as a value | Clear the field (stored empty) |
+| `_expands.<alias>` | Related <alias> records written with it |
+
+**Icon per object type** (Tabler outline): record writes → `ti-table`; delete/purge → `ti-trash`; undelete → `ti-restore`; link → `ti-link`; attachments → `ti-paperclip`.
+
+**Summary column headers:** single write → "Field" | "New value"; writes without attributes → "Setting" | "Value"; bundles → "Record" | "Details".
+
+**HTML card** (the `widget_code` for `show_widget`; theme colors only through CSS variables, font weights 400/500 only). Keep the `<style>` block and the closing `<script>` exactly as written; fill only the `{…}` parts:
+```html
+<style>
+.rc-panel{border:0.5px solid var(--border);border-radius:12px;padding:10px 14px;margin-top:8px;font-size:13px}
+.rc-panel summary{cursor:pointer}
+.rc-group{font-size:12px;color:var(--text-muted);margin:14px 0 6px;padding-bottom:4px;border-bottom:0.5px solid var(--border)}
+.rc-kv{display:grid;grid-template-columns:minmax(120px,1fr) 2fr;gap:6px 16px}
+.rc-kv .k{color:var(--text-secondary)}
+.rc-md{border-collapse:collapse;width:100%;margin-top:10px;font-size:12px}
+.rc-md th,.rc-md td{border:0.5px solid var(--border);padding:5px 8px;text-align:left;vertical-align:top}
+.rc-md th{background:var(--surface-1);font-weight:500}
+.rc-panel code{font-family:var(--font-mono);font-size:12px}
+.rc-json{font-family:var(--font-mono);font-size:12px;line-height:1.6;white-space:pre-wrap;word-break:break-word;margin:10px 0 0;padding:10px 12px;background:var(--surface-1);border-radius:var(--radius)}
+.rc-json .jk{color:var(--text-accent)}.rc-json .js{color:var(--text-success)}.rc-json .jn{color:var(--text-warning)}.rc-json .jb{color:var(--text-danger)}.rc-json .jp{color:var(--text-muted)}
+</style>
+<h2 class="sr-only">Review card for {operation} {target}.</h2>
+<div style="border:0.5px solid var(--border);border-radius:12px;padding:1rem 1.25rem">
+  <div style="display:flex;gap:12px;align-items:flex-start">
+    <i class="ti ti-{icon}" style="font-size:20px;margin-top:2px;color:var(--text-secondary)" aria-hidden="true"></i>
+    <div>
+      <p style="margin:0;font-weight:500">{Target display name}</p>
+      <p style="margin:0;font-size:13px;color:var(--text-secondary)">{What happens} · {latency in plain words}</p>
+    </div>
+  </div>
+  <div style="border-top:0.5px solid var(--border);margin:14px 0 12px"></div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;row-gap:8px;font-size:13px">
+    <span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">{Field}</span><span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">{New value}</span>
+    <span style="color:var(--text-secondary)">{Field label}</span><span style="font-weight:500">{value, or old → new}</span>
+  </div>
+  <p style="font-size:13px;color:var(--text-secondary);margin:14px 0 0">{System · tenant · latency, joined with ·}</p>
+  {only if permanent / irreversible / affects existing data:}
+  <p style="font-size:13px;color:var(--text-warning);margin:6px 0 0">{warning, one line}</p>
+  <div style="display:flex;gap:8px;margin-top:14px">
+    <button onclick="sendPrompt('Yes, {operation} {target}')">{Verb} {object} ↗</button>
+    <button onclick="sendPrompt('I want to change something in {target}')">Request changes ↗</button>
+  </div>
+</div>
+<details class="rc-panel"><summary>All settings</summary>
+  {repeat per group: Target, Parameters, Behaviour, Child writes}
+  <p class="rc-group">{Group}</p>
+  <div class="rc-kv"><span class="k">{Label}</span><span>{plain value, or <code>exact_id</code>}</span></div>
+</details>
+<details class="rc-panel"><summary>Markdown preview</summary>
+  {one table for data attributes (or one row per bundle element), columns = exact keys, "—" when unset:}
+  <table class="rc-md"><thead><tr><th>{exact key}</th></tr></thead><tbody><tr><td><code>{exact value}</code></td></tr></tbody></table>
+  {then the parameters:}
+  <table class="rc-md"><thead><tr><th>parameters key</th><th>value</th></tr></thead><tbody><tr><td><code>{key}</code></td><td><code>{value}</code></td></tr></tbody></table>
+</details>
+<details class="rc-panel"><summary>JSON</summary><pre class="rc-json">{exact operation + args, pretty-printed, 2-space indent, < and & escaped}</pre></details>
+<script>
+document.querySelectorAll('.rc-json').forEach(function(el){
+  var e=el.textContent.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+  el.innerHTML=e.replace(/("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|[{}\[\],]/g,function(m,s,c,l){
+    if(s)return c?'<span class="jk">'+s+'</span><span class="jp">'+c+'</span>':'<span class="js">'+s+'</span>';
+    if(l)return '<span class="jb">'+m+'</span>';
+    if(/^[{}\[\],]$/.test(m))return '<span class="jp">'+m+'</span>';
+    return '<span class="jn">'+m+'</span>';
+  });
+});
+</script>
+```
+Buttons: "Insert record ↗", "Update record ↗", "Upsert records ↗", "Soft delete record ↗", "Restore record ↗", "Link reference ↗", "Attach file ↗"; for ⚠️⚠️ name the risk: "Delete permanently ↗", "Delete record and its attachments ↗", "Remove attachment ↗". For `save_attachment`, never put the base64 content in the card: show file name, size and type, and in JSON replace `content_base64` with `"<base64 of {filename}, {n} bytes>"`, saying so.
+
+**Markdown fallback (only when the render procedure can't run):**
+> **{Target display name}**
+> {What happens} · {latency in plain words}
+>
+> | Field | New value |
+> |---|---|
+> | {Field label} | **{value}** |
+>
+> {system · tenant · latency} · {warning, if any}
+>
+> Reply **yes** to {verb} {object}, or **show settings** / **show markdown** / **show JSON** to see more.
+
+On request: settings as a two-column table (Setting | Value), markdown as Markdown tables with exact names in backticks, JSON in a fenced ` ```json ` block.
 
 ## Mental model
 
@@ -47,16 +153,17 @@ These rules apply to every call. They are repeated at each ⚠️ step because t
 
 ## Prerequisites
 
-- The Pivotly MCP server is connected and authorized. Clients see the tool as **`operation_core-data`** (no server prefix). If calls fail with 401 (`Missing bearer token`, `Token validation failed`, `Authenticated user was not found in IAM`), tell the user to reconnect or authorize the connector. Never ask for a token.
-- The target domain must be **published**, and **enabled** for writes.
-- The caller needs data-access rights for the domain in the chosen scope (§3.3): read; insert; update (also used by undelete); insert **and** update (upsert); delete; purge; suppress events. `link` needs no right. Rights are cached for up to 15 minutes.
-- Transactions need claim `transaction` with `list` or `view`. Attachments need claim `attachment` with `create`, `view` or `delete`. The claim scope comes from the connection's `x-tenant-id` / `x-app-slug` headers. If a claim is denied, report it; you cannot change it.
+- The Pivotly MCP connection is set up and authorized; the caller exists as a Pivotly user (else 401 `USER_NOT_IN_IAM`).
+- The domain is **published** and `enabled`. Domain definitions are managed with `config-item_domain`, not this tool.
+- Rights: `write`/`read` need data-access rights on the domain for the (`system`, `app_slug`, `tenant_id`) combination: read; insert; update (also undelete); insert **and** update (upsert); delete; purge; suppress events; `link` needs none. Rights are cached up to 15 minutes. Transactions need claim `transaction` + `list`/`view`; attachments need claim `attachment` + `create`/`view`/`delete`.
+- Tenant: for `write`/`read` it is `parameters.tenant_id` (required on multi-tenant domains). For transaction and attachment claim checks it comes from the MCP request's `x-tenant-id` header, which is not a tool input. No tool returns tenant ids: ask the user.
+- Never send `user_id` (server-set).
 
-## Tool: `operation_core-data`
+## Tool `operation_core-data`
 
-Input: `{ "operation": <enum>, "args": { … } }`. `operation` is required. `args` is omitted = `{}`. Results are the **raw API response** (§4 envelope).
+Call shape: `{ "operation": <one of 7>, "args": { … } }`. `operation` is required; `args` omitted = `{}`; unknown `args` keys are refused (schema `additionalProperties: false`). Results are the raw API response (envelope in Shared mechanics). The tool has no `outputSchema` and no `annotations`: shapes and side effects below come from the doc. Whether a failure comes back flagged as an MCP error result is not documented: always check `error`, `status`, `error_code` and `message` in the body.
 
-| `operation` | REST (§) | Side effects |
+| `operation` | Side effects | Gate |
 |---|---|---|
 | `write` | `POST /v3/core-data-write` (§10.1) | ⚠️ writes records; ⚠️⚠️ for `purge` / `hard_delete` |
 | `read` | `POST /v3/core-data-read` (§10.2) | read-only |
@@ -68,382 +175,235 @@ Input: `{ "operation": <enum>, "args": { … } }`. `operation` is required. `arg
 
 The listing has no `annotations` and no `outputSchema`. The side effects above come from the doc, and the output shapes below come from the doc's REST responses. **Not documented:** whether a failed call comes back as an MCP `isError` result or as a normal result carrying `"error": true`. Check both, then branch on `error_code` and `message`.
 
-### `write` ⚠️
+### write (§10.1) — ⚠️ confirm every call
 
-**Purpose:** create, change, remove, restore or cross-reference records.
+`args`: `{ "parameters": {…} !, "data": {…} | [ … ] }`. Resend `domain`, `system`, `operation`, `latency` on every call.
 
-**Side effects:** ⚠️ confirm every call. ⚠️⚠️ `purge`, or `delete` with `hard_delete: true`, is irreversible and needs the second confirmation. `delete` with `core_record_id` removes attachments first (policy rule 5).
+| `parameters` key | Type | Req. | Default | Notes |
+|---|---|---|---|---|
+| `domain` | string, minLength 1 | ! | — | lower-cased; must be published |
+| `system` | string | ! | — | non-empty; `core` = Pivotly itself (no cross-references) |
+| `operation` | enum `insert`, `update`, `upsert`, `delete`, `undelete`, `purge`, `link` | ! | — | case-sensitive |
+| `latency` | enum `synchronous`, `asynchronous`, `batch`, `staged`, `seeded` | ! | — | only `synchronous` returns the outcome (201); others 202 + `meta.tx_id` |
+| `tenant_id` | `""` or UUID (braces allowed) | ! on multi-tenant | none | `""` = none |
+| `app_slug` | string | ? | none | application scope for rights |
+| `core_record_id` | RFC 9562 UUID | ! `undelete`, `link` | none | target id; on insert becomes the new id |
+| `source_record_ref` | string | ! `link` | none | calling system's id for the record; `""`/`"null"` = none; `"0"` = no source reference; for `link` not `""`, `"0"` or `null` |
+| `hard_delete` | boolean | ? | `false` | with `delete` performs purge |
+| `version_token` | UUID, `""` or `"null"` | ? | none | first-write-wins check |
+| `require_fww_lock` | boolean | ? | `false` | `true`: 409 `FWW_LOCK_REQUIRED` instead of dropping fww attributes |
+| `force_fww_override` | boolean | ? | `false` | honoured only for `system` `core` |
+| `source_change_ref` | string | ? | none | compared as **text** (`"10"` < `"9"`) |
+| `force_source_change` | boolean | ? | `false` | apply even if not newer |
+| `enforce_not_null` | boolean | ? | `true` | `false`: no required checks on insert, metadata-only insert allowed |
+| `suppress_events` | boolean | ? | `false` | needs the suppress-events right (else 403 `EVENT_SUPPRESS_DENIED`) |
+| `return_record` | boolean | ? | `false` | `synchronous` only |
+| `parent_tx_id`, `bundle_id`, `group_id` | RFC 9562 UUID | ? | none | recorded on the transaction |
+| `bundle_seq` | integer | ? | none | recorded on the transaction |
+| `direct_write`, `enforce_unique`, `user_id` | — | — | — | ignored, not sent |
 
-`args`: `{ "parameters": {…}, "data": {…} | [ … ] }`. `parameters` is required. `data` is omitted = `{}`.
+Target by operation: `insert` none (a match is an error); `update`, `upsert`, `delete`, `purge` → `core_record_id`, else `source_record_ref`, else every value of a unique key in `data`; `upsert` with no match inserts; `undelete`, `link` → `core_record_id` only. `data` for delete/purge/undelete/link is ignored except unique-key values used to find the target.
 
-| `args.parameters` key | Type | Req. | Notes |
-|---|---|---|---|
-| `domain` | string, minLength 1 | ! | lower-cased; must be a published domain |
-| `system` | string | ! (non-empty) | from the user; `core` = the platform's own system |
-| `operation` | `insert` \| `update` \| `upsert` \| `delete` \| `undelete` \| `purge` \| `link` | ! | case-sensitive |
-| `latency` | `synchronous` \| `asynchronous` \| `batch` \| `staged` \| `seeded` | ! | case-sensitive; this skill uses `synchronous` (policy 7) |
-| `tenant_id` | `""` or lowercase UUID (braces allowed) | ! for multi-tenant domains | from the user |
-| `app_slug` | string | ? | application scope for rights |
-| `core_record_id` | RFC 9562 UUID | ! for `undelete`, `link` | target id; on insert it becomes the new id |
-| `source_record_ref` | string | ! for `link` | the calling system's id for the record; `"0"` = none; for `link` not `""`, `"0"` or `"null"` |
-| `hard_delete` | boolean | ? (default `false`) | with `delete`, performs `purge` ⚠️⚠️ |
-| `version_token` | UUID or `""`/`"null"` | ? | first-write-wins token last seen |
-| `require_fww_lock` | boolean | ? | `true`: fail 409 `FWW_LOCK_REQUIRED` instead of dropping first-write-wins attributes |
-| `force_fww_override` | boolean | ? | honoured only when `system` is `core` |
-| `source_change_ref` | string | ? | compared as **text** with the stored value (echo suppression) |
-| `force_source_change` | boolean | ? | apply even if `source_change_ref` is not newer |
-| `parent_tx_id`, `bundle_id`, `group_id` | RFC 9562 UUID | ? | recorded on the transaction |
-| `bundle_seq` | integer | ? | recorded on the transaction |
-| `enforce_not_null` | boolean | ? (default `true`) | `false` disables required-attribute / required foreign-key checks on insert |
-| `suppress_events` | boolean | ? | never unless asked (policy 7) |
-| `return_record` | boolean | ? | stored record in `data`; synchronous only |
-| `direct_write`, `enforce_unique`, `user_id` | — | — | ignored by the tool, not sent; never set them |
+`data` shapes: **object** = one write (partial on update: only sent attributes change; a value replaces the stored one wholesale; `""`/`null` clear it); may carry `_expands` (§ Shared mechanics). **Array** of 1–1000 objects = bundle: each element is plain data or `{ "_parameters": {…}, "_data": {…} }` (element `_parameters` merged over the request `parameters`, element wins); runs in order, synchronously; first failure rolls back every element.
 
-**Target identification** (update, upsert, delete, purge), in precedence order: `core_record_id`, then `source_record_ref` (cross-referenced domain, non-`core` system), then all values of at least one unique key in `data`. `undelete` and `link` use `core_record_id` only. `upsert` with no match inserts.
+**Output (synchronous 201).** `data`: insert/update/upsert `{id, core_record_id, <written attributes>}`; delete/purge `{id, core_record_id, "is_deleted": true}`; undelete the same (flag shows `true` although restored: read back to confirm); link `{id, core_record_id}`; bundle `{}`; with `return_record` `{record, read_view}`. `meta` keys that matter: `tx_id`, `core_record_id`, `requested_operation`, `transaction_type_performed`, `skipped`, `version_changed`, `version`, `subversion`, `version_token`, `records_processed`, `resolved_via`, `attachment_cleanup` (delete/purge), `policy_result`/`warnings` (rule sets). There is **no `result` key**: success = `message` (`inserted`, `updated`, `deleted`, `undeleted`, `link created`, `Purged base row and <n> <cross-reference> row(s).`, `BUNDLE_COMPLETED: all child transactions succeeded`, `… COMPOUND_COMPLETED: …`) with `skipped: false`.
 
-**`data` by operation:** insert takes the attributes, including every required one unless it has a default. update takes **only the attributes to change**; each value replaces the stored one wholesale, and `""` / `null` clear it. delete and purge ignore `data` except for unique-key values used to find the target. undelete and link ignore `data`. Bundle and `_expands` shapes are in Shared mechanics.
+**201 that wrote nothing** (report it, don't call it done): `No inputs were provided that match the domain schema` (attribute names wrong), `skipping because no writeable columns were being set` (no change or no write rights), `… warning. first write wins columns dropped from update: <attr>`, `source_change_ref already processed (…)`, `No operation: already deleted`, `No operation: not currently deleted`, `NOT_FOUND: No base row found for purge`, `no operation same`.
 
-**Output (synchronous, 201):**
-- `data`: `{id, core_record_id, <written attributes>}`. For delete, purge and undelete it is `{id, core_record_id, "is_deleted": true}`. Undelete also shows `true`; read the record back to confirm. A bundle returns `{}`. With `return_record` it is `{record, read_view}`.
-- `meta`: `tx_id`, `core_record_id`, `transaction_type_performed`, `skipped`, `version_changed`, `version`, `subversion`, `version_token`, `resolved_via`, `records_processed`, `attachment_cleanup` (delete/purge), `policy_result` / `warnings` / `violations` (rule sets), `return_record_unreadable` / `return_record_failed`.
-- `message`: `inserted`, `updated`, `deleted`, `undeleted`, `link created`, `Purged base row and <n> … row(s).`, `BUNDLE_COMPLETED: all child transactions succeeded`, `… COMPOUND_COMPLETED: parent and all expanded child transactions succeeded`.
+**Output (202).** `data` `{}`; `asynchronous`/`batch`: `message` `Transaction enqueued for background processing`, `meta.tx_id` → poll `get_transaction`. `staged`: `Transaction staged for deferred processing` (never executed). `seeded`: `Transaction seeded as complete` (never executed; result `error`).
 
-There is **no `result` key**. Tell the outcomes apart with `skipped`, `transaction_type_performed`, `version_changed` and `message`.
-
-**Output (queued, 202, `data` `{}`):** `asynchronous` / `batch` return `Transaction enqueued for background processing` with `meta.tx_id`. `staged` returns `Transaction staged for deferred processing`. `seeded` returns `Transaction seeded as complete`. Validation happens late: a queued write returns 202 **even when it will fail**, so poll it (Workflow D).
-
-**Non-error outcomes (201) to report, not hide:**
-
-| `message` | Meaning → next action |
+**Errors → next action** (branch on `error_code`, then `message`; most are HTTP 500)
+| Code / message | Next action |
 |---|---|
-| `No inputs were provided that match the domain schema` | no `data` key is an attribute; nothing written. Check the attribute names with the user. |
-| `skipping because no writeable columns were being set` | the values are unchanged, or the user may not write those columns |
-| `… first write wins columns dropped from update: <attr>…` | those attributes were not written. Offer a resend with `version_token` (new gate). |
-| `source_change_ref already processed (stored: …, inbound: …)` | skipped as an echo |
-| `No operation: already deleted` / `No operation: not currently deleted` / `NOT_FOUND: No base row found for purge` / `no operation same` | no-op; report it |
+| 400 `Schema validation` + `details[]` | fix the field named in `details[].field`; re-confirm if the payload changes |
+| `Internal server error` | check `latency` spelling (case-sensitive); else report |
+| embedded `CONFIG_NOT_FOUND: domain` (400) | domain name wrong or unpublished; ask |
+| embedded `TENANT_REQUIRED` (400) | ask for `tenant_id`, new card |
+| `domain disabled` | stop; the domain is disabled |
+| `insert_access denied`, `update_access denied`, `delete_access denied`, `purge_access denied`, `upsert requires insert and update access` | stop; caller lacks the right (changes can take 15 minutes to apply) |
+| `TARGET_NOT_FOUND` (404) | `read` to find the record; ask |
+| `DUPLICATE_ON_INSERT` / `INVALID_INSERT_TARGET` (409) | record exists; offer `update`/`upsert` (new card) |
+| `AMBIGUOUS_UNIQUE_TARGET` (400) | unique keys point at different records; ask which |
+| `XREF_PAIR_NOT_ACTIVE`, `XREF_SRR_IN_USE`, `XREF_STALE_ID` (409) | source reference conflict; report, ask |
+| `RECORD_ALREADY_DELETED` / `RECORD_NOT_CURRENTLY_DELETED` (409) | report the record's state |
+| `FWW_LOCK_REQUIRED` (409) | `read` for the current `version_token`, show the user, ask |
+| `Record changed (subversion mismatch)` | someone else wrote; re-read, ask before retrying |
+| `P0001` `NOT_NULL: <attribute> is required` | ask for the value |
+| `FK_*` (e.g. `FK_STRICT_MISS`, `FK_UNIQUE_LOOKUP_FAILED`, `FK_INVALID_UUID`) | report; placeholder target records created earlier in the write are kept |
+| `POLICY_BLOCKED` | show `message` (the rule's text); ask how to change the data |
+| `DEFAULT_REFKEY_FAILED`, `domain_read_view_unavailable`, `READ_VIEW_ENRICH_FAILED` | domain configuration problem; report |
+| `HARD_DELETE_NOT_ALLOWED: Hard delete is disabled for this domain.` | report: record is now **soft-deleted** and attachments removed |
+| embedded `PURGE_EXCEPTION` | e.g. still referenced by another record (`23503` → 409); report |
+| `BUNDLE_FAILED` / `COMPOUND_FAILED` (400) | everything rolled back; `get_transaction` with `meta.tx_id`, parse `log`: `log.log[0]` holds the failing child |
+| `core row not Active`, `conflict_existing` | `link`: record missing/deleted, or a different primary link exists |
+| `EVENT_SUPPRESS_DENIED` (403) | right missing; drop the flag only with a new card |
 
-**Errors → next action** (most are HTTP 500; branch on `error_code`, then `message`):
-
-| `error_code` / message | Next action |
-|---|---|
-| 400 `Schema validation` + `details[{field,message,code}]` | fix the field named in `details`; ask if the value is unknown |
-| embedded `CONFIG_NOT_FOUND: domain` (400) | domain not published; confirm the domain name with the user; stop |
-| embedded `TENANT_REQUIRED` (400) / `22P02` tenant UUID | ask for the correct `tenant_id` |
-| `domain disabled` | stop; the domain is disabled for writes |
-| `insert_access denied`, `update_access denied`, `delete_access denied`, `purge_access denied`, `upsert requires insert and update access` | stop; the user lacks the right in this `system` / `app_slug` / `tenant_id` scope |
-| `TARGET_NOT_FOUND` (404) | `read` to locate the record; ask which one |
-| `DUPLICATE_ON_INSERT` / `INVALID_INSERT_TARGET` (409) | the record exists; offer `update` or `upsert` (new gate) |
-| `AMBIGUOUS_UNIQUE_TARGET` (400) | keys point to different records; ask, then target by `core_record_id` |
-| `XREF_PAIR_NOT_ACTIVE`, `XREF_SRR_IN_USE`, `XREF_STALE_ID` (409) | cross-reference conflict; report; stop |
-| `RECORD_ALREADY_DELETED` / `RECORD_NOT_CURRENTLY_DELETED` (409) | `read` with `include_deleted_records: true`; report the state |
-| `FWW_LOCK_REQUIRED` (409) | read the current `version_token`; ask before resending with it |
-| `Record changed (subversion mismatch)` (400) / `P0001: Record changed (subversion mismatch)` | someone else wrote first; re-read, show it, ask |
-| `P0001` `NOT_NULL: <attribute> is required` | ask the user for that attribute |
-| `EVENT_SUPPRESS_DENIED` (403) | drop `suppress_events` only if the user agrees (new gate) |
-| `FK_*` (e.g. `FK_STRICT_MISS`, `FK_INVALID_UUID`, `FK_REQUIRED_UNSATISFIED`, `FK_UNIQUE_LOOKUP_FAILED`) | report the foreign-key attribute; placeholder records created earlier are **kept**; ask |
-| `POLICY_BLOCKED` | a rule set blocked it; show `message` (the first violation) and `meta.violations`; ask what to change |
-| `DEFAULT_REFKEY_FAILED`, `domain_read_view_unavailable`, `DUPLICATE_READ_VIEW_ROW`, `READ_VIEW_ENRICH_FAILED` | domain configuration problem; report; stop |
-| `HARD_DELETE_NOT_ALLOWED: Hard delete is disabled for this domain.` | the record is now **soft-deleted** and its attachments removed (kept); report; do not retry |
-| embedded `PURGE_EXCEPTION: …` (409/400/500) | the final delete failed (e.g. still referenced); report |
-| `BUNDLE_FAILED` (400) | every element was rolled back; `get_transaction` on `meta.tx_id` and read `log` (`log.log[0]` = the failing element) |
-| `COMPOUND_FAILED` (400) | an `_expands` child failed; parent and children rolled back |
-| `core row not Active`, `conflict_existing`, `link requires …`, `column "version" does not exist` | link not possible (missing or deleted record, existing link, or unversioned domain); report |
-| `Latency must be …` / `Internal server error` | check that the `latency` spelling is lowercase and exact |
-| `Failed to retrieve attachment by core record ID`, `Soft delete attachment error:`, `Failed to retrieve attachment by ID`, `Database error:` | the delete pre-step failed; some attachments may already be detached; report |
-| `Bundle exceeds the maximum of 1000 elements; split into smaller bundles.` | split the bundle; each part is its own gate |
-
-**Example** (synchronous upsert by unique key):
-
+Example (synchronous upsert by unique key):
 ```json
-{
-  "operation": "write",
-  "args": {
-    "parameters": {
-      "domain": "customers",
-      "system": "core",
-      "operation": "upsert",
-      "latency": "synchronous",
-      "return_record": true
-    },
-    "data": {
-      "customer_code": "C-1001",
-      "name": "Acme Ltd",
-      "status": "active"
-    }
-  }
-}
+{ "operation": "write", "args": { "parameters": { "domain": "customers", "system": "core", "operation": "upsert", "latency": "synchronous", "return_record": true },
+  "data": { "customer_code": "C-1001", "name": "Acme Ltd", "status": "active" } } }
 ```
+→ 201, `message` `updated` or `inserted`, `meta.core_record_id`, `data.record`.
 
-Response: 201, `message` `updated` or `inserted`, `meta.tx_id`, `data.record`.
-
-### `read`
-
-**Purpose:** find, list, count or inspect records. Read-only.
+### read (§10.2) — read-only
 
 `args`: `{ "parameters": {…} }`.
 
-| Key | Type | Req. | Default | Notes |
+| `parameters` key | Type | Req. | Default | Notes |
 |---|---|---|---|---|
-| `domain` | string | ! | — | published domain |
+| `domain` | string | ! | — | published |
 | `system` | string | ! | — | non-empty unless the domain uses `all_systems` |
-| `tenant_id` | `""` or lowercase UUID | ! multi-tenant | — | a `tenant_id` key in `filters` replaces the automatic tenant filter |
-| `app_slug` | string | ? | — | rights scope |
+| `tenant_id` | `""` or UUID | ! on multi-tenant | none | a `tenant_id` key in `filters` replaces the automatic tenant filter |
+| `app_slug` | string | ? | none | rights scope |
 | `filters` | object | ? | `{}` | grammar in Shared mechanics; keys must be readable columns |
 | `select_cols` | string[] | ? | all readable | each must be readable |
 | `sort_col` | string | ? | `id` | `""` = no sort; not trimmed |
-| `sort_dir` | `asc` \| `desc` | ? | `asc` | one column, no tie-breaker |
-| `limit` | integer 0–2147483646 | ? | `25` | 2147483647 only with `count_mode: "exact"` |
-| `offset` | integer ≥ 0 | ? | `0` | |
-| `count_mode` | `none` \| `estimate` \| `exact` \| `auto` | ? | `auto` | |
-| `expands` | (string \| object)[] | ? | `[]` | related records; see Shared mechanics |
+| `sort_dir` | enum `asc`, `desc` | ? | `asc` | one sort column, no tie-breaker |
+| `limit` | integer 0–2147483646 | ? | `25` | 2147483647 only with `count_mode` `exact` |
+| `offset` | integer 0–2147483647 | ? | `0` | |
+| `count_mode` | enum `none`, `estimate`, `exact`, `auto` | ? | `auto` | |
+| `expands` | array of string or object | ? | `[]` | related records; max 50 child records per expand per page |
 | `max_expand_items` | integer | ? | `8` | max top-level expands |
 | `max_depth` | integer | ? | `2` | top-level expands run at ≥ 2, nested at ≥ 3 |
-| `read_from` | `current` \| `archive` | ? | `current` | `archive` needs domain `archive: true` |
+| `read_from` | enum `current`, `archive` | ? | `current` | `archive` needs domain `archive` |
 | `include_deleted_records` | boolean | ? | `false` | |
-| `force_meta` | boolean | ? | `true` | with `select_cols`, also return the metadata columns |
-| `require_order` | boolean | ? | `false` | `true` with `sort_col: ""` fails |
+| `force_meta` | boolean | ? | `true` | with `select_cols`, also return metadata columns |
+| `require_order` | boolean | ? | `false` | `true` + `sort_col` `""` fails |
 | `hard_cap`, `user_id` | — | — | — | ignored, not sent |
 
-**Output (200):** `data` is the records (`read_view`, expand aliases, and `source_record_ref` / `xref_version_token` on cross-referenced domains). `meta` has `total_records` (null for `none`), `has_more`, `count_mode` (the mode actually used), `page`, `page_size`. `pagination` is present only when a total is known. An archive read can repeat the same `id`, once per version.
+`expands[]` item: `"alias"` (= `{alias, domain: alias}`) or `{ alias!, domain | data_set | target (one !), cardinality? ("one" → object or null, else array), join?: { on?: { target_col!, base_col? }, match?: { <child column>: "${parent:<col>}" | "${root:<col>}" | <static filter value> } }, select_cols? | select?, sort_col?, sort_dir? | order?: {by, dir}, expands? }`. Without `join` the published relationship is used.
 
-**Errors → next action** (all 500 with `error_code`):
+**Output (200).** `data`: array of records (selected readable columns, metadata when `force_meta`, plus `source_record_ref`/`xref_version_token` on cross-referenced domains, `read_view`, one key per expand alias). `meta`: `total_records` (null for `none`), `has_more`, `count_mode` (chosen mode), `page` (= `offset / limit + 1`), `page_size`. `pagination` only when a total is known. Archive reads return every archived version (same `id` can repeat).
 
-| `error_code` / message | Next action |
-|---|---|
-| `READ_ACCESS_DENIED` | stop; no read right in this scope |
-| `READ_COL_NOT_AUTHORIZED: select_cols\|filters\|sort_col references unreadable column "<c>" …` | the column is unknown or unreadable; drop it or ask for the right name |
-| `42P01` `Domain "<domain>" not found …` | not published; confirm the name |
-| `TENANT_REQUIRED` / `22P02` tenant UUID | ask for `tenant_id` |
-| `parameters.system is required for per_system access model …` | ask for `system` |
-| `Archive read requested but domain … does not have archive enabled.` | use `read_from: "current"` |
-| `Too many expansions (max <n>)`, `Expansion …` texts | fix the expand (alias, domain, `join`) |
-| `22P02` / `22007` / `22008`, `42601`, `42883`, `42704` | a filter value doesn't fit the column type, or an empty array was sent; fix the filter |
-| `Internal server error` | timeout or cancellation; narrow the query, or use `count_mode: "none"` / `"estimate"` |
+**Errors → next action** (all HTTP 500 with `error_code`): `READ_ACCESS_DENIED` → stop, no read right. `READ_COL_NOT_AUTHORIZED: select_cols|filters|sort_col references unreadable column "<c>"…` → fix the column name (read once without `select_cols` to see readable columns). `TENANT_REQUIRED` → ask for `tenant_id`. `parameters.system is required for per_system access model…` → send `system`. `Domain "<domain>" not found…` (`42P01`) → check name/publication. `Archive read requested but domain … does not have archive enabled.` → read current. `22P02`/`22007`/`22008` → a filter value doesn't convert; fix it. `42601` → empty array filter or empty `not_in`. `Too many expansions (max <n>)`, `Expansion …` messages → fix the expand. `Internal server error` → timeout/cancel: narrow filters, use `count_mode` `none` or `estimate`.
 
-**Example:**
-
+Example:
 ```json
-{
-  "operation": "read",
-  "args": {
-    "parameters": {
-      "domain": "customers",
-      "system": "core",
-      "filters": {
-        "status": "active",
-        "created_at": { "gte": "2026-01-01T00:00:00Z" }
-      },
-      "select_cols": ["customer_code", "name", "status"],
-      "sort_col": "name",
-      "limit": 50,
-      "count_mode": "exact"
-    }
-  }
-}
+{ "operation": "read", "args": { "parameters": { "domain": "customers", "system": "core",
+  "filters": { "status": "active", "created_at": { "gte": "2026-01-01T00:00:00Z" } },
+  "select_cols": ["customer_code", "name", "status"], "sort_col": "name", "limit": 50, "count_mode": "exact" } } }
 ```
 
-### `list_transactions`
+### list_transactions (§10.3) — read-only
 
-**Purpose:** find write transactions by domain, record, status, parent, etc. Read-only. Note: there is **no tenant filter**, so a caller with the claim sees every tenant's transactions, including payloads.
+`args`: `page` (integer ≥ 0, 0-based, default 0), `pageSize` (1–100, default 25), `sortModel` (`[{field, sort: "asc"|"desc"}]`, default `createdAt` desc), `filterModel` (`[{field, operator, value?}]`, operators `equals`, `contains`, `startsWith`, `endsWith`, `isEmpty`, `isNotEmpty`, `after`, `before`, `onOrAfter`, `onOrBefore`), `tenantId` (accepted, **not applied**, not sent). Models may be the structured array (the tool JSON-encodes it) or a JSON string. Fields are the camelCase row keys below; an invalid model is ignored silently.
 
-| `args` key | Type | Req. | Default | Notes |
-|---|---|---|---|---|
-| `page` | integer ≥ 0 | ? | `0` | **0-based** |
-| `pageSize` | integer 1–100 | ? | `25` | |
-| `sortModel` | JSON string or `[{field, sort: "asc"\|"desc"}]` | ? | `createdAt` desc | an invalid model is silently ignored |
-| `filterModel` | JSON string or `[{field, operator, value?}]` | ? | none | operators `equals`, `contains`, `startsWith`, `endsWith`, `isEmpty`, `isNotEmpty`, `after`, `before`, `onOrAfter`, `onOrBefore`; an invalid model is silently ignored |
-| `tenantId` | UUID | ? | — | ignored by the tool, not sent |
+**Output:** `data[]` transaction rows; `pagination` `{page, page_size, total_records, count_mode}` (`exact`/`estimate`). Row keys: `id` (tx_id), `tenantId`, `transactionTargetType`, `opTypeReq`, `opTypePerf` (always = `opTypeReq`), `latency`, `domain`, `system`, `coreRecordId`, `jobSlug`, `jobId`, `createdBy`, `createdAt`, `modifiedAt`, `status`, `result`, `skipped`, `versionChanged`, `attemptCount`, `maxAttempts` (always 0), `bundleId`, `bundleSeq`, `groupId`, `parentTxId`, `input`, `response`, `changes`, `log` (the last four are JSON **text**), `changedCols`. No tenant filter: rows of every tenant, with full request payloads; show only what the user needs.
 
-Fields are the camelCase row keys (`domain`, `coreRecordId`, `status`, `result`, `parentTxId`, `bundleId`, `groupId`, `createdAt`, …). **Output:** `data` is the transaction rows (same keys as `get_transaction`), plus `pagination {page, page_size, total_records, count_mode}`. `total_records` can disagree with the rows when a filter uses an unknown or snake_case field.
+**Errors:** 403 `{"error":"Authorization failed. …"}` → caller lacks claim `transaction` `list`; 500 `Failed to fetch transactions` → a filter value doesn't fit its field (e.g. unknown `status`); 400 → paging bounds.
 
-**Errors:** 403 `{"error":"Authorization failed. …"}` means the `transaction` `list` claim is missing; stop. 500 `Failed to fetch transactions` means a filter value doesn't fit its field (e.g. `status equals foo`, a non-date with `after`); fix the filter. 400 → fix `page` / `pageSize`.
+### get_transaction (§10.4) — read-only
 
-**Example** (children of a bundle or compound write): `filterModel` `[{"field":"parentTxId","operator":"equals","value":"<meta.tx_id>"}]`, `sortModel` `[{"field":"createdAt","sort":"asc"}]`.
+`args`: `{ "id": "<tx_id>" }` (RFC 9562 UUID, required). **Output:** `data` = one transaction row (keys as above). Polling: `status` `pending` = not run yet; `complete` = finished → read `result` (`success`, `warning`, `skipped`, `error`); `staged` = parked forever. Failure text: parse `response` as JSON → `result.message`. Queued failures store no `error_code` or HTTP status. **Errors:** 404 `Transaction not found`; 400 `Invalid UUID`; 403 claim `transaction` `view` missing.
 
-### `get_transaction`
-
-**Purpose:** poll a queued write, or inspect any write. Read-only.
+### save_attachment (§10.5) — ⚠️ confirm every call
 
 | `args` key | Type | Req. | Notes |
 |---|---|---|---|
-| `id` | RFC 9562 UUID | ! | the `tx_id` from `write` `meta.tx_id` or a `list_transactions` row |
-
-**Output:** `data` is one transaction:
-
-- `status`: `not_set`, `staged`, `preprocessing`, `pending`, `processing`, `complete`, `cancel_requested`.
-- `result`: `not_set`, `success`, `warning`, `error`, `skipped`, `cleared`, `canceled`, `not_found`.
-- `opTypeReq`, `latency`, `domain`, `system`, `coreRecordId`, `changedCols`, `parentTxId`, `bundleId`, `bundleSeq`, `groupId`.
-- `input`, `response`, `changes`, `log`: these are **pretty-printed JSON text**; parse them. The failure text is `response.result.message`.
-
-Queued failures store no `error_code` or HTTP status. **Errors:** 404 `Transaction not found` (check the id), 400 `Invalid UUID`, 403 → missing the `transaction` `view` claim.
-
-### `save_attachment` ⚠️
-
-**Purpose:** upload a file and attach it to a record.
-
-**Side effects:** ⚠️ confirm every call. Stores the bytes and creates a file entry, a folder named after the domain (first time only) and the attachment, and runs the domain's file event rules. **Not atomic:** the record is checked only after the file is stored.
-
-| `args` key | Type | Req. | Notes |
-|---|---|---|---|
-| `coreRecordId` | RFC 9562 UUID | ! | record id |
-| `domain` | string `^\w+$` | ! | |
-| `filename` | string | ! | extension kept; **must be unique among live files of the domain** (case-sensitive), even across records |
+| `coreRecordId` | RFC 9562 UUID | ! | the record |
+| `domain` | string `^\w+$` | ! | the record's domain |
+| `filename` | string | ! | extension kept; must be unique among live files of the **domain** (case-sensitive), across all its records |
 | `content_base64` | string | ! | file bytes, base64 |
 | `content_type` | string | ? | stored as `mimeType`; absent → null |
 
-**Output (200):** `data` `{message: "Attachment saved successfully", fileId, coreRecordId, domain}`. `fileId` is what `delete_attachment` needs; it is not the attachment `id`.
+**Output (200):** `data` `{message: "Attachment saved successfully", fileId, coreRecordId, domain}`. `data.fileId` is the **file** id needed by `delete_attachment`. Not atomic: the record is checked only after the file is stored, so 500 `Create attachment error:` (domain unpublished, record missing or soft-deleted) still leaves the file and attachment in place (visible in `list_attachments`). **Errors:** 500 `A file with this name already exists in this location: …` → ask for another name; `Failed to save file: <reason>`; 413 `request file too large`; 403 claim `attachment` `create` missing.
 
-**Errors:**
+### list_attachments (§10.6) — read-only
 
-| Message | Next action |
-|---|---|
-| `A file with this name already exists in this location: …` | ask for another `filename` (new gate) |
-| `Create attachment error:` | the domain is not published, or the record is missing or soft-deleted. **The file and attachment are kept anyway** and appear in `list_attachments`. Report this; do not retry. |
-| `Core Record ID must be a valid UUID` / `Domain must contain only alphanumeric characters and underscores` | fix the input |
-| 413 `request file too large` | the file is too big |
-| 403 `{"error": …}` / `Failed to check authorization via …` | the `attachment` `create` claim is missing, or the connection's tenant header is bad; report |
+`args`: `domain` !, `coreRecordId` !, `page` (default 0), `pageSize` (1–100, default **10**), `sortModel` (default `createdAt` desc), `filterModel` (operators `equals`, `contains`, `startsWith`, `endsWith`, `isEmpty`, `isNotEmpty` only). **Output:** `data.rows[]` with `id` (attachment id), `fileId`, `domain`, `coreRecordId`, `logicalName` (file name), `mimeType`, `size`, `fileCategory`, `status` (`saved`), `tags`, `createdBy`, `createdAt`, `modifiedBy`, `modifiedAt`, `version`, `label`, `storagePath`, `folderId`, `namespace`, `externalId`, `attachmentInfo`, `tenantId`; `data.rowCount` = exact total. Unknown domain/record → empty list. **Errors:** 500 `Failed to retrieve attachments by domain and record` (bad filter value); 403 claim `attachment` `view` missing.
 
-### `list_attachments`
+### delete_attachment (§10.7) — ⚠️⚠️ confirm every call
 
-**Purpose:** list a record's live attachments. Read-only. There is no tenant or data-access check, and an unknown record returns an empty list.
-
-| `args` key | Type | Req. | Default | Notes |
-|---|---|---|---|---|
-| `domain` | string `^\w+$` | ! | — | |
-| `coreRecordId` | RFC 9562 UUID | ! | — | |
-| `page` | integer ≥ 0 | ? | `0` | 0-based |
-| `pageSize` | integer 1–100 | ? | `10` | |
-| `sortModel` | as `list_transactions` | ? | `createdAt` desc | |
-| `filterModel` | `[{field, operator, value?}]` | ? | — | operators `equals`, `contains`, `startsWith`, `endsWith`, `isEmpty`, `isNotEmpty` only; value string \| number \| boolean \| null |
-
-**Output:** `data.rows[]` has `id`, `fileId`, `domain`, `coreRecordId`, `logicalName`, `mimeType`, `size`, `tags`, `createdAt`, `createdBy`, `status` (`saved`), `fileCategory`, `storagePath`, …. `data.rowCount` is the exact total. There is no `pagination`. **Errors:** 500 `Failed to retrieve attachments by domain and record` means the filter value doesn't fit its field.
-
-### `delete_attachment` ⚠️
-
-**Purpose:** detach a file from a record.
-
-**Side effects:** ⚠️ confirm every call, and say plainly: if the file is no longer attached to this record, its **file entry is deleted, which also detaches it from every other record** it is attached to.
-
-| `args` key | Type | Req. | Notes |
-|---|---|---|---|
-| `file_id` | UUID | ! | `fileId` from `save_attachment` or `list_attachments` |
-| `domain` | string | ! | must equal the attachment's domain; a wrong domain returns **200 with nothing changed** |
-| `core_record_id` | UUID | ! | record id |
-
-**Output (200):** `message` `Attachment marked for deletion successfully`, and `data.attachmentId` (= the file id). Verify with `list_attachments`. **Errors:** 404 `Attachment not found` (already gone; a repeat always gives 404), 500 `Failed to retrieve attachment by ID` (a non-UUID id), 500 `Database error:` (the detach is kept but the file-entry delete failed).
+`args`: `file_id` ! (UUID, = `fileId`, **not** the attachment `id`), `domain` ! (must equal the attachment's domain), `core_record_id` ! (UUID). Detaches the file from the record; if no longer attached to this record, deletes the file entry, which also detaches it from **every other record**. Stored bytes stay. **Output:** 200 `message` `Attachment marked for deletion successfully`, `data.attachmentId` (= the file id). A wrong `domain` also returns 200 and changes nothing: verify with `list_attachments`. **Errors:** 404 `Attachment not found` (also on repeat); 500 `Failed to retrieve attachment by ID`; 403 claim `attachment` `delete` missing.
 
 ## Shared mechanics
 
-- **Envelope (§4):** success is `{data, meta, status, error: false, message?, pagination?}`. Error is `{data: null, meta: {traceId?, tx_id?…}, status, error: true, message, details?, error_code?}`. Claim denials return a bare `{"error": "<text>"}`. Many validation and state failures are **HTTP 500**, so branch on `error_code`, then `message`, never on the status alone. An "embedded" code sits inside `message` as `EXCEPTION: err_code: <state>. err_msg: <code>. err_detail: <detail>`.
-- **Naming styles are mixed, and the tool takes them as spelled:**
-  - `write` / `read` keys are snake_case under `args.parameters` (`core_record_id`, `select_cols`, `tenant_id`).
-  - `list_transactions` and `list_attachments` use camelCase (`pageSize`, `sortModel`, `filterModel`, `tenantId`), and `save_attachment` takes `coreRecordId`.
-  - `save_attachment` also takes snake_case `filename`, `content_base64`, `content_type`, and `delete_attachment` takes `file_id`, `core_record_id`.
-  - Responses mix too: write `meta` is snake_case (`tx_id`); transaction and attachment rows are camelCase (`coreRecordId`, `fileId`).
-- **Bundle (`data` is an array, 1–1000):** each element is either a plain attribute object, which inherits `parameters`, or `{ "_parameters": {…overrides}, "_data": {…} }`. Elements run in order, each as its own child transaction. **The first failure rolls back every element.** `${root:<key>}` in an element's top-level values resolves against the request `parameters`. Never put `user_id` or `override_transaction_policy` in `_parameters`.
-- **Related child writes (`data._expands`):** `{ "<alias>": [ {…} | { "_parameters": {…}, "_data": {…} } ] }`. The parent is written first, then each child. Children **inherit every parent parameter**, including `operation`, `core_record_id`, `source_record_ref` and `version_token`, so give each child its own `_parameters.operation` and never let it inherit a `core_record_id` meant for the parent. Children get the parent's foreign key automatically when a relationship is published. `${parent:<attribute>}` resolves against the written parent (e.g. `${parent:id}`).
-- **Reference syntax:** the whole string must be `${scope:path}` (`root` or `parent`). `"PO-${parent:id}"` stays literal. A missing path gives `null`.
-- **Read `filters` grammar:**
-  - Keys are column names; all conditions are ANDed.
-  - Values: `null` (IS NULL); an array (IN; an empty array fails 500 on scalar columns); a scalar (equality; `*` / `?` are wildcards); or an operator object using `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `between: [low, high]`, `like`, `contains`, `contained_by`, `not_in` (non-empty), `is_null`, `is_not_null`.
-  - Text compares case-insensitively.
-  - A filter on `is_deleted` or `deleted_at` turns off the automatic soft-delete exclusion.
-- **Read `expands`:**
-  - Use `"alias"` (= `{alias, domain: alias}`), or the object form `{alias!, domain | data_set | target!, cardinality?, join?: {on?: {target_col!, base_col?}, match?: {<child col>: "${parent:<col>}"}}, select_cols? | select?, sort_col?, sort_dir? | order?: {by, dir}, expands?}`.
-  - Without `join`, the published relationship is used.
-  - At most **50 child records per expand for the whole page**.
-  - A failing child read yields `null` / `[]` without failing the request.
-- **Foreign keys (§6.6):** set by id (`"<fk attribute>": "<uuid>"`), by a unique-lookup value, or by a source-reference value. On no match the attribute's `resolution_policy` decides; the default `auto_create` **creates a placeholder target record**. Mention this in the preview when the payload carries lookup values.
-- **Attribute defaults:** applied on effective inserts when the key is absent (`meta.domain_defaults`).
-- **Concurrency:** there is no idempotency key. `upsert` with a stable target is safe to repeat; a repeated `insert` fails 409. First-write-wins (`fww`) attributes are dropped unless `version_token` matches.
+- **Naming is mixed, as the API is:** `write`/`read` `parameters` and record/`meta` fields are snake_case; transaction and attachment rows and list params are camelCase (`pageSize`, `sortModel`, `coreRecordId`, `fileId`); `delete_attachment` takes snake_case `file_id`, `core_record_id`. Attachment `domain` sits at `args.domain`, write/read `domain` at `args.parameters.domain`.
+- **Envelope.** Success `{data, meta, status, error: false, message?, pagination?}`. Error `{data: null, meta: {traceId?, tx_id?…}, status, error: true, message, details?, error_code?}`. Claim denials (transactions, attachments) are `{"error": "…"}` only. Codes may be in `error_code`, `meta.code`, the whole `message`, or **embedded** in `message` as `EXCEPTION: err_code: <state>. err_msg: <code or text>. err_detail: <detail>` (or `error in <internal step>. err_code: …`). HTTP 500 is common for business failures: never classify by status alone.
+- **Filter grammar (`read`).** Keys = columns (case-insensitive), all ANDed. `null` → IS NULL; array → IN (empty array fails on scalar columns); scalar → equals (a string with `*`/`?` is a wildcard pattern); object of operators `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `between` (`[low, high]` inclusive), `like` (`*`, `?`, also `%`, `_`; case-insensitive), `contains`/`contained_by` (JSON/array columns), `not_in` (non-empty array), `is_null`, `is_not_null`. Text compares case-insensitively. A filter on `is_deleted` or `deleted_at` turns off the automatic soft-delete exclusion.
+- **Related child writes (`data._expands`).** `{ "<alias>": [ {…child data} | { "_parameters": {…}, "_data": {…} } ] }`. Parent written first, then each child synchronously. Children **inherit every parent parameter** not overridden (including `operation`, `core_record_id`, `source_record_ref`): give each child its own `_parameters.operation` and never let it inherit a parent `core_record_id`. The child's `domain` defaults to the alias; a missing foreign key to the parent is filled from the published relationship. A failing child rolls back parent and children (`COMPOUND_FAILED`); a failing **parent** does not stop the children, which are kept if they succeed.
+- **References `${scope:path}`.** The whole string must be the reference (`"PO-${parent:id}"` stays literal). `root` = request `parameters` (bundle element top-level values); `parent` = parent record as written (`_expands` child `_data`/`_parameters` top-level values). Missing → `null`.
+- **Foreign keys** (attribute with `fk_config`): send the id (`"<fk attribute>": "<uuid>"`, not checked for existence), or the configured unique-lookup key, or the source-reference key. On no match the attribute's `resolution_policy` applies: `auto_create` (default; creates a placeholder target record), `strict` (fails `FK_STRICT_MISS`), `lookup_only`, `do_nothing`. Tell the user a write may create placeholder records in another domain.
+- **Defaults on insert.** An absent attribute with `default_value` gets it (`literal` value or a generated `refkey`); `meta.domain_defaults.applied[]` reports it.
+- **First-write-wins.** On update, `fww` attributes are dropped (warning) unless the request's `version_token` equals the stored token; `require_fww_lock: true` makes it a 409 instead.
+- **Queued processing.** Pending writes run in background runs (up to 500 records / 240 s); when the queue empties the worker waits 10 s (`asynchronous`) or 60 s (`batch`). Background processing can be disabled per deployment (writes stay `pending`). No retries.
 
 ## Workflows
 
-Each ⚠️ step is its own gate, using the preview format from the policy. A stop line means: report the result and continue only on a new, separate yes.
+**Look up records.** Ask domain/system/tenant if unknown (suggest `system` `core` for direct use — an authoring default, not the platform's) → `read` with filters → summarise; for "how many", `count_mode` `exact` and `limit` 0 or small. Page with `offset` while `meta.has_more`.
 
-**A. Find or inspect records:** `read` with `domain`, `system` (ask), `tenant_id` if multi-tenant (ask), and `filters` / `select_cols` / `limit`. Report `meta.total_records` and `has_more`. Page with `offset`.
+**Add a record (insert).**
+1. Resolve `domain`, `system`, `tenant_id` (multi-tenant), attribute values; if attribute names are unknown, `read` one record (limit 1) to see them, or ask.
+2. ⚠️ Review card with `operation` `insert`, `latency` `synchronous` (authoring default) → Review card (render, then wait).
+3. `write` → check `message` `inserted` and `meta.skipped` false; report `meta.core_record_id`. Offer: read back, attach a file.
 
-**B. Insert / update / upsert a record**
-1. Ask for anything missing: `domain`, `system`, `tenant_id` (multi-tenant), and the attribute names and values.
-2. For update, `read` the target first and show the current values next to the new ones. If the target is ambiguous, ask which record and use its `id` as `core_record_id`.
-3. ⚠️ Show the `write` preview (`latency: "synchronous"`; `return_record: true` is this skill's suggestion). Send only on yes.
-4. Report `message`, `meta.transaction_type_performed`, `meta.skipped`, `meta.tx_id` and any rule-set warnings. A skipped or no-op outcome is not a success; say what happened.
+**Change a record (update / upsert).**
+1. Find the target: `read` with the key the user gave (e.g. `filters: {"customer_code": "C-1001"}`) → get `id`, current values (and `version_token` if versioned). Several matches → ask.
+2. ⚠️ Review card showing old → new, target by `core_record_id` → Review card (render, then wait).
+3. `write` → check `message` `updated` and no "first write wins columns dropped" / "skipping" text; report what changed.
 
-**C. Delete, purge, undelete**
-1. `read` (with `include_deleted_records: true` for undelete) and show the record(s).
-2. ⚠️ Show the preview. For `delete` with `core_record_id`, include the attachment-removal warning (policy 5). Optionally run `list_attachments` first so the user sees what will go.
-3. ⚠️⚠️ For `purge`, or `hard_delete: true`, ask the second confirmation, naming the domain and each record. Warn that a domain without `hard_delete_allowed` soft-deletes the record, removes its attachments, keeps both, and then fails 500.
-4. Report the outcome. After an undelete, `read` the record to confirm `is_deleted: false`, because the write response shows `true`.
+**Bulk write (bundle, all-or-nothing).** Build up to 1000 elements (split larger sets into separate bundles, one card each) → ⚠️ Review card with the count and per-record rows → Review card (render, then wait) → `write` → `BUNDLE_COMPLETED: …` = all stored; `BUNDLE_FAILED` = none stored: `get_transaction` with `meta.tx_id` (or `list_transactions` filtered `parentTxId`) and report the failing element from `log`.
 
-**D. Queued write follow-up** (only when the user chose `asynchronous` / `batch`)
-1. ⚠️ Send the write (its own gate). The 202 response carries `meta.tx_id`. Say it is **queued, not done**.
-2. `get_transaction` with `id` = `meta.tx_id`. While `status` is `pending` or `processing`, say so and check again later (background runs pause 10 s for `asynchronous`, 60 s for `batch`; background processing can be disabled, so a write can stay `pending`). `staged` never runs.
-3. When `status` is `complete`, report `result`. For `error`, parse `response` and show `result.message`. For bundle or compound children, use `list_transactions` filtered on `parentTxId`.
-4. Optionally `read` the record to show its end state.
+**Write a record with related children (`_expands`).** Build parent data + `_expands` with explicit child `_parameters.operation` → ⚠️ Review card listing the parent and each child, warning that children run even if the parent fails → Review card (render, then wait) → `write` → check for `COMPOUND_COMPLETED`.
 
-**E. Bulk load (bundle)**
-1. Build the `data` array from the user's rows. Never fabricate rows. Split anything over 1000 rows into several bundles; each bundle is its own gate.
-2. ⚠️ Preview: the count, "all-or-nothing", and one row or object per element.
-3. On `BUNDLE_FAILED`, `get_transaction` on `meta.tx_id` and read `log.log[0]` to find the failing element. Propose a fix; the corrected bundle is a new gate.
+**Soft delete a record.**
+1. `read` to confirm the target and get `core_record_id`; `list_attachments` for it.
+2. ⚠️⚠️ Review card: "Soft delete (can be restored)"; if attachments exist, warning "its {n} attachments are removed first, even if the delete fails" → Review card (render, then wait).
+3. `write` `operation` `delete` → check `message` `deleted` (or `No operation: already deleted`). Offer undelete if it was a mistake.
 
-**F. Parent with related children (`_expands`)**
-1. ⚠️ Preview the parent and each child with its own `_parameters.operation`, and the child count.
-2. Warn: if a child fails, everything rolls back (`COMPOUND_FAILED`). If the **parent** fails, children that succeeded are **kept** and the response is the parent's error.
-3. Report the outcome; use `list_transactions` on `parentTxId` for the children.
+**Restore a record (undelete).** Find the id (`read` with `include_deleted_records: true`) → ⚠️ Review card → Review card (render, then wait) → `write` `operation` `undelete` + `core_record_id` → `read` it back to confirm `is_deleted` false (the write response always shows `true`).
 
-**G. Attach a file:** confirm that the record exists (`read`). ⚠️ Show the `save_attachment` preview: filename, content type, size, and the domain-wide filename uniqueness rule (omit the base64 body from the preview and state its length). Send, report `fileId`, then verify with `list_attachments`.
+**Purge a record (permanent).** Never chained after a soft delete in one yes.
+1. `read` (with `include_deleted_records: true`) to show exactly which record.
+2. ⚠️⚠️ Review card: "Delete permanently", warning "cannot be undone; if hard delete is disabled for the domain the record is left soft-deleted"; button "Delete permanently ↗" → Review card (render, then wait). Use `operation` `purge` (authoring default over `delete` + `hard_delete`).
+3. `write` → `Purged base row …` = gone; `HARD_DELETE_NOT_ALLOWED…` = only soft-deleted; report which.
 
-**H. Remove an attachment:** `list_attachments` to get the `fileId` and the exact `domain`. ⚠️ Show the `delete_attachment` preview, including the file-entry-deletion reach. Send, then `list_attachments` to verify.
+**Link a source reference.** Needs `core_record_id` + `source_record_ref` (not `""`, `"0"`, `null`), versioned domain → ⚠️ Review card → Review card (render, then wait) → `write` `operation` `link` → `link created` or `no operation same`.
 
-**I. Link a source reference:** `core_record_id` + `source_record_ref` (not `""`, `"0"` or `"null"`), on a versioned domain. ⚠️ Gate, then report.
+**Queued write and follow-up.** Only when the user wants background processing: ⚠️ Review card says "Queued, runs in the background; can't be stopped here" → Review card (render, then wait) → `write` with `asynchronous` (or `batch`) → 202, keep `meta.tx_id` → `get_transaction` a few times, spaced out (the worker idles 10 s / 60 s between runs) until `status` `complete` → report `result`, and on `error` the `response` → `result.message`. Still `pending` after several checks: report and stop. **Never re-send a pending write** (no idempotency key; it would run twice).
+
+**Why did a write fail / did it go through?** With a `tx_id`: `get_transaction`. Without: `list_transactions` with `filterModel` on `coreRecordId` or `domain` (+ `createdAt` `after`), sorted `createdAt` desc → read `status`, `result`, `response`.
+
+**Attach a file.**
+1. `read` the record (by `core_record_id`) to confirm it exists and is not deleted; `list_attachments` to check the file name is not already used (names must be unique per domain).
+2. ⚠️ Review card: file name, size, type, target record → Review card (render, then wait).
+3. `save_attachment` → report `data.fileId`. On `Create attachment error:`, tell the user the file was stored and attached anyway; offer `delete_attachment` (new card).
+
+**Remove an attachment.** `list_attachments` → pick the row; use its `fileId` → ⚠️⚠️ Review card: warning "if this file is attached to other records it is removed from them too" → Review card (render, then wait) → `delete_attachment` → `list_attachments` again to verify it is gone.
 
 ## User phrasing → call
 
 | User says | Call |
 |---|---|
-| "show / find / how many active customers" | `read` `filters {status: "active"}`, `count_mode: "exact"` |
-| "customers created since January" | `read` `filters {created_at: {gte: "2026-01-01T00:00:00Z"}}` |
-| "names starting with Ac" | `read` `filters {name: {like: "Ac*"}}` |
-| "include deleted ones" | `read` `include_deleted_records: true` |
-| "with their contacts" | `read` `expands [{alias: "contacts", domain: "contacts", …}]` |
-| "history / previous versions" | `read` `read_from: "archive"` |
-| "add / create a record" | ⚠️ `write` `operation: "insert"` |
-| "change / set / update" | ⚠️ `write` `operation: "update"` + target |
-| "create or update / sync these" | ⚠️ `write` `operation: "upsert"` |
-| "import these rows in one go" | ⚠️ `write` bundle (`data` array) |
-| "delete / remove the record" | ⚠️ `write` `operation: "delete"` (soft delete) |
-| "delete permanently / wipe / purge" | ⚠️⚠️ `write` `operation: "purge"` (second confirmation) |
-| "restore / undo the delete" | ⚠️ `write` `operation: "undelete"` + `core_record_id` |
-| "tie our ERP id to this record" | ⚠️ `write` `operation: "link"` |
-| "run it in the background" | ⚠️ `write` `latency: "asynchronous"`, then `get_transaction` |
-| "did it go through / why did it fail" | `get_transaction` `id` = tx_id |
-| "what writes happened on this record" | `list_transactions` `filterModel [{field: "coreRecordId", operator: "equals", value: …}]` |
-| "attach this file" | ⚠️ `save_attachment` |
-| "what files are on it" | `list_attachments` |
-| "remove that file" | ⚠️ `delete_attachment` |
+| "show me active customers" / "find order C-1001" | `read`, `filters` `{"status": "active"}` / `{"order_no": "C-1001"}` |
+| "how many orders are open" | `read`, `filters`, `count_mode` `exact`, `limit` 0 → `meta.total_records` |
+| "customers with their contacts" | `read`, `expands` `["contacts"]` or an object with `join.match` |
+| "show deleted records too" / "history of this record" | `include_deleted_records: true` / `read_from` `archive` + `filters` `{"id": …}` |
+| "add a customer" | ⚠️ `write` `insert` |
+| "change the status of C-1001" | `read` → ⚠️ `write` `update` by `core_record_id` |
+| "create or update these rows" / "sync this list" | ⚠️ `write` `upsert` (bundle for many) |
+| "delete that record" | ⚠️⚠️ `write` `delete` |
+| "bring it back" / "undo the delete" | ⚠️ `write` `undelete` |
+| "remove it for good" / "hard delete" | ⚠️⚠️ `write` `purge` |
+| "do it in the background" | ⚠️ `latency` `asynchronous` → `get_transaction` |
+| "did my write go through" | `get_transaction` / `list_transactions` |
+| "attach this PDF" | ⚠️ `save_attachment` |
+| "what files are on this record" | `list_attachments` |
+| "remove that attachment" | ⚠️⚠️ `delete_attachment` with `fileId` |
 
 ## Pitfalls
 
-- **Status codes lie.** Rights denials, missing required attributes, foreign-key failures and rule-set blocks are 500s. Read `error_code` and `message`.
-- **202 is not success.** Queued writes are validated only when they run. Poll `get_transaction`. Failed queued writes are never retried (`maxAttempts` 0).
-- **Partial commits:**
-  - `HARD_DELETE_NOT_ALLOWED` leaves the record soft-deleted.
-  - Foreign-key `auto_create` placeholders survive a failed write.
-  - The delete attachment pre-step survives any outcome.
-  - `save_attachment`'s `Create attachment error:` leaves a live attachment.
-  - A failed `_expands` parent keeps the successful children.
-- **Children inherit parent parameters.** A child without its own `_parameters.operation` repeats the parent's operation, and it inherits `core_record_id`.
-- **Attribute names are lower-cased column names.** Wrong names are silently ignored (`No inputs were provided that match the domain schema`). Empty `""` is stored as `null`.
-- **Update is partial,** and JSON attributes are replaced, not merged. A plain JSON string for a `json` / `jsonb` attribute is rejected on update.
-- **`return_record`** works only with `synchronous`.
-- **Read paging** sorts on one column with no tie-breaker, so offset paging over equal values can skip or repeat rows.
-- **Expands** return at most 50 children per page in total.
-- **Doc vs tool schema (same names, different strictness):**
-  - `sortModel` / `filterModel` are JSON-encoded strings in the REST doc; the tool also accepts the structured array and encodes it.
-  - `tenant_id` must be a lowercase UUID (or `""`) in the tool schema, while the doc accepts any letter case for writes. Lower-case it only if the user agrees it is the same id.
-  - The tool rejects unknown keys in `filters` operator objects and in `expands` objects, which the doc says are ignored.
-  - `save_attachment` through the tool is the JSON form only: `tags`, `parent_file_id`, `sequence_no` and `derivation_type` are unavailable.
-  - `direct_write`, `enforce_unique`, `hard_cap`, `user_id` and `tenantId` (list_transactions) are accepted by the schema but not sent.
-  - `override_transaction_policy` is not a schema property; it is reachable only inside `data` elements, and this skill never sets it.
-- **Error code vs message text in the doc:** `FK_REQUIRED_NULL` comes with the message `FK_REQUIRED_CANNOT_BE_NULL: …`, and `FK_TARGET_NOT_FOUND` with `FK_TARGET_DOMAIN_NOT_FOUND: …`. Match on `error_code`.
-- **Out of scope** (not exposed by this tool): single-record GET by domain path, egress, the transaction archive, the cross-reference listing, and attachment download.
+- **Gaps (not documented):** the tool has no `outputSchema` or `annotations` (shapes and side effects here come from the doc); whether failures are flagged as MCP error results is unknown (read the body); no tool lists domains, their attributes or tenant ids (ask the user, or read a record to see attribute names); `save_attachment` offers only the JSON form, so `tags`, `parent_file_id`, `sequence_no` and `derivation_type` cannot be set; downloading an attachment, a record's cross-references and archived transactions are not available here.
+- **UUID case:** the tool's patterns for `tenant_id`, `core_record_id`, `id`, `file_id`, `coreRecordId` accept lower-case hex only, though the REST doc accepts any letter case for `tenant_id`. Send lower-case UUIDs.
+- 201 is not "written": check `message` and `meta.skipped`. A queued write returns 202 even when it will fail.
+- `update` is partial and replaces JSON attributes wholesale (no deep merge); a plain JSON string for a `json`/`jsonb` attribute fails on update.
+- Unknown keys in `data` are silently ignored; columns the caller can't write are silently dropped.
+- `delete` with `core_record_id` removes the record's attachments **before** the write, for every latency, kept even if the write fails. The doc does not say `undelete` restores them.
+- `purge` on a domain without `hard_delete_allowed` soft-deletes, removes attachments, then fails 500.
+- Foreign-key failures and `POLICY_BLOCKED` keep side effects (placeholder records, consumed reference-key numbers).
+- `_parameters.user_id` in a bundle element or `_expands` item makes that write run as another user, and `override_transaction_policy: true` skips rule sets without a right check. Never add them unasked.
+- Offset paging over equal sort values can repeat or skip rows (single sort column, no tie-breaker).
+- Each expand returns at most 50 child records for the whole page.
+- `list_transactions` ignores `tenantId` and shows every tenant's transactions; `total_records` can disagree with rows when a filter uses an unknown field.
+- Attachment file names are unique per **domain**, not per record; a duplicate is a 500, not 409.
+- `return_record` works only with `synchronous`; unreadable → `data.record` null and `meta.return_record_unreadable` true.

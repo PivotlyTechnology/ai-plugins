@@ -1,6 +1,6 @@
 ---
 name: manage-picklist
-description: "Find, read, list, create, update, disable (soft-delete), publish, inspect and resolve Pivotly picklists (value / label / description options, static or sourced from a domain, a data view, a workflow or a script) through the config-item_picklist MCP tool. Use it whenever the user talks about picklists, dropdown or select options, option lists or lookup lists in Pivotly, even indirectly. Triggers: add a picklist for order status, what options does pkl-order-status have, add On hold to the status dropdown, make this picklist pull technicians from a data view, publish the picklist, why does the dropdown still show the old values, disable that picklist, show the publish history, resolve the picklist for this record."
+description: Find, read, list, create, update, disable (soft-delete), publish, inspect and resolve Pivotly picklists (value, label and description options, static or sourced from a domain, a data view, a workflow or a script) through the Pivotly MCP tool config-item_picklist. Use it whenever someone mentions a picklist, dropdown or select options, an option list or a lookup list in Pivotly, even indirectly, e.g. add a picklist for order status, what options does pkl-order-status have, add On hold to the status dropdown, make this picklist pull technicians from a data view, publish the picklist, why does the dropdown still show the old values, show the publish history, resolve the picklist for this record, disable that picklist, PICKLIST_NOT_FOUND, SLUG_DENORM_MATCH.
 category: core
 ---
 
@@ -10,323 +10,357 @@ category: core
 
 # Manage Pivotly picklists
 
-Everything here is drawn from the Pivotly picklist API reference (revision 2026-10-06) and the `config-item_picklist` tool listing. `§` numbers cite that reference; **the reference doc is internal and is not shipped with this skill** — do not look for it or point the user to it. This file is self-contained.
+Covers the full picklist lifecycle through one MCP tool, `config-item_picklist`: author (create, update, soft-delete), publish, inspect (publication history, published values) and resolve. `§` numbers cite the internal picklist API reference (doc_revision 2026-10-06). That doc is not shipped with this plugin; everything needed is in this skill.
 
 ## Safety / confirmation policy
 
-Follow every rule on every call, including in the middle of a multi-step task.
+- **Never write without the user's explicit yes.** The writes are `create`, `update`, `soft_delete` and `publish`. Every one of them is ⚠️ and shows the Review card first; the tool is called only after a button click or a reply approving *that* card.
+- **Every ⚠️ step renders the Review card with `show_widget`; Markdown only when that tool is unavailable or the call fails.**
+- **One confirmation per call, one gate per stage.** Saving (`create` / `update` / `soft_delete`) and going live (`publish`) are separate stages. A yes covers one call, never a chain.
+- **Never advance a stage unasked.** "Create X" ends at `create`: report the saved row, then *offer* publish. Even "create and publish X" in one sentence is two gates: save, show the saved result, then a separate publish card.
+- **Verify before reporting.** After `publish`, read `list_publications` (and `list_published_values` for `static`) and report what they say, not just the call's success.
+- Read-only operations (`filter`, `get_by_slug`, `get`, `list`, `list_publications`, `list_published_values`, `resolve`) need no confirmation.
+- Ask for any missing value (slug, source, domain, view slug, options) **before** the card, so the card shows the exact payload that will be sent. No `<placeholder>` in a card.
 
-1. **Tool only.** Work only through the MCP tool `config-item_picklist`. Never call the Pivotly REST API directly (no HTTP requests, curl, fetch or SDK calls), not even when the tool fails.
-2. **Reads run freely.** `filter`, `get_by_slug`, `get`, `list`, `list_publications`, `list_published_values` and `resolve` are read-only; call them without asking.
-3. **Every write needs its own explicit yes.** `create`, `update`, `soft_delete` and `publish` each change stored state. Before each one, show the preview (below) and wait for a yes that answers *that* preview. One yes covers one call, never a chain.
-4. **One stage, one gate.** Saving (`create` / `update` / `soft_delete`) and publishing (`publish`) are separate stages. Never advance a stage unasked: "create X" ends after `create` — report the saved result and *offer* to publish. "Create and publish X" in one sentence is still **two** confirmations: first the create preview, then, after the saved result is on screen, a separate publish preview built from a fresh read of what was saved.
-5. **Readable previews.** Above the payload, say in plain words what will happen: the operation, the picklist (slug and, for update / soft_delete, id), and anything that becomes permanent or visible (e.g. "publishing replaces all published values"). Then show the exact `operation` and `args` in a fenced ```` ```json ```` block, 2-space indent, one key per line, one array element per line — never inline JSON in a sentence or on one line. For static options also give the count and a table `value | label | description`, one row per option. Show the full `cfg_data`, never a trimmed excerpt. Key names and order stay exactly as sent.
-6. **Resolve gaps before the gate.** If any value is unknown (slug, id, option values, domain, `view_slug`, parameter names, attribute names), ask for it first, then show the final payload with real values. A preview never contains a `<placeholder>`, and the approval question is only "proceed with this payload?" — never combined with another question.
-7. **Never invent identifiers.** Slugs, ids, option `value`s, domain names, `view_slug`, `source.slug`, parameter names (`p_...`) and attribute names come from the user or from a tool result. You may *suggest* a slug in the `pkl-` convention, but use it only after the user accepts it (before the preview). Example values in this file (`pkl-order-status`, `dvw-service-technicians`, …) are illustrations, never defaults.
-8. **Update ids come from reads.** Send an `update` / `soft_delete` `args.id` only if it came from a read record (`id`) or a save response (`data.id` / `meta.id`) in this conversation. An `update` to an unknown id **creates a new picklist** (§8.6).
-9. **Read before update; resend everything.** Always read the current record first and send the complete `cfg_data` (it replaces the stored one wholesale) plus the current `slug`.
-10. **Never retry a failed write unchanged.** Read `error_code` and `details[]`, explain the cause, fix the payload (or ask), show a new preview and get a new yes.
-11. **No secrets.** Never put tokens, keys or passwords in `args` or in replies. Authentication belongs to the MCP connection.
+## Review card
+
+Every ⚠️ step shows this card and waits for the reply. Never call the tool before it.
+
+**Render procedure (required, in this order):**
+1. If `mcp__visualize__read_me` / `mcp__visualize__show_widget` are deferred, load both in one call: `ToolSearch` → `select:mcp__visualize__read_me,mcp__visualize__show_widget`.
+2. Once per conversation, call `read_me` with modules `["elicitation"]` (platform `desktop` unless the client is mobile), silently.
+3. Call `show_widget` with the HTML card below and a specific `title` such as `review_create_pkl_order_status` or `review_publish_pkl_order_status`.
+4. End the turn. Don't restate the card in prose (one short line at most). Call the tool only after a button click or a reply.
+5. Only if those tools are neither loaded nor deferred, or `show_widget` fails, use the Markdown fallback. Never put `<details>` or HTML in the fallback.
+
+**Plain words** (visible summary and All settings only; Markdown preview and JSON keep exact names)
+| Source value | Say |
+|---|---|
+| `source.type` `static` (or absent) | Fixed list |
+| `source.type` `domain_query` | Records from domain `<domain>` |
+| `source.type` `data_view` | Rows from data view `<view_slug>` |
+| `source.type` `workflow` / `script` | Workflow / Script source (stored, not resolved) |
+| `value` / `label` / `description` | Stored value / Option shown / Note |
+| `value_attribute` (default `id`) | Value from |
+| `label_attribute` (default `name`) | Label from (also sort and search) |
+| `description_attribute` | Note from |
+| `filter_criteria.conditions[]` op `eq` / `neq` / `in` / `contains` | equals / not equal / one of (comma list) / contains |
+| `${record:<key>}` | the record's `<key>` |
+| parameter type `text` / `integer` / `numeric` / `uuid` / `boolean` / `date` / `timestamptz` | Text / Whole number / Number / ID / Yes/No / Date / Date & time |
+| `enabled: true` / `false` | Enabled / Disabled |
+
+**Icon:** picklist → `ti-list` (Tabler outline, never `-filled`).
+
+**Summary column headers:** `static` options → "Option shown" | "Stored value · note"; other sources, soft-delete and publish → "Setting" | "Value".
+
+**What each card shows visibly**
+- `create` / `update`: title = `name` (or slug); subtitle "New picklist · {description}" or "Update picklist · version {n} → {n+1}". Rows = every option (static) or Source, Domain / Data view, Value from, Label from, Note from, Filters, Parameters. Settings line: slug, Enabled/Disabled. Warning on update: "Replaces the whole definition; options go live only after the next publish."
+- `soft_delete`: subtitle "Disable · {slug}"; rows Picklist, Now → Disabled, Version → {n+1}. Warning: "Still listed, still publishes and resolves; consumers must check enabled."
+- `publish`: built from a fresh read of the **saved** item, not an earlier payload. Rows Source, Saved version, Options to publish (static: count of entries with a non-empty `value`), Currently published (count from `list_published_values`). Warning for `static`: "Replaces all currently published values." For other sources: "Records a publication entry only; options stay live-read."
+
+**HTML card** (the `widget_code` for `show_widget`; theme colors only through CSS variables, font weights 400/500 only; one header pair, then one summary row pair per item). Keep the `<style>` block and the closing `<script>` exactly as written; fill only the `{…}` parts:
+```html
+<style>
+.rc-panel{border:0.5px solid var(--border);border-radius:12px;padding:10px 14px;margin-top:8px;font-size:13px}
+.rc-panel summary{cursor:pointer}
+.rc-group{font-size:12px;color:var(--text-muted);margin:14px 0 6px;padding-bottom:4px;border-bottom:0.5px solid var(--border)}
+.rc-kv{display:grid;grid-template-columns:minmax(120px,1fr) 2fr;gap:6px 16px}
+.rc-kv .k{color:var(--text-secondary)}
+.rc-md{border-collapse:collapse;width:100%;margin-top:10px;font-size:12px}
+.rc-md th,.rc-md td{border:0.5px solid var(--border);padding:5px 8px;text-align:left;vertical-align:top}
+.rc-md th{background:var(--surface-1);font-weight:500}
+.rc-panel code{font-family:var(--font-mono);font-size:12px}
+.rc-json{font-family:var(--font-mono);font-size:12px;line-height:1.6;white-space:pre-wrap;word-break:break-word;margin:10px 0 0;padding:10px 12px;background:var(--surface-1);border-radius:var(--radius)}
+.rc-json .jk{color:var(--text-accent)}.rc-json .js{color:var(--text-success)}.rc-json .jn{color:var(--text-warning)}.rc-json .jb{color:var(--text-danger)}.rc-json .jp{color:var(--text-muted)}
+</style>
+<h2 class="sr-only">Review card for {operation} {target}.</h2>
+<div style="border:0.5px solid var(--border);border-radius:12px;padding:1rem 1.25rem">
+  <div style="display:flex;gap:12px;align-items:flex-start">
+    <i class="ti ti-list" style="font-size:20px;margin-top:2px;color:var(--text-secondary)" aria-hidden="true"></i>
+    <div>
+      <p style="margin:0;font-weight:500">{Target display name}</p>
+      <p style="margin:0;font-size:13px;color:var(--text-secondary)">{What happens} · {description}</p>
+    </div>
+  </div>
+  <div style="border-top:0.5px solid var(--border);margin:14px 0 12px"></div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;row-gap:8px;font-size:13px">
+    <span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">{Column 1 header}</span><span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">{Column 2 header}</span>
+    <span style="color:var(--text-secondary)">{Label}</span><span style="font-weight:500">{Plain value} · {note}</span>
+  </div>
+  <p style="font-size:13px;color:var(--text-secondary);margin:14px 0 0">{notable settings, joined with ·}</p>
+  {only if it replaces, disables or affects live options:}
+  <p style="font-size:13px;color:var(--text-warning);margin:6px 0 0">{warning, one line}</p>
+  <div style="display:flex;gap:8px;margin-top:14px">
+    <button onclick="sendPrompt('Yes, {operation} {target}')">{Verb} picklist ↗</button>
+    <button onclick="sendPrompt('I want to change something in {target}')">Request changes ↗</button>
+  </div>
+</div>
+<details class="rc-panel"><summary>All settings</summary>
+  {repeat per group: Identity (slug, name, description, full_path, parent_item_id, enabled), Source, Options, Filters, Parameters}
+  <p class="rc-group">{Group}</p>
+  <div class="rc-kv"><span class="k">{Label}</span><span>{plain value, or <code>exact_id</code>}</span>{…one pair per setting}</div>
+</details>
+<details class="rc-panel"><summary>Markdown preview</summary>
+  {one table per list: source.values (value | label | description), parameters (name | type | default | required), filter_criteria.conditions (attribute | op | value)}
+  <table class="rc-md"><thead><tr><th>{exact key}</th>{…}</tr></thead><tbody><tr><td><code>{exact value}</code></td>{… "—" when unset}</tr></tbody></table>
+  {then the remaining scalar keys:}
+  <table class="rc-md"><thead><tr><th>key</th><th>value</th></tr></thead><tbody><tr><td><code>{data.slug}</code></td><td><code>{exact value}</code></td></tr></tbody></table>
+</details>
+<details class="rc-panel"><summary>JSON</summary><pre class="rc-json">{exact operation + args, pretty-printed, 2-space indent, < and & escaped}</pre></details>
+<script>
+document.querySelectorAll('.rc-json').forEach(function(el){
+  var e=el.textContent.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+  el.innerHTML=e.replace(/("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|[{}\[\],]/g,function(m,s,c,l){
+    if(s)return c?'<span class="jk">'+s+'</span><span class="jp">'+c+'</span>':'<span class="js">'+s+'</span>';
+    if(l)return '<span class="jb">'+m+'</span>';
+    if(/^[{}\[\],]$/.test(m))return '<span class="jp">'+m+'</span>';
+    return '<span class="jn">'+m+'</span>';
+  });
+});
+</script>
+```
+Example visible part for a new static picklist: `ti-list` · "Order status" · "New picklist · Lifecycle states of a sales order"; header "Option shown" | "Stored value · note"; rows Open → "open", In progress → "in_progress", Closed → "closed · No further changes allowed"; settings "pkl-order-status · Enabled"; buttons "Create picklist ↗" and "Request changes ↗". Proceed labels: "Create picklist ↗", "Update picklist ↗", "Disable picklist ↗", "Publish picklist ↗".
+
+**Markdown fallback (only when the render procedure can't run):**
+> **{Target display name}**
+> {What happens} · {description}
+>
+> | Option shown | Stored value · note |
+> |---|---|
+> | {Label} | **{value} · {note}** |
+>
+> {notable settings, joined with ·} · {warning, if any}
+>
+> Reply **yes** to {verb} picklist, or **show settings** / **show markdown** / **show JSON** to see more.
+
+On request: settings as a two-column Markdown table (Setting | Value), markdown as rendered Markdown tables with exact names in backticks, JSON in a fenced ` ```json ` block.
 
 ## Mental model
 
-- A **picklist** is a governed, versioned **config item** (`item_type` `picklist`) identified by a globally unique, immutable `slug` and a uuid `id`. It lists options for other config items to offer (e.g. a form field's choices). Each option is a `value`, a display `label` and an optional `description`.
-- `cfg_data.source.type` says where options come from: `static` (inline `source.values`), `domain_query` (records of a domain), `data_view` (rows of a data view, called with the picklist's `parameters`), `workflow` / `script` (stored but not resolved — resolve returns a "deferred" marker).
-- Lifecycle (§1): **Author** (create, read, list, update, soft-delete; saving runs the picklist validator and never contacts the source) → **Publish** (records a publication entry; for `static` also replaces the published value list) → **Inspect** (publication history, published values) → **Resolve** (return the current options).
-- **Saving never publishes.** For `static`, resolve returns the **published** values as soon as any exist, so inline edits show only after the next publish. `domain_query` / `data_view` are read live at resolve time.
-- **Soft-delete only disables** (`enabled: false`, version +1). The item stays visible and can still be published and resolved. There is no hard delete and no undelete; re-enable with an update sending `enabled: true`.
+- A **picklist** is a versioned config item (`item_type` `"picklist"`, globally unique `slug`, convention `pkl-`) listing options for other config items, e.g. a form field's choices. Each option is a `value`, a `label` and an optional `description`.
+- `cfg_data.source.type` says where options come from: `static` (inline `source.values`), `domain_query` (records of `source.domain`), `data_view` (rows of `source.view_slug`, fed by `cfg_data.parameters`), `workflow` / `script` (stored only; resolve returns a deferred marker).
+- Identity: `id` (uuid) for `get` / `update` / `soft_delete`; `slug` for everything else. Slug and item type are immutable.
+- Lifecycle (doc terms): **author** (create / update / soft-delete) → **publish** → **inspect** (publications, published values) → **resolve** (current options at runtime).
+- Saving never publishes and never contacts the source. For `static`, resolve returns the **published** values once any exist, so inline edits show only after the next publish. `domain_query` and `data_view` are read live at resolve; publishing them only records a publication entry.
+- Soft-delete only disables (`enabled: false`); the item stays visible and still publishes and resolves. There is no hard delete and no undelete; re-enable with `update` and `enabled: true`.
 
 ## Prerequisites
 
-- The Pivotly MCP server is connected and authorized in the client; `config-item_picklist` appears under exactly that name.
-- The user's Pivotly roles must grant the action verb on object type `picklist`: `list` (filter, list), `view` (get_by_slug, get, list_publications, list_published_values), `create`, `change` (update), `delete` (soft_delete), `publish`, `resolve`. A denial comes back as 403 `{ "error": "Authorization failed. You don't have access to perform this action." }` — tell the user; don't retry.
-- `data_view` sources also need read access to the data view at resolve time (403 `READ_ACCESS_DENIED`).
-- Never send credentials, headers or tenant ids in `args` (`args` accepts no extra keys). How tenant / app context reaches the platform is set by the connection and **not documented** in the tool listing.
+- The Pivotly MCP server must be connected and the user signed in. Clients see the tool as exactly `config-item_picklist` (no server prefix).
+- The caller's roles must grant on object type `picklist`: `list` (filter, list), `view` (get_by_slug, get, list_publications, list_published_values), `create`, `change` (update), `delete` (soft_delete), `publish`, `resolve`. A 403 means a missing verb; tell the user, don't retry.
+- Not documented in the tool listing: how the server supplies `Authorization: Bearer <JWT>`, `X-Tenant-Id` and `X-App-Slug`. There are no args for them; never ask the user for a token.
 
 ## The tool: `config-item_picklist`
 
-Input: `{ "operation": <enum>, "args": { ... } }`. `operation` is required; `args` defaults to `{}` and accepts **only** the properties below. Side effects come from the reference doc (the listing has no `annotations`).
+Input `{ operation, args }`. `operation` (required) is one of `filter | get_by_slug | get | list | create | update | soft_delete | publish | list_publications | list_published_values | resolve`. `args` omitted = `{}`; unknown `args` keys are rejected (`additionalProperties: false`). No `outputSchema` or annotations are published; per the tool description, results are the **raw API response** (shapes below, from the doc).
 
-| `operation` | Purpose | Side effects | REST behind it |
+| Operation | REST (§) | Side effects | Required args |
 |---|---|---|---|
-| `filter` | Exact-match lookup by columns | read-only | §8.1 |
-| `get_by_slug` | One picklist by slug | read-only | §8.2 |
-| `get` | One picklist by id | read-only | §8.3 |
-| `list` | Search, filter, sort, page | read-only | §8.4 |
-| `create` | New picklist, version 1 | ⚠️ writes | §8.5 |
-| `update` | Full resubmission by id | ⚠️ writes; unknown id creates | §8.6 |
-| `soft_delete` | Disable (`enabled: false`) | ⚠️ writes | §8.7 |
-| `publish` | Publish latest saved definition | ⚠️ stage-crossing write | §9.1 |
-| `list_publications` | Last 20 publication entries | read-only | §9.2 |
-| `list_published_values` | Currently published values | read-only | §9.3 |
-| `resolve` | Runtime options | read-only | §10.1 |
+| `filter` | GET /v3/config-items (§8.1) | read-only | `itemType: "picklist"` |
+| `get_by_slug` | GET /v3/config-items/picklist/by-slug/{slug} (§8.2) | read-only | `slug` |
+| `get` | GET /v3/config-items/picklist/{id} (§8.3) | read-only | `id` |
+| `list` | GET /v3/config-items/picklist (§8.4) | read-only | — |
+| `create` | POST /v3/config-items/picklist (§8.5) | ⚠️ creates version 1 | `data` |
+| `update` | PATCH /v3/config-items/picklist/{id} (§8.6) | ⚠️ replaces definition; unknown id creates | `id`, `data` |
+| `soft_delete` | DELETE /v3/config-items/picklist/{id} (§8.7) | ⚠️ disables, version +1 | `id` |
+| `publish` | POST /v3/picklists/{slug}/publish (§9.1) | ⚠️ go-live; static replaces published values | `slug` |
+| `list_publications` | GET /v3/picklists/{slug}/publications (§9.2) | read-only | `slug` |
+| `list_published_values` | GET /v3/picklists/{slug}/values (§9.3) | read-only | `slug` |
+| `resolve` | POST /v3/process-engine/picklist/resolve (§10.1) | read-only | `slug` |
 
-### `args` (exactly the schema's properties)
+**`args` properties** (exactly the schema's):
 
 | Arg | Type | Used by | Notes |
 |---|---|---|---|
-| `itemType` | string, const `"picklist"` | filter | **Required** for filter (missing → 403 `Authorization Failed. Incorrect config or invalid id was provided`). |
-| `id` | string (uuid) | get, update, soft_delete (required); filter | Non-uuid → 500. |
-| `slug` | string | get_by_slug, publish, list_publications, list_published_values, resolve (required); filter | Exact, case-sensitive. |
-| `name`, `description`, `fullPath` | string | filter | Exact, case-sensitive equality. |
-| `version`, `depth` | number | filter | Whole number in 32-bit range, else 500. |
+| `itemType` | const `"picklist"` | filter | Required for filter; missing → 403. |
+| `id` | string (uuid) | get, update, soft_delete; filter | Path id; a non-uuid fails with 500. filter: exact match. |
+| `slug` | string | get_by_slug, publish, list_publications, list_published_values, resolve; filter | Exact, case-sensitive. |
+| `name`, `description`, `fullPath`, `createdBy`, `modifiedBy`, `parentItemId` | string | filter | Exact, case-sensitive equality. `createdBy` / `modifiedBy` must be full uuids. |
+| `version`, `depth` | number | filter | Whole number. |
 | `enabled`, `isDeleted` | boolean \| string | filter | `true`/`false`/`"1"`/`"0"`; `isDeleted` is always false for picklists. |
-| `createdBy`, `modifiedBy` | string | filter | Full uuid, else 500. |
-| `parentItemId` | string | filter | Whether it can ever match is not determinable. |
-| `page` | number | filter (≥ 1, default 1, **one-based**); list (≥ 0, default 0, **zero-based**) | |
-| `limit` | number \| string | filter (≤ 100, default 25, `0` → `[]`, negative → 500); resolve (1–200) | |
-| `fetchType` | `list` \| `paginated` | list | Default `paginated`; `list` returns every row and ignores `page` / `pageSize`. |
+| `page` | number | filter (≥ 1, default 1), list (≥ 0, default 0) | One-based on filter, zero-based on list. |
+| `limit` | number \| string | filter (≤ 100, default 25; 0 → `[]`), resolve (1–200) | |
+| `fetchType` | `list` \| `paginated` | list | `list` returns every row; `page`/`pageSize` ignored. |
 | `pageSize` | number | list | 1–100, default 25. |
-| `slugContains` | string | list | Case-insensitive substring on `slug`; `%` / `_` are wildcards. |
-| `search` | string | list; resolve | list: substring on `name` or `slug` (`%` / `_` wildcards). resolve: prefix match on label / description, `*` wildcard. |
-| `sortModel` | array or JSON string | list | `[{ "field", "sort": "asc" \| "desc" }]`; invalid → silently ignored; default `createdAt` desc. |
-| `filterModel` | array, object or JSON string | list | See Shared mechanics; invalid → silently ignored. |
-| `data` | object | create, update (required); soft_delete (optional) | See next table. |
-| `parameters` | object, or array of `{ name, value? }` | resolve; create / update / soft_delete | resolve: caller parameter values. Writes: request options `{ id? }` — **omit on writes** (authoring convention; id is forbidden on create). |
+| `slugContains` | string | list | Case-insensitive substring on slug; `%` `_` are wildcards. |
+| `search` | string | list, resolve | list: substring on `name` or `slug`. resolve: prefix match on label/description, `*` = any run. |
+| `sortModel` | `[{ field, sort: asc \| desc }]` or JSON string | list | Invalid → silently ignored; default `createdAt` desc. |
+| `filterModel` | items array or `{ items, logicOperator?, quickFilterValues?, quickFilterLogicOperator? }`, or JSON string | list | Invalid → silently ignored. |
+| `data` | object | create, update (required); soft_delete (optional) | Item envelope + `cfg_data` (below). |
+| `parameters` | object or `[{ name, value? }]` | resolve; create / update / soft_delete | resolve: parameter values. Writes: request options `{ id? }` (create: forbidden; update: = path id; soft_delete: ignored). |
 | `record_context` | object | resolve | Values for `${record:<key>}`. |
 | `caller_state` | object | resolve | Used only when `record_context` is absent. |
 | `offset` | number \| string | resolve | ≥ 0, default 0. |
-| `count_mode` | `none` \| `exact` \| `estimate` \| `auto` | resolve | No visible effect (no totals returned). Leave out. |
+| `count_mode` | `none` \| `exact` \| `estimate` \| `auto` | resolve | No visible effect. |
 
-### `args.data` (create / update / soft_delete) — snake_case
+### Read operations: `filter`, `get_by_slug`, `get`, `list`
 
-| Field | Type | create | update | soft_delete |
-|---|---|---|---|---|
-| `slug` | string | **required**: 1–128 chars, `^[a-z][a-z0-9_-]{0,127}$`, not `sys_…`, unused by any config item of any type; convention `pkl-` | **required**: the CURRENT slug (immutable) | optional; must equal stored |
-| `item_type` | string | **required** `"picklist"` | **required** `"picklist"` | ignored (forced) |
-| `cfg_data` | object | **required** (see cfg_data) | **required**, complete; replaces stored wholesale | optional; replaces stored wholesale; omitted → stored one re-saved and re-validated |
-| `name` | string ≤ 255 | default = slug | omitted keeps; blank → `REQUIRED` | as update |
-| `description` | string ≤ 1000 \| null | default null | omitted keeps; blank → null | as update |
-| `full_path` | string ≤ 500 | default = slug | omitted keeps; blank → `23502` | as update |
-| `parent_item_id` | uuid string | default null | omitted keeps; cannot be cleared (`null` → 400) | set |
-| `enabled` | boolean \| null | null/absent → true | boolean only (`null` → `23502`) | ignored (forced false) |
-| `id` | uuid | **forbidden** (400) | optional, must equal `args.id` | ignored |
-| `version` | number | ignored — don't send | ignored — don't send (no optimistic lock) | ignored |
+- `filter`: exact-match lookup, AND-combined, one unpaginated page, no guaranteed order. `{ "operation": "filter", "args": { "itemType": "picklist", "enabled": true, "limit": 50 } }`
+- `get_by_slug` / `get`: one item. 404 `picklist with slug "<slug>" not found` / `Config item not found` / `Config item type mismatch: expected picklist, got <type> not found` → tell the user, offer `list` with `search`.
+- `list`: search, filter, sort, page. `{ "operation": "list", "args": { "search": "status", "pageSize": 25, "sortModel": [{ "field": "name", "sort": "asc" }] } }`. Response adds `pagination = { page, page_size, total_records }`.
+- All return **read records** (camelCase): `id`, `itemType`, `isDeleted`, `version`, `enabled`, `parentItemId` (always `null`, see Gaps), `name`, `description`, `slug`, `fullPath`, `depth`, `cfgData`, `createdAt`, `createdBy`, `createdByIdentity`, `modifiedAt`, `modifiedBy`, `modifiedByIdentity`, `deletedAt`. Disabled picklists are included; filter on `enabled` to hide them.
+- Filterable/sortable fields for `list`: the 19 read-record keys. Operators: `contains`, `doesNotContain`, `startsWith`, `endsWith`, `equals`, `is`, `=`, `doesNotEqual`, `not`, `!=`, `>`, `>=`, `<`, `<=`, `after`, `onOrAfter`, `before`, `onOrBefore`, `isEmpty`, `isNotEmpty`, `isAnyOf`. A value the field can't accept → 500 `Failed to fetch config items`.
+- Fields that feed later calls: `id` (update, soft_delete), `slug` (publish, resolve), `cfgData` (resend as `cfg_data` on update), `version` (card subtitle).
 
-Any other key in `data` is dropped by the request layer — so `cfgData` / `fullPath` (read-record spellings) sent inside `data` are lost.
+### `create` ⚠️ (author stage; Review card, then wait)
 
-### Output (all operations)
+- `args.data` required fields: `slug` (1–128 chars, `^[a-z][a-z0-9_-]{0,127}$`, not starting with `sys_`, globally unused across all config item types), `item_type` (exactly `"picklist"`), `cfg_data` (object, rules below).
+- Optional: `name` (≤ 255; default = slug), `description` (≤ 1000 or null), `full_path` (≤ 500; default = slug), `parent_item_id` (uuid; never null), `enabled` (default `true`). `version` is ignored (always 1). Never send `data.id` or `parameters.id` (400 `ID should not be provided for creation. Use PATCH for updates.`).
+- Returns 201 with the **save row** (snake_case): `id`, `item_type`, `is_deleted`, `deleted_at`, `version` (1), `enabled`, `parent_item_id`, `name`, `description`, `slug`, `full_path`, `depth`, `cfg_data`, `created_at`, `created_by`, `modified_at`, `modified_by`; `meta = { action: "insert", id, slug, version, item_type }`.
+- Does not publish. Offer: "Publish a picklist".
 
-The tool returns the raw API envelope (§4). How the MCP result flags a failure (e.g. `isError`) is **not documented** — always read the envelope fields.
-
-- Success: `{ data, meta, status, error: false, message?, pagination? }`.
-- Error: `{ data: null, meta, status, error: true, message, details?, error_code? }`. Exception: 403 permission denials are just `{ "error": "<text>" }`.
-- Integers of 16+ digits inside returned objects arrive as **strings**.
-
-## Operation details
-
-### `filter` — exact-match lookup
-Args: `itemType: "picklist"` plus any column args, `page`, `limit`. Output: `data` = array of read records, no order, no `pagination`. Errors: 400 bad numbers; 500 `Failed to fetch config items by columns` (non-uuid `id`/`createdBy`/`modifiedBy`, bad `enabled`, negative `limit`) → fix the value.
 ```json
-{ "operation": "filter", "args": { "itemType": "picklist", "enabled": true, "limit": 50 } }
+{ "operation": "create", "args": { "data": { "slug": "pkl-order-status", "item_type": "picklist", "name": "Order status",
+  "cfg_data": { "source": { "type": "static", "values": [ { "value": "open", "label": "Open" }, { "value": "closed", "label": "Closed" } ] } } } } }
 ```
 
-### `get_by_slug` / `get` — one picklist
-Args: `slug` / `id`. Output: `data` = one read record (includes disabled picklists). Errors: 404 `picklist with slug "<slug>" not found`; 404 `Config item not found`; 404 `Config item type mismatch: expected picklist, got <type> not found`; 500 `Failed to fetch config item` (non-uuid id) → ask the user for the right slug / id; never guess.
+### `update` ⚠️ (author stage; Review card, then wait)
 
-**Read record (camelCase):** `id`, `itemType`, `isDeleted`, `version`, `enabled`, `parentItemId` (always null as far as known), `name`, `description`, `slug`, `fullPath`, `depth`, `cfgData`, `createdAt`, `createdBy`, `createdByIdentity`, `modifiedAt`, `modifiedBy`, `modifiedByIdentity`, `deletedAt`. Feed `id` into update / soft_delete and `cfgData` (sent back as `cfg_data`) into update.
+- **Full resubmission.** Always send `args.id` plus `args.data.slug` (the CURRENT slug), `args.data.item_type` (`"picklist"`) and the **complete** `args.data.cfg_data`, which replaces the stored one wholesale (keys left out are removed). Read first, then edit the read `cfgData`.
+- Optional envelope fields are patched one by one (omitted = kept): `name` (blank → `REQUIRED`), `description` (blank → null), `full_path` (blank → 500 `23502`), `parent_item_id` (cannot be cleared), `enabled` (boolean; `null` → 500 `23502`). `data.id` / `parameters.id`, if sent, must equal `args.id` (400 `ID mismatch between URL and body.`).
+- No optimistic lock: `version` is ignored, last write wins.
+- ⚠️ **An `id` that matches nothing creates a new picklist** (200, `meta.action: "insert"`, version 1). Only use an `id` taken from a read.
+- Returns the save row; `meta.action` `update`. Published values are unchanged until the next publish. Offer: "Publish a picklist".
 
-### `list` — search, sort, page
-Args: `fetchType`, `page`, `pageSize`, `slugContains`, `search`, `sortModel`, `filterModel`. All conditions AND-combined. Includes disabled picklists unless filtered on `enabled`. Output: `data` = read records; `pagination` = `{ page, page_size, total_records }` (`page`/`page_size` null with `fetchType: "list"`). Errors: 400 bad `fetchType`/`page`/`pageSize`; 500 `Failed to fetch config items` (value the field can't accept).
+### `soft_delete` ⚠️ (author stage; Review card, then wait)
+
+- `args.id` only is required. Sets `enabled: false`, version +1; `is_deleted` stays false. The item still appears in reads, still publishes and resolves, and its published values stay.
+- It **re-saves and re-validates** the stored `cfg_data`. A picklist saved under older rules (top-level `source_type`, a parameter `overridable`) fails with `INVALID` until a corrected `args.data.cfg_data` is sent. Optional `data.slug` must equal the stored slug. Without `data.cfg_data`, 16+-digit integers in it are re-saved as strings.
+- 404 `Config item not found` → re-check the id with `get_by_slug`.
+
+### `publish` ⚠️ (go-live stage; its own Review card built from the saved item, then wait)
+
+- `args.slug` required; no body. Publishes the highest saved version; `enabled` is not checked.
+- `static`: removes **all** published values of the slug, then publishes each object entry of `source.values` with a non-empty `value` (`label` defaults to the value; `ordinal` = array position; all stored as text). Missing `source`/`values` publishes nothing and still clears old values.
+- `domain_query`, `data_view`, `workflow`, `script`: published values unchanged; only a publication entry is recorded (`value_count` 0).
+- Success: `data` `{}`, `meta = { picklist_slug, source_type, value_count, pub_id }`, `message` `Picklist "<slug>" published successfully (<n> values).`
+- Failures (500): `MISSING_PARAM` (blank slug), `PICKLIST_NOT_FOUND`, `INVALID_VALUES` (`source.values` not an array), `23505` (two entries with the same `value` text; old values kept). These except `MISSING_PARAM` are also recorded as a publication entry with `status` `error`.
+
+### `list_publications` / `list_published_values` (read-only)
+
+- `list_publications`: latest 20 entries, newest first: `id`, `picklist_slug`, `source_type`, `value_count`, `status` (`complete` \| `error`), `published_at`, `published_by`, `error_message`. Unknown slug → `[]`.
+- `list_published_values`: active published values by `ordinal`: `id`, `picklist_slug`, `value`, `label`, `description`, `ordinal` (gaps possible), `is_active` (always true). Never published → `[]`.
+
+### `resolve` (read-only)
+
+- `args.slug` required; optional `parameters`, `record_context` (or `caller_state`), `search`, `limit`, `offset`, `count_mode`.
+- `static`: published values if any exist (message ends `published).`), otherwise inline `source.values` exactly as stored (unnormalized, including entries publish would skip).
+- `domain_query`: records of `source.domain`; `value` = value attribute (default `id`), `label` = label attribute (default `name`), `description` only if configured; sorted by label. Filters AND-combined: `filter_criteria.conditions` (when non-empty; `${record:<key>}` looked up in record context merged with `parameters`, missing key drops the condition), else each `parameters` key as attribute-equals (attribute names, not `p_` names); plus `source.filter`; plus search.
+- `data_view`: each declared `cfg_data.parameters` entry gets the caller's value (key present, even null), else its `default`, else nothing; undeclared caller keys are dropped. The data view then applies its own defaults (a caller `null` falls back to the **data view's** default). `${...}` values are evaluated (`record` = record context; `context` has `user_id`, `tenant_id` always null). Sorted by label, nulls last.
+- `workflow` / `script`: `data = { source_type, slug, deferred: true }`.
+- Paging: with search, `offset`/`limit` page every type (`limit` default 50). Without search, `static` and `domain_query` return all; `data_view` returns `limit` (default 200) from `offset`.
+- Response: `data = { values: [{ value, label, description }], source_type }`; `meta = { picklist_slug, source_type, resolve_current_value_only: false, search_applied }`.
+
 ```json
-{
-  "operation": "list",
-  "args": {
-    "search": "status",
-    "pageSize": 25,
-    "sortModel": [{ "field": "name", "sort": "asc" }],
-    "filterModel": { "items": [{ "field": "enabled", "operator": "is", "value": true }] }
-  }
-}
+{ "operation": "resolve", "args": { "slug": "pkl-technicians-by-region",
+  "parameters": [ { "name": "p_region_id", "value": "5b6c7d8e-9f0a-4b1c-8d2e-3f4a5b6c7d8e" } ], "search": "al", "limit": 20 } }
 ```
 
-### `create` ⚠️ (confirm first)
-Saves version 1; does **not** publish. A `static` picklist resolves from its inline values until its first publish. Args: `data` (`slug`, `item_type`, `cfg_data` required). Output (201): `data` = save row; `meta` = `{ action: "insert", id, slug, version, item_type }`; `message` `success`. Keep `data.id`.
+## cfg_data rules (validated at save, §6)
 
-**Save row (snake_case):** `id`, `item_type`, `is_deleted`, `deleted_at`, `version`, `enabled`, `parent_item_id`, `name`, `description`, `slug`, `full_path`, `depth`, `cfg_data`, `created_at`, `created_by`, `modified_at`, `modified_by`.
+- `source` (object; not required). `source.type`: `static` \| `domain_query` \| `data_view` \| `workflow` \| `script` (absent/null/`""` = static at save; but `""` makes resolve fail `UNKNOWN_SOURCE` — don't author it).
+  - `static`: `source.values` = `[{ value, label?, description? }]`. Values must be unique and non-empty to publish.
+  - `domain_query`: `source.domain` required; optional `value_attribute`, `label_attribute`, `description_attribute`, `filter` (`{ <attribute>: value }` equality).
+  - `data_view`: `source.view_slug` required; optional attribute keys as above.
+  - `workflow` / `script`: `source.slug` required.
+  - `cache_ttl`: stored only, unused.
+- `parameters` (array, null rejected): `[{ name, type?, default?, required?, test_value? }]`. `name` matches `^p_[a-z][a-z0-9_]*$` and is unique; `type` one of `text`, `integer`, `uuid`, `boolean`, `numeric`, `date`, `timestamptz`; `default` a string (literal or `${...}`) or null. Used only by `data_view`; the name must equal the data view's parameter name. Never send `overridable` (retired).
+- `filter_criteria` (domain_query only): `{ conditions: [{ attribute, op?, value? }] }`, `op` one of `eq` (default), `neq`, `in`, `contains`; `value` a literal or exactly `${record:<key>}`. Never `null` for `conditions`.
+- `slug` (optional copy): must equal the outer slug (`SLUG_DENORM_MATCH`). `source_type` at top level is retired: never send it (`LEGACY_TOP_LEVEL_SOURCE_TYPE`). Don't author `_runtime`.
 
-Errors → next action: 400 `ID should not be provided for creation. Use PATCH for updates.` (remove id); 400 `Item type mismatch: …`; 500 `22023` slug used by another item type, 500 `23505` slug used by another picklist (message gives its id — offer to read and update that one instead, or ask for a new slug); 500 `INVALID` `Validation failed` → fix each `details[]` entry (§11.3 codes below).
-```json
-{
-  "operation": "create",
-  "args": {
-    "data": {
-      "slug": "pkl-order-status",
-      "item_type": "picklist",
-      "name": "Order status",
-      "cfg_data": {
-        "source": {
-          "type": "static",
-          "values": [
-            { "value": "open", "label": "Open" },
-            { "value": "closed", "label": "Closed", "description": "No further changes allowed" }
-          ]
-        }
-      }
-    }
-  }
-}
-```
+## Errors → next action
 
-### `update` ⚠️ (confirm first; read first)
-Full resubmission targeted by `args.id`. Required: `args.id`, `data.slug` (stored slug), `data.item_type`, complete `data.cfg_data`. Envelope fields omitted keep their stored values. Version = stored + 1; last write wins. Published values are unchanged until the next publish. Output (200): save row; `meta.action` `update`. **If `meta.action` is `insert`, the id matched nothing and a new picklist was created** — tell the user at once.
+Platform rejections arrive as **HTTP 500**; branch on `error_code` and `details[].code`, never on the status. 403 denials have a bare `{ "error": "..." }` body.
 
-Errors: 400 `ID mismatch between URL and body.`; 500 `22023` `Slug mismatch for id <id> (…)` (slug is immutable — resend the stored slug; renaming needs a new picklist); 500 `22023` `Item type conflict for slug …` (id belongs to another type); 500 `23502` (`enabled: null` or blank `full_path`); 500 `INVALID` (`details[]`, incl. `REQUIRED` at `$.name`); 500 opaque `Internal server error` (non-uuid id).
-
-### `soft_delete` ⚠️ (confirm first)
-Args: `id` (required); `data` optional — authoring convention: send no `data`. Re-saves the item with `enabled: false`, version +1; `is_deleted` stays false. The stored `cfg_data` is re-validated: a picklist saved under older rules (e.g. top-level `source_type`) fails `INVALID` until a corrected `data.cfg_data` is sent (a new write with its own preview). Output: save row with `enabled: false`. Errors: 404 `Config item not found` / type mismatch; 500 `Failed to fetch config item` (non-uuid); 500 `22023` slug mismatch; 500 `INVALID`.
-
-### `publish` ⚠️ (separate stage — own confirmation)
-Args: `slug`. No body. Uses the highest saved version of the slug; `enabled` is **not** checked. By effective source type:
-- `static`: **removes all** published values of the slug, then publishes every object entry of `source.values` with a non-empty `value` (`value` as text; `label` = label or the value; `description` or null; `ordinal` = array position). Missing `source`/`values` publishes nothing (and still removes old values).
-- `domain_query`, `data_view`, `workflow`, `script`: published values unchanged; only a publication entry (`value_count` 0).
-
-Output: `data` `{}`; `meta` = `{ picklist_slug, source_type, value_count, pub_id }`; `message` `Picklist "<slug>" published successfully (<n> values).` Errors: 500 `PICKLIST_NOT_FOUND`; 500 `INVALID_VALUES` (`source.values` not an array); 500 `23505` (two entries with the same `value` text — old values kept); 500 `MISSING_PARAM` (blank slug). Failed publishes (except blank slug) are recorded with `status` `error`.
-
-### `list_publications` / `list_published_values` — inspect
-Args: `slug`. Unknown slug → `[]`.
-- `list_publications`: up to 20 entries, newest first: `id`, `picklist_slug`, `source_type` (`static` … `script`, `unknown`, or e.g. `""`), `value_count`, `status` (`complete` \| `error`), `published_at` (format uncertain — accept space or `T`, any offset form), `published_by`, `error_message`.
-- `list_published_values`: active values by `ordinal`: `id`, `picklist_slug`, `value`, `label`, `description`, `ordinal` (gaps possible), `is_active`. Values of a last `static` publish stay listed after switching to another source type.
-
-### `resolve` — runtime options
-Args: `slug` (required), `parameters`, `record_context` (else `caller_state`), `search`, `limit`, `offset`. Disabled picklists still resolve.
-- **Search**: trimmed; matches the **start** of label or description, case-insensitive; `*` = any run (leading `*` = contains; trailing `*` implied); other characters literal.
-- **Paging**: with search, `offset`/`limit` page matches (default `limit` 50). Without search, `static` and `domain_query` return all options; `data_view` returns `limit` (default 200) rows from `offset`.
-- **`static`**: published values if any exist (`message` … `values, published).`), else inline `source.values` exactly as stored (unnormalized, blank / non-object entries included).
-- **`domain_query`**: options from the domain's records (`value_attribute` default `id`, `label_attribute` default `name`, optional `description_attribute`), sorted by label. Filters AND-combined: `filter_criteria.conditions` when non-empty (`${record:<key>}` looked up in record context merged with `parameters`, `parameters` winning; missing key drops the condition); otherwise each `parameters` key = attribute equality (attribute names, not `p_` names); plus `source.filter` equalities; plus search.
-- **`data_view`**: for each declared `cfg_data.parameters` entry with a `name`: the caller's value if the key is present (even `null`), else its `default` if not null, else nothing. Undeclared caller keys are dropped. The data view then uses a non-null forwarded value, else its **own** default. `${...}` values are evaluated (`record` = record context; `context` has `user_id`, `tenant_id` always null); a failing expression binds null. Rows map to `{ value, label, description }`, sorted by label, nulls last.
-- **`workflow` / `script`**: `data` = `{ "source_type", "slug", "deferred": true }`.
-
-Output: `data` = `{ values: [...], source_type }`; `meta` = `{ picklist_slug, source_type, resolve_current_value_only: false, search_applied }`. Errors: `MISSING_PARAM`, `PICKLIST_NOT_FOUND`, `MISSING_DOMAIN`, `QUERY_FAILED`, `MISSING_VIEW`, `DATA_VIEW_NOT_FOUND`, `NO_READABLE_OUTPUT_COLUMNS`, `UNREADABLE_COLUMN_REFERENCE`, `DATA_VIEW_DISPATCH_FAILED`, `UNKNOWN_SOURCE` (all 500), 403 `READ_ACCESS_DENIED`. Report the cause; a fix to the definition is an `update` (with its own gate).
-```json
-{
-  "operation": "resolve",
-  "args": {
-    "slug": "pkl-technicians-by-region",
-    "parameters": [{ "name": "p_region_id", "value": "5b6c7d8e-9f0a-4b1c-8d2e-3f4a5b6c7d8e" }],
-    "search": "al",
-    "limit": 20
-  }
-}
-```
-
-## `cfg_data` — the picklist definition (§6)
-
-Top level: `source` (object), `parameters` (array, `null` rejected), `filter_criteria` (object, `domain_query` only), `slug` (optional copy; if non-empty must equal the outer slug → `SLUG_DENORM_MATCH`). **Never send** `source_type` at the top level (retired → `LEGACY_TOP_LEVEL_SOURCE_TYPE`) or `_runtime` (reserved). Other keys are stored unvalidated.
-
-| `source` field | For | Rule |
+| Signal | Meaning | Next action |
 |---|---|---|
-| `type` | all | `static` \| `domain_query` \| `data_view` \| `workflow` \| `script` (case-sensitive); absent/null = `static`. Never `""` (saves, but resolve fails `UNKNOWN_SOURCE`). |
-| `values` | static | Array of `{ value, label?, description? }`. Must be an array if present. |
-| `domain` | domain_query | Required, non-empty; existence checked only at resolve (`QUERY_FAILED`). |
-| `view_slug` | data_view | Required, non-empty; unknown / disabled → `DATA_VIEW_NOT_FOUND` at resolve. |
-| `slug` | workflow, script | Required, non-empty; echoed by resolve. |
-| `value_attribute` / `label_attribute` / `description_attribute` | domain_query, data_view | Defaults `id` / `name` / none. Not checked at save; unknown attribute → `QUERY_FAILED` (domain_query) or null values (data_view). |
-| `filter` | domain_query | `{ <attribute>: value }` equalities. |
-| `cache_ttl` | — | Stored only; unused. |
-
-**`values[]`**: a `value` missing / null / `""` is accepted at save but **skipped by publish**. Duplicate `value` text saves fine but makes publish fail `23505`. `label` blank → value used. Order = `ordinal`.
-
-**`parameters[]`** (data_view): `name` must match `^p_[a-z][a-z0-9_]*$` (`INVALID_PARAMETER_NAME_PREFIX`), unique (`DUPLICATE_PARAM_NAME`), and equal the data view parameter it feeds; `type` one of `text`, `integer`, `uuid`, `boolean`, `numeric`, `date`, `timestamptz` (`INVALID_PARAM_TYPE`); `default` string (literal or `${...}`) or null; `required`, `test_value` optional. **Never send** `overridable` (retired → `LEGACY_PARAMETER_OVERRIDABLE`).
-
-**`filter_criteria.conditions[]`** (domain_query): `{ attribute, op?, value? }`; `op` one of `eq` (default), `neq`, `in` (comma-separated, untrimmed items), `contains` (`INVALID_FILTER_OP`). `value` is a literal or exactly `${record:<key>}`; a missing / null value or a failed lookup drops the condition. Never send `conditions: null` (resolve fails 500).
-
-```json
-{
-  "source": {
-    "type": "data_view",
-    "view_slug": "dvw-service-technicians",
-    "value_attribute": "technician_id",
-    "label_attribute": "technician_name"
-  },
-  "parameters": [
-    { "name": "p_region_id", "type": "uuid", "default": "${record:service_region_id}" }
-  ]
-}
-```
-
-## Shared mechanics
-
-- **Mixed case styles, reproduced as the API uses them:** read records, `filter` / `list` args (`itemType`, `fullPath`, `pageSize`, `slugContains`, `sortModel`, `filterModel`) are camelCase; `data` fields, save rows, publication / value rows and resolve args (`record_context`, `caller_state`, `count_mode`) are snake_case. A read's `cfgData` is sent back as `cfg_data`.
-- **filterModel**: an array of items or `{ items, logicOperator?, quickFilterValues?, quickFilterLogicOperator? }`. Item = `{ field, operator, value? }`. Fields = the 19 read-record keys. Operators: `contains`, `doesNotContain`, `startsWith`, `endsWith`, `equals`, `is`, `=`, `doesNotEqual`, `not`, `!=`, `>`, `>=`, `<`, `<=`, `after`, `onOrAfter`, `before`, `onOrBefore`, `isEmpty`, `isNotEmpty`, `isAnyOf`. Logic `and` (default) \| `or`. Quick-filter terms match `name`, `slug`, `description`, `fullPath`. Comparison with no value is ignored; a non-full uuid on `id`/`createdBy`/`modifiedBy` matches as substring.
-- **Error branching:** platform rejections arrive as **HTTP 500** — branch on `error_code` and `details[].code`, never on status. Request-shape 400s carry `details[]` = `{ field, message, code }` (`invalid_type`, `too_small`, `too_big`, `invalid_format`, `invalid_value`, `invalid_union`).
-- **Validation details (500 `INVALID`):** `{ path, code, detail, severity, remediation, current?, proposed? }`, all violations together. Codes: `REQUIRED`, `VALUE`, `RESERVED_PREFIX_SYS`, `TYPE`, `SLUG_DENORM_MATCH`, `LEGACY_TOP_LEVEL_SOURCE_TYPE`, `INVALID_SOURCE_TYPE`, `SOURCE_SHAPE_MATCHES_TYPE`, `INVALID_PARAMETER_NAME_PREFIX`, `INVALID_PARAM_TYPE`, `LEGACY_PARAMETER_OVERRIDABLE`, `DUPLICATE_PARAM_NAME`, `INVALID_FILTER_OP`, `INVALID`. `remediation: "rename_and_retry"` means change the named value; `none` means fix the shape.
+| 400 + `details[].code` (`invalid_type`, `too_small`, `too_big`, `invalid_format`, `invalid_value`, `invalid_union`) | Request shape wrong (`details[].field` names it) | Fix the arg, show a new card for writes. |
+| 400 `Item type mismatch…` / `ID should not be provided…` / `ID mismatch between URL and body.` | Envelope mistake | Fix and re-card. |
+| 401 / 403 | Not signed in / missing verb | Tell the user; don't retry. |
+| 404 | No such id/slug, or another item type | Look it up with `list` `search`. |
+| `INVALID` + `details[]` | §6 rule(s) violated; all listed | Show each `details[].code` with `path` and `detail`; fix; re-card. |
+| `REQUIRED` `$.name` | Blank name on update/soft_delete | Send a non-blank name. |
+| `VALUE` / `RESERVED_PREFIX_SYS` (`$.slug`) | Bad slug | Propose a valid `pkl-` slug. |
+| `SLUG_DENORM_MATCH` | `cfg_data.slug` ≠ outer slug | Remove `cfg_data.slug` or set it to `proposed`. |
+| `LEGACY_TOP_LEVEL_SOURCE_TYPE` / `LEGACY_PARAMETER_OVERRIDABLE` | Retired keys | Remove the key (move the type to `source.type`). |
+| `INVALID_SOURCE_TYPE`, `SOURCE_SHAPE_MATCHES_TYPE`, `INVALID_PARAMETER_NAME_PREFIX`, `INVALID_PARAM_TYPE`, `DUPLICATE_PARAM_NAME`, `INVALID_FILTER_OP`, `TYPE` | cfg_data content wrong | Fix the named path. |
+| `22023` | Slug used by another type, slug mismatch, or item type conflict | Read the message; never change the slug on update. |
+| `23505` on create | Slug used by another picklist (message gives its id) | Offer to update that picklist instead. |
+| `23505` on publish | Duplicate `value` texts | Dedupe `source.values`, update, re-publish (two gates). |
+| `23502` | `enabled: null` or blank `full_path` | Send a real value. |
+| `MISSING_PARAM`, `PICKLIST_NOT_FOUND` | Blank or unknown slug | Check the slug with `get_by_slug`. |
+| `INVALID_VALUES` | `source.values` not an array | Fix via update. |
+| `MISSING_DOMAIN`, `MISSING_VIEW`, `UNKNOWN_SOURCE` | Source incomplete or type `""` | Fix `cfg_data.source` via update. |
+| `QUERY_FAILED` | Unknown domain/attribute, bad value type, `in`/`contains` on non-text | Check domain and attribute names. |
+| `DATA_VIEW_NOT_FOUND`, `DATA_VIEW_DISPATCH_FAILED` | View missing/disabled, or it failed | Check the view slug and its parameters. |
+| 403 `READ_ACCESS_DENIED`, `NO_READABLE_OUTPUT_COLUMNS`, `UNREADABLE_COLUMN_REFERENCE` | Caller can't read the data view or a searched column | Tell the user; it's a permission issue. |
+| 500 without `error_code` (`Failed to fetch…`, `Internal server error`) | Bad id/filter value or opaque failure | Check uuids and filter values; quote `meta.traceId` if present. |
 
 ## Workflows
 
-### Find a picklist
-1. Slug known → `get_by_slug`. Id known → `get`. Words only → `list` with `search` (or `slugContains`). Exact column match → `filter` with `itemType: "picklist"`.
-2. Several matches → show slug, name, `enabled`, `version`, `cfgData.source.type` and ask which one.
+**Find a picklist.** `get_by_slug` if the slug is known; else `list` with `search` (or `filter` for exact columns). Report name, slug, source, enabled, version.
 
-### Create a picklist
-1. Collect: slug (user-given or an accepted `pkl-` suggestion), name, source type and its required field (`values` / `domain` / `view_slug` / `source.slug`), attributes, parameters. Domain names and `view_slug` come from the user (or from `config-item_domain` / `config-item_data-view` lookups if those tools are connected) — never guessed.
-2. Optionally `get_by_slug` to check the slug is free (404 = free).
-3. ⚠️ Preview `create` (plain summary, options table with count, full JSON). Wait for yes.
-4. `create`. Report `data.id`, `slug`, `version` 1, `enabled`. Say it is saved but **not published**.
-5. **STOP.** Offer: "Publish a picklist". Do not publish on the create yes.
+**Show its options.** `resolve` with `slug` (plus `parameters` / `record_context` if it's `data_view` or uses `${record:…}`). For `static`, also compare `list_published_values` with the read `cfgData.source.values` and say if unpublished edits exist.
 
-### Update a picklist (incl. re-enable)
-1. `get_by_slug` / `get` → keep `id`, `slug`, `version`, `cfgData`.
-2. Build `data` = `{ slug: <stored>, item_type: "picklist", cfg_data: <stored cfgData with the change applied> }` plus only the envelope fields being changed (e.g. `enabled: true` to re-enable).
-3. ⚠️ Preview: plain words on what changes (e.g. "adds option on_hold; 4 options total"), options table, full JSON with `args.id`. Wait for yes.
-4. `update`. Check `meta.action` is `update` and `version` = old + 1. Report.
-5. **STOP.** For `static`, say resolve still returns the old published values until published; offer "Publish a picklist".
+**Create a picklist.**
+1. Gather slug (`pkl-…`), name, source type and its required field, options or attributes, parameters.
+2. ⚠️ `create` → Review card (render, then wait).
+3. Report the saved row (`id`, `slug`, version 1). Offer: "Publish a picklist". **STOP.**
 
-### Publish a picklist (its own gate)
-1. `get_by_slug` → show the saved version to be published: `id`, `version`, `enabled`, `source.type`, and for `static` the options table (count; note entries with blank `value` will be skipped and duplicate values will fail).
-2. For `static`, `list_published_values` → show what is live now; state that publish **replaces all** of it.
-3. ⚠️ Preview `publish` with `slug`. Wait for a yes given for this publish.
-4. `publish`. Then verify: `list_publications` (newest entry `status` `complete`, `value_count`) and, for `static`, `list_published_values`. Report the verified result, not just the call's success.
+**Change a picklist** (e.g. add "On hold").
+1. `get_by_slug` → take `id`, `slug`, `version`, `cfgData`.
+2. Build the complete new `cfg_data` from `cfgData` with the change applied.
+3. ⚠️ `update` with `id`, `slug`, `item_type`, full `cfg_data` → Review card (render, then wait).
+4. Report the new version. For `static`, say the options go live only after publishing. Offer: "Publish a picklist". **STOP.**
 
-### Disable a picklist
-1. Read it (`get_by_slug` / `get`) → `id`.
-2. ⚠️ Preview `soft_delete` with `args.id` only. Explain: only sets `enabled: false` and bumps the version; still visible, publishable and resolvable; consumers must check `enabled`; re-enable via update.
-3. `soft_delete`. Report `enabled: false`, new `version`. If `INVALID` because of retired keys, explain and offer a corrected `cfg_data` as a new preview.
+**Publish a picklist** (only on its own request or a yes to the offer).
+1. `get_by_slug` (saved version and `cfgData`); for `static`, `list_published_values` (current live options).
+2. ⚠️ `publish` with `slug` → Review card showing the saved result (render, then wait).
+3. Verify: `list_publications` newest entry (`status`, `value_count`, `error_message`); for `static`, `list_published_values`. Report those.
 
-### Inspect / test
-- History → `list_publications`. Live static values → `list_published_values`. What a user would see → `resolve` (with `search`, `parameters`, `record_context` the user supplies). "Why are old options showing?" → compare `cfgData.source.values` with `list_published_values`; a newer save was not published.
+**Disable a picklist.** `get_by_slug` → ⚠️ `soft_delete` with `id` → Review card (render, then wait). Report `enabled: false` and that it still resolves. **Re-enable:** ⚠️ `update` with the full current definition and `enabled: true` → Review card (render, then wait).
 
-### Recover from a failed write
-1. Read `error_code`, `message`, `details[]`. 2. Explain in plain words. 3. Fix the payload (ask for any missing value). 4. ⚠️ New preview, new yes. Never resend the same payload.
+**Why does the dropdown still show old values?** Read the item, `list_published_values`, `list_publications`: unpublished `static` edits (offer publish), a failed last publish (`status` `error`), or old static values left after switching source type.
 
 ## User phrasing → call
 
 | User says | Call |
 |---|---|
-| "show me the order status picklist" / "what options does pkl-order-status have" | `get_by_slug` `{ slug }` (+ `resolve` for runtime options) |
-| "find picklists about region" | `list` `{ search: "region" }` |
-| "list disabled picklists" | `list` `{ filterModel: { items: [{ field: "enabled", operator: "is", value: false }] } }` |
-| "make a dropdown with Open / Closed" | ⚠️ `create` static `source.values` |
-| "pull options from the customer contacts domain" | ⚠️ `create` / `update` with `source.type: "domain_query"`, `source.domain` |
-| "use the technicians data view, filtered by region" | ⚠️ `create` / `update` `data_view` + `view_slug` + `parameters` (`p_...`) |
-| "add On hold to the status list" | read → ⚠️ `update` (full `cfg_data`) → offer ⚠️ `publish` |
-| "make it live" / "push the new options" | ⚠️ `publish` `{ slug }` (own gate) |
-| "delete / remove / turn off that picklist" | ⚠️ `soft_delete` `{ id }` (explain it only disables) |
-| "turn it back on" | read → ⚠️ `update` with `enabled: true` |
-| "when was it last published?" | `list_publications` `{ slug }` |
-| "what's live right now?" | `list_published_values` `{ slug }` |
-| "what would this record see?" / "search the dropdown for al" | `resolve` `{ slug, record_context?, parameters?, search? }` |
+| "what picklists do we have", "find the status list" | `list` `{ search }` |
+| "show pkl-order-status" | `get_by_slug` `{ slug }` |
+| "what options does it have", "what will the dropdown show" | `resolve` `{ slug }` |
+| "options for this record / region" | `resolve` `{ slug, parameters, record_context }` |
+| "search the list for al" | `resolve` `{ slug, search: "al" }` |
+| "add a picklist for order status" | Create workflow (`create`) |
+| "add On hold", "rename a label", "remove an option" | Change workflow (`update`) |
+| "pull technicians from a data view" | `update`/`create` with `source.type` `data_view`, `view_slug`, `parameters` |
+| "list customers' contacts as options" | `source.type` `domain_query`, `domain`, `filter_criteria` |
+| "publish it", "make it live" | Publish workflow (`publish`) |
+| "did the publish work", "publish history" | `list_publications` `{ slug }` |
+| "what's live right now" | `list_published_values` `{ slug }` |
+| "disable / delete / turn off that picklist" | Disable workflow (`soft_delete`) |
+| "turn it back on" | `update` with `enabled: true` |
+| "only enabled picklists" | `filter` `{ itemType: "picklist", enabled: true }` |
 
 ## Pitfalls
 
-- **Edits invisible until publish** (`static`): resolve prefers published values once any exist. If a publish yields no values (all blank), resolve falls back to inline entries.
-- **Update to an unknown id creates** a picklist (200, `meta.action: "insert"`). Only use ids from reads / save responses.
-- **`cfg_data` is replaced wholesale** on update and on soft_delete when sent: any key left out is deleted.
-- **Slug and item type are immutable**; slug mismatch is a 500 `22023`, not a 400.
-- **Slug length**: request layer allows 255, platform 128 — 129–255 fails at save with `VALUE`.
-- **Create keeps text untrimmed; update trims** and clears blanks (blank `name` → `REQUIRED`, blank `full_path` → `23502`).
-- **`parent_item_id` cannot be cleared**; read records always show `parentItemId` null (use save responses to see it).
-- **Soft-deleted ≠ hidden**: reads, publish and resolve ignore `enabled`.
-- **Switching away from `static`** leaves the old published values listed; publishing the new type does not remove them.
-- **`source.type: ""`** saves but publish records zero values and resolve fails `UNKNOWN_SOURCE`.
-- **`data_view` caller `null`** suppresses the picklist default and falls back to the data view's own default.
-- **`domain_query` `parameters`** filter only when there are no `filter_criteria.conditions`; with conditions they only feed `${record:...}` lookups.
-- **`count_mode`** has no effect; **`sortModel` / `filterModel`** errors are silently ignored — verify results look filtered.
-- **Legacy records** with a top-level `source_type` still drive publish / resolve, but cannot be saved (or soft-deleted) until it is removed.
-- `filter` pages are one-based, `list` pages zero-based.
+- **Case styles are mixed and must stay so:** `filter`/`list` args and read records are camelCase (`fullPath`, `cfgData`, `parentItemId`); `data` on writes, save rows and publish/resolve fields are snake_case (`full_path`, `cfg_data`, `parent_item_id`, `picklist_slug`). Resend a read `cfgData` as `data.cfg_data`.
+- `page` is one-based on `filter`, zero-based on `list`.
+- Slug: the request layer allows 255 chars, the platform 128; 129–255 fails at save with `VALUE`.
+- Create stores text untrimmed; update trims and clears blanks.
+- Integers of 16+ digits in `cfgData` / `cfg_data` / `values` / `meta` arrive as strings; keep them as returned when resending.
+- Switching a picklist away from `static` leaves its old published values listed (§9.3), though resolve no longer uses them.
+- If a static publish produces no values (all blank), resolve falls back to the inline entries.
+- `required` and `test_value` on parameters are not used by any operation here; `required` is checked only when a config item that references the picklist is published.
+- `count_mode` has no visible effect; resolve returns no totals.
+- A `domain_query` with `filter_criteria.conditions: null` fails at resolve with a 500; omit the key or send `[]`.
+- Tool listing vs doc: the listing says `data.version` is "IGNORED — server-set; not sent", while the doc says a positive integer is accepted and ignored. Don't send it.
 
-### Not documented (read the result or ask; never assume)
-- MCP-level failure flag (`isError`) and result wrapping: not documented — read the envelope's `error`, `status`, `error_code`.
-- Tool `annotations`: none; side effects above come from the reference doc.
-- How tenant / app context (`X-Tenant-Id`, `X-App-Slug`) is supplied through the tool: not documented; not an arg.
-- `published_at` exact text format; timezone offset of save-row timestamps; whether a `parentItemId` filter can match.
+## Gaps (not documented; don't guess)
+
+- No `outputSchema` in the tool listing; output shapes come from the doc (the tool returns the raw API response). Read each result before chaining.
+- No tool annotations; side effects above come from the doc.
+- How the tool surfaces HTTP failures (an `isError` result or a plain envelope) is not documented; read `error`, `error_code` and `details` either way.
+- How auth and the `X-Tenant-Id` / `X-App-Slug` headers are supplied is not documented in the listing.
+- `parentItemId` in read records appears always `null`; whether the `parentItemId` filter can match is unknown.
+- The exact text format of `published_at` (likely `2026-10-06 09:20:41.118302+00`, possibly ISO-8601) and the time-zone offset of save-row timestamps are not determinable. Parse leniently.

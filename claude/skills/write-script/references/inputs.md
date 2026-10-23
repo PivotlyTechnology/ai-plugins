@@ -1,34 +1,17 @@
+How a script reads its parameters with `declare_param` and what payload a run must send (§3); read it whenever a script takes inputs or fails with a `declare_param` message.
+
 # Inputs
 
-How a script reads its parameters with `declare_param`, the type constants and conversions, and what the run must send (§3); read it whenever a script takes a parameter or fails with a `declare_param` message.
+## Where the values come from
 
-## Where the inputs come from
+`declare_param` reads `PARAM_INPUTS`, which the Runner sets from the run's `parameters["param_inputs"]` only when that is a **non-empty list**. Any other parameter key reaches only `JOB_PARAMS`, which a script cannot read.
 
-`declare_param` reads `PARAM_INPUTS`, which the Runner sets from the run's `parameters["param_inputs"]` only when that is a **non-empty list**. A script has no other way to read inputs.
-
-| Started with | What is sent | What the script sees |
+| Started with (`config-item_script`) | Send | Notes |
 | --- | --- | --- |
-| `config-item_script` `run` | `param_inputs: [{ "name", "data_type", "value", "description"? }]` | job parameters `{ "param_inputs": [...] }` |
-| `config-item_script` `test_run` | `parameters: { "param_inputs": [{ "name", "data_type", "value" }] }` | `parameters` as sent (minus any top-level `secrets` key). Other keys reach only `JOB_PARAMS`, which a script cannot read. |
+| `run` (published script) | `param_inputs`: `[{"name", "data_type", "value", "description"?}]` | The backend accepts `data_type` only as `array`, `object`, `text`, `string`, `integer`, `float`, `number` or `boolean` (lower or upper case). `file_storage_location` is refused (400). |
+| `test_run` (code sent with the call) | `parameters`: `{"param_inputs": [{"name", "data_type", "value"}]}` | `parameters` is passed unchanged and not validated, so this is the only way to supply a `file_storage_location` parameter. |
 
-On `run`, the backend accepts `data_type` only as one of `array`, `object`, `text`, `string`, `integer`, `float`, `number`, `boolean` (lower or upper case). **`file_storage_location` is refused on `run`** (400), so such a parameter can only be supplied through `test_run`.
-
-Example `param_inputs` (show it this way in a confirmation):
-
-```json
-[
-  {
-    "name": "region",
-    "data_type": "text",
-    "value": "emea"
-  },
-  {
-    "name": "limit",
-    "data_type": "integer",
-    "value": 50
-  }
-]
-```
+No `param_inputs`, or an empty list, means every `declare_param` call fails with `param_inputs not available. ...`. A script with no inputs should not call `declare_param`.
 
 ## `declare_param`
 
@@ -36,56 +19,52 @@ Example `param_inputs` (show it this way in a confirmation):
 declare_param(name: str, data_type: str) -> list | dict | str | int | float | bool
 ```
 
-Import it with the constants: `from pivotly import declare_param, TEXT, INTEGER`. It checks in this order and raises at the first failure:
+Import it and the type constants from `pivotly`. Checks run in this order and stop at the first failure:
 
 | Check | Raises |
 | --- | --- |
 | `name` is a non-empty string | `ValueError("Parameter name must be a non-empty string")` |
 | `data_type` is a non-empty string | `ValueError("Data type must be a non-empty string")` |
-| `data_type` (lower-cased, stripped) is a known type | `ValueError("Invalid data type '<t>'. Must be one of: <list>")` (list order varies) |
-| `PARAM_INPUTS` is set (non-empty `param_inputs`) | `RuntimeError("param_inputs not available. Ensure job parameters include 'param_inputs' array.")` |
-| it parses as JSON | `RuntimeError("Failed to parse PARAM_INPUTS: <detail>")` |
+| `data_type` (lower-cased, stripped) is one of `array`, `object`, `text`, `string`, `integer`, `float`, `number`, `boolean`, `file_storage_location` | `ValueError("Invalid data type '<t>'. Must be one of: <list>")` (list order varies) |
+| `PARAM_INPUTS` exists | `RuntimeError("param_inputs not available. Ensure job parameters include 'param_inputs' array.")` |
+| it is valid JSON | `RuntimeError("Failed to parse PARAM_INPUTS: <detail>")` |
 | it is a list | `RuntimeError("PARAM_INPUTS should be array, got <type>")` |
-| an item has `"name" == name` (first match; case-sensitive) | `ValueError("Parameter '<name>' not found. Available: <names, or none>")` |
-| the item has a `data_type` | `ValueError("Parameter '<name>' has no data_type in param_inputs")` |
+| an item has `"name"` equal to `name` (case-sensitive; first match wins) | `ValueError("Parameter '<name>' not found. Available: <names, or none>")` |
+| that item has a non-empty `data_type` | `ValueError("Parameter '<name>' has no data_type in param_inputs")` |
 | the item's `data_type` matches the requested one | `ValueError("Type mismatch for '<name>': expected '<requested>', got '<declared>'")` |
 | the item has a `value` key | `ValueError("Parameter '<name>' has no 'value' in param_inputs")` |
-| the value converts | `TypeError("Cannot convert parameter '<name>' to <data_type>: <detail>")` |
+| the value converts (below) | `TypeError("Cannot convert parameter '<name>' to <data_type>: <detail>")` |
 
-A non-string `data_type` in the item (e.g. `null`) raises `AttributeError`.
+A `data_type` in the item that is not a string (for example `null`) raises `AttributeError`.
 
-## Type matching
+## The matching rule
 
-Both sides are lower-cased and stripped. Then `string` is treated as `text`, and `int` as `integer` — `int` only on the **sent** (declared) side; requesting `int` is invalid. So:
+The payload's `data_type` and the type passed to `declare_param` must match after both are lower-cased and stripped, with two aliases:
 
-| Script requests | Sent `data_type` | Result |
-| --- | --- | --- |
-| `TEXT` or `STRING` | `text`, `TEXT`, `string`, `STRING` | match |
-| `INTEGER` | `integer`, `INTEGER`, `int` | match |
-| `INTEGER` | `number` or `float` | `Type mismatch` |
-| `NUMBER` | `integer` | `Type mismatch` (no widening) |
+- `string` is treated as `text` on both sides, so `declare_param("x", "string")` matches a payload `TEXT`.
+- `int` is treated as `integer` on the **payload** side only; `declare_param("x", "int")` is invalid.
 
-Keep the two sides identical when you write both the code and the payload.
+Everything else must be the same word: payload `number` does not match `declare_param(..., INTEGER)`, and payload `float` does not match `NUMBER`. When writing a script, propose the payload alongside it with the same type for every parameter.
 
-## Constants and conversions
+## Type constants and conversions
 
-The converter is chosen by the **requested** type.
+The conversion follows the type requested in `declare_param`.
 
-| Constant | Value | Conversion | Conversion `<detail>` on failure |
+| Constant | Value | What `value` becomes | Conversion failures (`<detail>`) |
 | --- | --- | --- | --- |
-| `ARRAY` | `"array"` | must already be a JSON array → `list` | `Expected array, got <type>` |
-| `OBJECT` | `"object"` | must already be a JSON object → `dict` | `Expected object, got <type>` |
+| `ARRAY` | `"array"` | Must already be a JSON array → `list` | `Expected array, got <type>` |
+| `OBJECT` | `"object"` | Must already be a JSON object → `dict` | `Expected object, got <type>` |
 | `TEXT` | `"text"` | `null` → `""`; else `str(value)` | none |
-| `STRING` | `"string"` | as `text` | none |
-| `INTEGER` | `"integer"` | `int(value)`: `3.9` → `3`, `"42"` → `42` | boolean: `Cannot convert boolean to integer`; `"3.5"`, `"abc"`, `null` fail in `int()` |
-| `FLOAT` | `"float"` | `float(value)` | boolean: `Cannot convert boolean to float`; non-numeric text or `null` fail |
-| `NUMBER` | `"number"` | int or float as is; text without `.` → `int()`, with `.` → `float()` | boolean: `Boolean is not a number`; non-numeric text fails |
-| `BOOLEAN` | `"boolean"` | boolean as is; text `true`/`1`/`yes`/`on` → `True`, `false`/`0`/`no`/`off`/`""` → `False` (case-insensitive, stripped); other non-text → `bool(value)` | other text: `Cannot convert '<value>' to boolean` |
+| `STRING` | `"string"` | Same as `TEXT` | none |
+| `INTEGER` | `"integer"` | `int(value)`: `3.9` → `3`, `"42"` → `42` | a boolean: `Cannot convert boolean to integer`; `"3.5"`, `"abc"`, `null` fail in `int()` |
+| `FLOAT` | `"float"` | `float(value)` | a boolean: `Cannot convert boolean to float`; non-numeric text or `null` |
+| `NUMBER` | `"number"` | int or float kept; text without `.` → `int`, with `.` → `float` | a boolean: `Boolean is not a number`; non-numeric text |
+| `BOOLEAN` | `"boolean"` | boolean kept; text `true`, `1`, `yes`, `on` → `True`; `false`, `0`, `no`, `off`, `""` → `False` (case-insensitive, stripped); any other non-text value → `bool(value)` | other text: `Cannot convert '<value>' to boolean` |
 | `FILE_STORAGE_LOCATION` | `"file_storage_location"` | `str(value).strip()`: a file storage location slug | `null`: `file_storage_location value is required, got None`; blank: `file_storage_location value is empty` |
 
 ## Example
 
-Sent: `region` (`text`, `"emea"`) and `limit` (`integer`, `50`).
+Payload for `run`: `[{"name": "region", "data_type": "text", "value": "emea"}, {"name": "limit", "data_type": "integer", "value": 50}]`. For `test_run`, wrap the same list as `{"param_inputs": [...]}`.
 
 ```python
 import json
@@ -96,7 +75,4 @@ limit = declare_param("limit", INTEGER)
 print(json.dumps({"region": region, "limit": limit}))
 ```
 
-## Tips
-
-- The SDK has no optional parameter: a missing name raises `ValueError` (`Parameter '<name>' not found. ...`). If the user wants a default, that is an authoring choice: catch `ValueError` around that one `declare_param` call, re-raise when the message does not start with `Parameter '<name>' not found` (so a type mismatch still fails), and say so in the explanation. If `param_inputs` is empty, the `RuntimeError` above comes first.
-- `declare_param` makes no network call and needs no token, so its position in the script does not matter for the 60-second window; read capabilities first anyway.
+To make an input optional, the SDK offers no default argument: catch the `ValueError` for a missing name only when the user wants that behaviour, and say so in the code.

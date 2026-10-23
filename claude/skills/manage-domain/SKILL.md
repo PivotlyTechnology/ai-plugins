@@ -8,9 +8,9 @@ category: core
 category: core
 ```
 
-# Pivotly domains (`config-item_domain`)
+# Manage Pivotly domains
 
-`§` numbers cite the internal Domain REST API reference (revision 2026-10-06). That document is **not shipped** with this skill; everything needed is here.
+`§` numbers cite the internal domain API reference (revision 2026-10-06). That document is **not shipped** with this plugin; everything needed to use the tool is in this skill.
 
 ## Safety / confirmation policy
 
@@ -179,7 +179,7 @@ On request: settings as a two-column Markdown table (Setting | Value), markdown 
 - The caller needs the permission for object type `domain`: `view` (reads by slug or id, publication reads, `get_published_info`), `list` (`list`, `list_published`), `create`, `change` (`update`), `delete` (`soft_delete`, `delete_permanently`), `publish`. `delete_permanently` also needs the platform-scoped `domains`/`delete` (§3.3).
 - A 403 means the permission is missing. Tell the user which one. Do not retry.
 
-## The tool: `config-item_domain`
+## Tool: `config-item_domain`
 
 Call shape: `{ "operation": <string, required>, "validate_schema_as": <"create" | "update">, "args": <object, optional, default {}> }`. `validate_schema_as` is allowed only with `validate_schema`, and required there. The result is the raw API response (Shared mechanics).
 
@@ -203,7 +203,7 @@ Call shape: `{ "operation": <string, required>, "validate_schema_as": <"create" 
 
 ### `args` properties (mirrors the tool's `inputSchema`; unknown keys are rejected)
 
-| Name | Type | Used by | Notes |
+| Name | Type | Req. | Notes |
 |---|---|---|---|
 | `slug` | string | `get_by_slug`, `publish` | Exact, case-sensitive; non-empty. |
 | `id` | string, UUID | `get`, `update`, `soft_delete`, `get_publication` | Config item id, or publication id for `get_publication`. |
@@ -236,12 +236,12 @@ Call shape: `{ "operation": <string, required>, "validate_schema_as": <"create" 
 
 ### `cfg_data` top level (§6.2; keys not listed are stored as sent)
 
-| Key | Type | Req. | Rule / publish effect |
+| Key | Type | Req. | Rule / publish behaviour |
 |---|---|---|---|
-| `domain_name_singular` | string | ! | Display name. Missing → `REQUIRED`. |
-| `domain_table_name` | string | ! | Must equal `data.slug` exactly (`SLUG_TABLE_MATCH`). |
-| `default_conflict_resolution` | `{ code }` | ! | `code`: `lww` (last writer wins) \| `fww` (first writer wins). |
-| `schema` | array | ! | Non-empty attribute list (next table). |
+| `domain_name_singular` | string | ! | Display name (`REQUIRED`, `TYPE`). |
+| `domain_table_name` | string | ! | Must equal `slug` exactly (`SLUG_TABLE_MATCH`). |
+| `default_conflict_resolution` | `{ code }` | ! | `code` `lww` (last writer wins) or `fww` (first writer wins). |
+| `schema` | array, ≥ 1 | ! | Attributes (next table). Removing one drops its column and data at the next publish. |
 | `area` | string or string[] | ? | Free-form tag. |
 | `read_view_slug` | string or null | ? | `^[a-z][a-z0-9_-]{0,127}$`. Data view existence not checked. |
 | `archive` | boolean | ? | History table. **Send explicitly**: omitted, publish still builds history but the cache reports `archiveEnabled: false`, and a later delete leaves the history table behind. |
@@ -255,18 +255,18 @@ Call shape: `{ "operation": <string, required>, "validate_schema_as": <"create" 
 | `access_control` | — | — | IGNORED: overwritten at save with `model: "all_systems"`; never sent. Do not send. |
 | `contact` | `{ name? }` | ? | Not validated. |
 
-**The four flags.** An **omitted** `track_versions`, `xref_enabled`, `multi_tenant` or `dedupe_enabled` passes validation, but the next publish treats it as `false` and **drops those platform columns and their data**. Always send all four explicitly, on create and on every update.
+The four flags `track_versions`, `xref_enabled`, `multi_tenant`, `dedupe_enabled`: an omitted flag counts as `false` at publish and **drops** its platform columns and data. Always send all four explicitly.
 
 ### `cfg_data.schema[]` attribute (§6.3; other keys are rejected)
 
 | Key | Type | Req. | Rule |
 |---|---|---|---|
-| `name` | string | ! | `^(?!_)[A-Za-z0-9_]+$`; not a reserved name; not starting `sys_` / `p_` (case-insensitive) or `_`. Unique (case-insensitive) across attributes. |
-| `column_name` | string ≤ 63 | ! | Same pattern and reserved rules. Lower-cased at publish. Uniqueness is **not** checked at save; a duplicate fails publish. |
-| `data_type` | string | ! | One of: `text`, `text[]`, `smallint`, `integer`, `bigint`, `serial`, `numeric`, `decimal`, `real`, `double precision`, `money`, `boolean`, `date`, `time`, `time with time zone`, `timestamp`, `timestamp with time zone`, `interval`, `uuid`, `jsonb`, `inet`, `cidr`, `macaddr`, `macaddr8`, `point`, `line`, `lseg`, `box`, `path`, `polygon`, `circle`, `int4range`, `int8range`, `numrange`, `tsrange`, `tstzrange`, `daterange`. Cannot change once published. **Never use `serial`** (use `integer`): after the first publish every save fails with `TYPE_CHANGE_NOT_ALLOWED`. |
-| `triggers_version_change` | boolean | ! | Whether a change counts as a version change. |
-| `nullable` | boolean | ? | Recorded only; **no NOT NULL is created**. |
-| `unique` | boolean | ? | Unique index over non-deleted rows (text case-insensitive). |
+| `name` | string | ! | `^(?!_)[A-Za-z0-9_]+$`; unique (case-insensitive); not a reserved name; not starting `sys_`, `p_`, `_`. |
+| `column_name` | string ≤ 63 | ! | Same pattern and reserved rules; lower-cased at publish. **Uniqueness is checked only at publish** (duplicate fails the publish). |
+| `data_type` | enum | ! | `text`, `text[]`, `smallint`, `integer`, `bigint`, `serial`, `numeric`, `decimal`, `real`, `double precision`, `money`, `boolean`, `date`, `time`, `time with time zone`, `timestamp`, `timestamp with time zone`, `interval`, `uuid`, `jsonb`, `inet`, `cidr`, `macaddr`, `macaddr8`, `point`, `line`, `lseg`, `box`, `path`, `polygon`, `circle`, `int4range`, `int8range`, `numrange`, `tsrange`, `tstzrange`, `daterange`. Cannot change once published. **Never use `serial`** (use `integer`). |
+| `triggers_version_change` | boolean | ! | Whether a change to this attribute counts as a version change. |
+| `nullable` | boolean | ? | Recorded only; no NOT NULL is created. |
+| `unique` | boolean | ? | Unique index over non-deleted rows (text compared case-insensitively). |
 | `indexed` | boolean | ? | Plain index. |
 | `description`, `notes` | string | ? | Not validated. |
 | `conflict_resolution` | `{ code? }` | ? | `lww` \| `fww`. |
@@ -278,7 +278,7 @@ Call shape: `{ "operation": <string, required>, "validate_schema_as": <"create" 
 
 `picklist_slug`, `picklist_parameters` and `picklist_source_type` on an attribute are rejected (`LEGACY_FLAT_PICKLIST_TRIO`); use `picklist`.
 
-**Reserved names** (case-insensitive, for `name` and `column_name`): `id`, `version`, `subversion`, `domain`, `superseded_by_id`, `is_deleted`, `deleted_at`, `version_token`, `last_tx_id`, `created_at`, `modified_at`, `created_by`, `modified_by`, `created_by_system`, `modified_by_system`, `tenant_id`, `core_record_id`, `core`, `source_record_ref`, `source_record_ct`, `has_attachment`, `updated_at`, `modified_by_source_record_ref`.
+Reserved attribute names (case-insensitive): `id`, `version`, `subversion`, `domain`, `superseded_by_id`, `is_deleted`, `deleted_at`, `version_token`, `last_tx_id`, `created_at`, `modified_at`, `created_by`, `modified_by`, `created_by_system`, `modified_by_system`, `tenant_id`, `core_record_id`, `core`, `source_record_ref`, `source_record_ct`, `has_attachment`, `updated_at`, `modified_by_source_record_ref`.
 
 ## Reads
 
@@ -434,7 +434,8 @@ Required in `data`: `slug`, `item_type: "domain"`, `cfg_data` with `domain_name_
 
 ## Workflows
 
-**Find a domain.** User gives a name → `list` with `search`. Exact slug → `get_by_slug`. Report slug, id, version, enabled, `is_published` or `publish_status`.
+### Find or inspect a domain (read-only)
+1. `get_by_slug` `{ slug }`, or `list` `{ search: "<text>" }` when the slug is unsure. 2. Show name, slug, version, enabled, attributes in plain words. 3. Published state: `list_published` `{ search: "<slug>" }` → `version`; details with `get_published_info` `{ domain, version }`; history with `list_domain_publications` `{ domain }`.
 
 **Create a domain** (stage: author)
 1. Collect the slug, display name, attributes (`name`, `column_name`, `data_type`, `triggers_version_change`, plus any unique / indexed / FK / picklist / default), conflict resolution, `archive` + policy, and the four flags. Ask for anything missing. Never invent FK targets, picklist slugs or system slugs.

@@ -1,189 +1,150 @@
+`PivotlyAPI` methods for domain data, views and data views, reports, transactions, and files and attachments (§6.3, §6.6, §6.7, §6.8); read it when a script reads or writes Portal data or files. Every example assumes `api` was built as in `pivotly-api-auth.md`; "standard" errors are defined there.
+
 # PivotlyAPI: data
 
-`PivotlyAPI` methods for domain data, data views, views, reports, files and attachments, and transactions (§6.3, §6.6–§6.8); read it when a script reads or writes Portal records, runs a report or data view, or moves files. Build `api` as in `pivotly-api-auth.md`. "Standard" errors and the envelope are described there; read results from `["data"]`.
+⚠️ marks calls that write; list them for the confirmation (SKILL.md rule 1). ⚠️⚠️ is permanent.
 
-**WRITES** marks a method to list in the confirmation (SKILL.md Rule 3).
+## Domain data
 
-## Domain data (§6.3)
+These call the core-data routes. There is no object-type permission check at the route: the platform's data-access rules for the calling user and the `system` decide what is read or written (not documented here). Response `data` shapes are not documented: print them in a test run before relying on a key.
 
-These call the core-data routes. There is no object-type permission at the route: the platform's data-access rules for the service-account user and the `system` decide what may be read or written (not documented further).
+### `domain_read`
 
-### `domain_read` — read
-
-```text
-domain_read(domain, system, tenant_id=None, filters=None, select_cols=None, sort_col=None,
-            sort_dir="asc", limit=25, offset=0, record_status=1, **kwargs) -> dict
-```
-
-`POST /api/v3/core-data-read`, body `{"parameters": {...}}`.
+`domain_read(domain, system, tenant_id=None, filters=None, select_cols=None, sort_col=None, sort_dir="asc", limit=25, offset=0, record_status=1, **kwargs) -> dict` → `POST /api/v3/core-data-read`, body `{"parameters": {...}}`.
 
 | Arg | Type | Default | Notes |
 | --- | --- | --- | --- |
-| `domain` | str | — | required |
-| `system` | str | — | required; the system whose access rules apply |
-| `tenant_id` | str | — | sent only when truthy |
+| `domain`, `system` | str | required | `system` is the system whose access rules apply. |
+| `tenant_id` | str | — | Sent only when truthy. |
 | `filters` | dict | `{}` | |
 | `select_cols` | list | `[]` | |
-| `sort_col` | str | — | sent only when truthy |
+| `sort_col` | str | — | Sent only when truthy. |
 | `sort_dir` | str | `"asc"` | |
-| `limit` | int | `25` | |
-| `offset` | int | `0` | |
+| `limit`, `offset` | int | `25`, `0` | |
 | `record_status` | int | `1` | |
-| `expands` | list | `[]` | keyword |
-| `max_expand_items` | int | `0` | keyword |
-| `max_depth` | int | `1` | keyword |
-| `count_mode` | str | `"auto"` | keyword |
-| `read_from` | str | `"current"` | keyword |
-| `include_deleted_records` | bool | `False` | keyword |
-| `hard_cap` | int | `10000` | keyword |
-| `force_meta` | bool | `True` | keyword |
-| `require_order` | bool | `False` | keyword |
-| other keywords | any | — | added to `parameters` when not `None` |
-
-The shape of `data` is not documented: inspect it in a `test_run` first.
+| keyword `expands` | list | `[]` | |
+| keyword `max_expand_items`, `max_depth` | int | `0`, `1` | |
+| keyword `count_mode`, `read_from` | str | `"auto"`, `"current"` | |
+| keyword `include_deleted_records` | bool | `False` | |
+| keyword `hard_cap` | int | `10000` | |
+| keyword `force_meta`, `require_order` | bool | `True`, `False` | |
+| any other keyword | any | — | Added to `parameters` when not `None`. |
 
 ```python
 rows = api.domain_read("customers", "crm", filters={"country": "DE"}, limit=100)["data"]
 ```
 
-### `data_write` — WRITES
+### ⚠️ `data_write`
 
-```text
-data_write(domain, system, operation, latency, source_record_ref, data, **kwargs) -> dict
-```
-
-`POST /api/v3/core-data-write`, body `{"parameters": {"domain", "system", "operation", "latency", "source_record_ref", ...kwargs}, "data": data}`; keywords whose value is `None` are dropped. Returns 201 for `synchronous`, 202 otherwise.
+`data_write(domain, system, operation, latency, source_record_ref, data, **kwargs) -> dict` → `POST /api/v3/core-data-write`, body `{"parameters": {"domain", "system", "operation", "latency", "source_record_ref", ...kwargs}, "data": data}`; `None` keywords are dropped. Returns 201 for `synchronous`, 202 otherwise.
 
 | Arg | Type | Notes |
 | --- | --- | --- |
-| `domain` | str | non-empty (`Domain is required`) |
-| `system` | str | non-empty (`System is required`) |
-| `operation` | str | `insert`, `update`, `delete`, `upsert`, `link`, `undelete` or `purge` |
-| `latency` | str | `synchronous`, `asynchronous`, `batch`, `staged` or `seeded` |
-| `source_record_ref` | str | always sent; **must be a string** — `None` is sent as `null` and refused (400) |
-| `data` | dict | the record's fields |
-| `tenant_id`, `app_slug`, `version_token`, `source_change_ref` | str | keyword |
-| `core_record_id`, `parent_tx_id`, `bundle_id`, `group_id` | str (uuid) | keyword |
-| `bundle_seq` | int | keyword |
-| `hard_delete`, `require_fww_lock`, `force_fww_override`, `force_source_change`, `direct_write`, `enforce_not_null`, `enforce_unique`, `suppress_events`, `return_record` | bool | keyword |
+| `domain`, `system` | str | Non-empty (`Domain is required`, `System is required`). |
+| `operation` | str | `insert`, `update`, `delete`, `upsert`, `link`, `undelete` or `purge` (`purge` is ⚠️⚠️). |
+| `latency` | str | `synchronous`, `asynchronous`, `batch`, `staged` or `seeded`. |
+| `source_record_ref` | str | Always sent. Pass a **string**: `None` is sent as `null` and refused (400). |
+| `data` | dict | The record's fields. |
+| keywords `tenant_id`, `app_slug`, `version_token`, `source_change_ref` | str | |
+| keywords `core_record_id`, `parent_tx_id`, `bundle_id`, `group_id` | str (uuid) | |
+| keyword `bundle_seq` | int | |
+| keywords `hard_delete`, `require_fww_lock`, `force_fww_override`, `force_source_change`, `direct_write`, `enforce_not_null`, `enforce_unique`, `suppress_events`, `return_record` | bool | `hard_delete` is ⚠️⚠️. |
+
+The meaning of each `latency` and of the boolean keywords is not described in this skill; use only what the user asks for. Retries can resend a write: prefer `upsert` with a stable `source_record_ref`.
 
 ```python
 api.data_write("customers", "crm", "upsert", "synchronous", "CRM-1001", {"name": "Acme"})
 ```
 
-### `insert`, `update`, `delete`, `upsert` — WRITES
+### ⚠️ `insert`, `update`, `delete`, `upsert`
 
-```text
-insert(domain, system, latency, source_record_ref, data, **kwargs) -> dict
-```
-
-Same for `update`, `delete`, `upsert`: `data_write` with `operation` set to the method name. Arguments and keywords as `data_write`. `delete` removes a record — say so in the confirmation.
+`insert(domain, system, latency, source_record_ref, data, **kwargs) -> dict`, and the same signature for `update`, `delete`, `upsert`: `data_write` with `operation` set to the method name.
 
 ```python
-api.upsert("customers", "crm", "synchronous", "CRM-1002", {"name": "Globex"})
+api.insert("customers", "crm", "synchronous", "CRM-1002", {"name": "Globex"})
 ```
 
-### `core_hard_delete` — WRITES, irreversible
+### ⚠️⚠️ `core_hard_delete`
 
-```text
-core_hard_delete(domain, system, latency, source_record_ref, **kwargs) -> dict
-```
-
-`data_write` with `operation="purge"` and `data={}`. The domain must also allow hard delete. Keywords as `data_write` (e.g. `core_record_id`). Flag it in the confirmation as a permanent delete.
+`core_hard_delete(domain, system, latency, source_record_ref, **kwargs) -> dict`: `data_write` with `operation="purge"` and `data={}`. Permanent; the domain must allow hard delete. Keywords as `data_write` (for example `core_record_id`). Always call it out separately in the confirmation.
 
 ```python
 api.core_hard_delete("customers", "crm", "synchronous", "CRM-1002")
 ```
 
-## Data views, views and reports (§6.6)
+## Views, data views and reports
 
-| Method | REST | Permission | Side effect |
+| Method | Request | Permission | Notes |
 | --- | --- | --- | --- |
-| `view_query(view_name: str)` | `GET /api/v3/views/{view_name}` | authentication only | read |
-| `data_view_execute(slug: str, parameters: dict \| None = None)` | `POST /api/v3/data-views/{slug}/execute`, body `{"parameters": parameters or {}}` | `data_view` / `run` | RUNS a published data view |
-| `report_execute(slug, parameters=None, data=None, wait=False, timeout=None)` | `POST /api/v3/reports/{slug}/execute`, body `{"parameters"?, "data"?}` (each only when not `None`); query `wait=true` when `wait=True` | `report` / `run` | RUNS a report |
-| `report_execution_status(slug: str, execution_id: str)` | `GET /api/v3/reports/{slug}/executions/{execution_id}/status` | `report` / `run` | read |
-| `download_file(url: str) -> bytes` | `GET <url>` with the client's `Authorization` and timeout | the target route's | read |
+| `view_query(view_name: str) -> dict` | `GET /api/v3/views/{view_name}` | authentication only | |
+| `data_view_execute(slug: str, parameters: dict \| None = None) -> dict` | `POST /api/v3/data-views/{slug}/execute`, body `{"parameters": parameters or {}}` | `` `data_view` / `run` `` | `slug` is a published data view; `parameters` any JSON object. |
+| ⚠️ `report_execute(slug, parameters=None, data=None, wait=False, timeout=None) -> dict` | `POST /api/v3/reports/{slug}/execute`, body `{"parameters"?, "data"?}` (each only when not `None`); query `wait=true` when `wait=True` | `` `report` / `run` `` | Without `wait`: runs asynchronously, answers 202 with an execution id and a status URL. With `wait=True`: the rendered output comes back inline. `timeout` overrides the client timeout for this call; raise it for `wait=True`, within the run's time limit. |
+| `report_execution_status(slug: str, execution_id: str) -> dict` | `GET /api/v3/reports/{slug}/executions/{execution_id}/status` | `` `report` / `run` `` | `execution_id` from the 202 answer. |
+| `download_file(url: str) -> bytes` | `GET <url>` with the client's `Authorization` header | the target route's | Returns raw `bytes`, not an envelope. Pass only Portal API URLs the platform returned (for example `downloadUrl` from `report_execution_status`): the request carries the client's bearer token. Raises `ValueError("url must be a non-empty string")` or `requests.exceptions.HTTPError("Failed to download file: <detail>")`. |
 
-- `report_execute`: without `wait`, the report runs asynchronously and the response (202) carries an execution id and a status URL; with `wait=True` the rendered output comes back inline. `timeout` overrides the client timeout for this call; raise it for `wait=True`, and remember the run's own time limit (default 30 s).
-- `download_file` returns raw `bytes`, not an envelope. Pass only Portal API URLs the platform returned to you (e.g. the `downloadUrl` from `report_execution_status` for a finished report): the request carries the client's bearer token. Raises `ValueError("url must be a non-empty string")`, or `requests.exceptions.HTTPError("Failed to download file: <detail>")` for status ≥ 400 or a network failure.
-- **Not working in a user script:**
-  - `report_execution_result(slug, execution_id)` — always 410 `Execution result retrieval is deprecated. Use POST /:slug/execute?wait=true to receive the result inline.` Use `report_execute(slug, ..., wait=True)`.
-  - `report_execution_cancel(slug, execution_id)` — always 410 `Cancellation via DELETE is deprecated. Close the HTTP connection on the sync /execute?wait=true call to abort.` Use `report_execute(..., wait=True, timeout=<seconds>)`; the client timeout ends the wait.
+**Not working in a user script:**
+
+- `report_execution_result(slug, execution_id)`: always 410 `Execution result retrieval is deprecated. Use POST /:slug/execute?wait=true to receive the result inline.` Use `report_execute(slug, ..., wait=True)`.
+- `report_execution_cancel(slug, execution_id)`: always 410 `Cancellation via DELETE is deprecated. Close the HTTP connection on the sync /execute?wait=true call to abort.` Use `report_execute(..., wait=True, timeout=<seconds>)`; the client timeout ends the wait.
 
 ```python
-rows = api.view_query("customers_current")["data"]
 result = api.data_view_execute("open-orders", {"region": "emea"})["data"]
-out = api.report_execute("monthly-summary", parameters={"month": "2026-09"}, wait=True, timeout=120)
+out = api.report_execute("monthly-summary", parameters={"month": "2026-09"}, wait=True, timeout=25)
 ```
 
-## Files and attachments (§6.7)
+## Transactions
 
-### `file_get` — read
+| Method | Request | Permission |
+| --- | --- | --- |
+| `transactions_list(filters: dict \| None = None) -> dict` | `GET /api/v3/transactions/` | `` `transaction` / `list` `` |
+| `transaction_get(id: str) -> dict` | `GET /api/v3/transactions/{id}` | `` `transaction` / `view` `` |
+| `transactions_archive_list(filters: dict \| None = None) -> dict` | `GET /api/v3/transactions-archive/` | `` `transaction-archive` / `list` `` |
+| `transaction_archive_get(id: str) -> dict` | `GET /api/v3/transactions-archive/{id}` | `` `transaction-archive` / `view` `` |
 
-```text
-file_get(file_id: str) -> dict
+`filters` takes the list parameters (`pivotly-api-auth.md`). All read-only.
+
+```python
+import json
+txs = api.transactions_list({"pageSize": 50, "sortModel": json.dumps([{"field": "createdAt", "sort": "desc"}])})["data"]
 ```
 
-`POST /api/v3/files/read-base64`, body `{"file_id": file_id}`. Permission: read access to the file's folder. `file_id` must be a uuid. `data` is `{"file_id", "logical_name", "mime_type", "size", "content_base64"}`. Raises `FileTooLargeError("file '<id>' base64 payload exceeds 8388608 bytes")` when `content_base64` is longer than `FILE_READ_MAX_BYTES` (`8388608`, importable from `pivotly`); the check runs after the download, and no method reads a file in parts.
+## Files and attachments
+
+### `file_get`
+
+`file_get(file_id: str) -> dict` → `POST /api/v3/files/read-base64`, body `{"file_id": file_id}`. `file_id` must be a uuid. Needs read access to the file's parent folder. `data` is `{"file_id", "logical_name", "mime_type", "size", "content_base64"}`.
+
+Raises `FileTooLargeError("file '<id>' base64 payload exceeds 8388608 bytes")` when `content_base64` is longer than `FILE_READ_MAX_BYTES` (`8388608`, importable from `pivotly`; checked after the download). No SDK method reads a file in parts.
 
 ```python
 import base64
-
 f = api.file_get(file_id)["data"]
 raw = base64.b64decode(f["content_base64"])
 ```
 
-### `file_save` — WRITES
+### ⚠️ `file_save`
 
-```text
-file_save(folder_path, filename, content_base64, content_type, storage_location=None) -> dict
-```
-
-`POST /api/v3/files/write-base64`. Permission: write access to the deepest existing folder of `folder_path`. Body limit 70 MB.
+`file_save(folder_path, filename, content_base64, content_type, storage_location=None) -> dict` → `POST /api/v3/files/write-base64`. Needs write access to the deepest existing folder of `folder_path`. Request body limit 70 MB.
 
 | Arg | Notes |
 | --- | --- |
-| `folder_path` | `""` is the root |
-| `filename` | non-empty |
-| `content_base64` | non-empty, valid base64; decoded at most 50 MB |
-| `content_type` | non-empty MIME type |
-| `storage_location` | file storage location slug, sent only when given; must exist and start with `fsl-local` (backend default `fsl-local`) |
+| `folder_path` | `""` is the root. |
+| `filename` | Non-empty. A name already in the folder is **not** overwritten: 409 `File already exist in storage location folder`. Use a unique name per run. |
+| `content_base64` | Non-empty valid base64, at most 50 MB decoded. |
+| `content_type` | Non-empty MIME type. |
+| `storage_location` | Optional slug; backend default `fsl-local`. Must exist and start with `fsl-local` (local storage only). |
 
-**Never overwrites:** a name already in the folder fails 409 `File already exist in storage location folder` — use a unique name per run. 400 messages: `content_base64 is not valid base64` · `content_base64 decoded to empty content` · `Decoded content exceeds the 50 MB limit` · `Unknown storage_location: <slug>` · `Only local storage locations are supported by this endpoint`.
+400 messages: `content_base64 is not valid base64` · `content_base64 decoded to empty content` · `Decoded content exceeds the 50 MB limit` · `Unknown storage_location: <slug>` · `Only local storage locations are supported by this endpoint`.
 
 ```python
 import base64
-
 api.file_save("exports/2026", "summary.csv", base64.b64encode(csv_bytes).decode(), "text/csv")
 ```
 
-### `data_attachment_save` — WRITES
+### ⚠️ `data_attachment_save`
 
-```text
-data_attachment_save(domain, core_record_id, filename, content_base64, content_type) -> dict
-```
-
-`POST /api/v3/attachments/{core_record_id}/{domain}/save` (both URL-encoded), body `{"filename", "content_base64", "content_type"}`. Permission `attachment` / `create`. `domain`: letters, digits and `_` only (`Domain must contain only alphanumeric characters and underscores`); `core_record_id`: a uuid (`Core Record ID must be a valid UUID`).
+`data_attachment_save(domain, core_record_id, filename, content_base64, content_type) -> dict` → `POST /api/v3/attachments/{core_record_id}/{domain}/save` (both URL-encoded), body `{"filename", "content_base64", "content_type"}`. Permission `` `attachment` / `create` ``. `domain`: letters, digits and `_` only (`Domain must contain only alphanumeric characters and underscores`); `core_record_id`: a uuid (`Core Record ID must be a valid UUID`).
 
 ```python
 api.data_attachment_save("customers", record_id, "contract.pdf", pdf_b64, "application/pdf")
-```
-
-## Transactions (§6.8) — read
-
-| Method | REST | Permission |
-| --- | --- | --- |
-| `transactions_list(filters: dict \| None = None)` | `GET /api/v3/transactions/` | `transaction` / `list` |
-| `transaction_get(id: str)` | `GET /api/v3/transactions/{id}` | `transaction` / `view` |
-| `transactions_archive_list(filters: dict \| None = None)` | `GET /api/v3/transactions-archive/` | `transaction-archive` / `list` |
-| `transaction_archive_get(id: str)` | `GET /api/v3/transactions-archive/{id}` | `transaction-archive` / `view` |
-
-`filters` uses the list query keys (`pivotly-api-auth.md`).
-
-```python
-import json
-
-txs = api.transactions_list({"pageSize": 50, "sortModel": json.dumps([{"field": "createdAt", "sort": "desc"}])})["data"]
-tx = api.transaction_get(txs[0]["id"])["data"]
 ```
