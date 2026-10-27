@@ -1,6 +1,6 @@
 ---
 name: manage-script
-description: Find, read, list, create, update, disable (soft_delete), publish, test-run and run Pivotly scripts (config items holding Python code in cfg_data.script), follow, wait for and terminate their jobs, read job history and queue status, and manage their cron schedules through the Pivotly MCP tool config-item_script. Use it whenever someone mentions a Pivotly script, a script job or run, or a script schedule, even without naming Pivotly, e.g. create a script called daily-sales-sync, save this code to the script, test this code before publishing, publish my script, run the sales sync for region emea, did my run finish, stop that job, run it every weekday at 7, is the script stale, disable that script, SCRIPT_JOB_IN_FLIGHT, MAX_QUEUED_EXCEEDED. Writing or fixing the Python itself belongs to the write-script skill.
+description: Find, read, list, create, update, disable (soft_delete), publish, test-run and run Pivotly scripts (config items holding Python source in cfg_data.script), follow, wait for and terminate their jobs, read job history and queue status, and manage their cron schedules through the Pivotly MCP tool config-item_script, checking every save with validate_schema first. Use it whenever someone mentions a Pivotly script, a script job or run, or a script schedule, even without naming Pivotly, e.g. create a script called daily-sales-sync, save this code to the script, test this code before publishing, publish my script, run the sales sync for region emea, did my run finish, stop that job, run it every weekday at 7, is the script stale, disable that script, SCRIPT_JOB_IN_FLIGHT, MAX_QUEUED_EXCEEDED. Writing or fixing the Python itself belongs to the write-script skill.
 category: core
 ---
 
@@ -8,20 +8,24 @@ category: core
 category: core
 ```
 
-# Manage Pivotly scripts, jobs and schedules
+# Manage Pivotly scripts (`config-item_script`)
 
-Drives one MCP tool, `config-item_script`, through the whole life of a script: author, publish, run, monitor, schedule. `§` numbers cite the internal script API reference (revision 2026-10-12). That document is **not shipped** with this plugin; everything needed is here.
+A **script** is a Pivotly config item (`item_type` `script`) whose `cfg_data.script` holds Python source, plus optional run limits. This skill saves, publishes, runs, follows and schedules it through one MCP tool, `config-item_script`.
+
+**Not this skill: the Python itself.** Writing, fixing or explaining the code belongs to the **write-script** skill. It hands over three things: the finished code, its `param_inputs` payload, and a side-effect list (what the code does when it runs: emails, writes, calls). This skill puts that code into the payload unchanged, shows the side-effect list on the Review card, and makes the call. If the user wants the code changed, hand back to write-script; never edit the Python here, not even a typo.
+
+`§` numbers cite the internal script REST reference (revision 2026-10-27). That document is not shipped with this skill; everything needed is below.
 
 ## Safety / confirmation policy
 
-- **Every write needs its own yes.** Writes: `create`, `update`, `soft_delete`, `publish`, `test_run`, `run`, `terminate`, `create_schedule`, `update_schedule`, `delete_schedule`. Before each one, render the Review card with `show_widget` and wait; Markdown only when that tool is unavailable. Reads run without asking.
-- **One confirmation covers one call.** Never chain two writes on one yes. "Create and publish it" or "publish and run it" is two or three separate gates, each shown after the previous result is on screen.
-- **Never advance a stage unasked.** Create/update ends at the save: report it and *offer* publish. Publish ends at publish: report it and *offer* a run or a schedule. A run ends at the job result.
-- **Resolve unknowns before the card.** Slug, code, inputs, cron, timezone: ask first, then show the final payload. No `<placeholder>` in a card, and no reply option that both answers a question and approves.
-- **Runs execute real code.** `test_run`, `run` and every schedule fire run the Python for real; whatever it does (writes data, sends mail, calls APIs) happens.
-- **Verify every crossing** (publish, run, terminate, schedule changes) with the read named in its workflow, and report that, not the HTTP status.
-- **`force: true` on `publish` only on an explicit request**, after the user has seen the in-flight jobs from a 409.
-- Never send `Authorization`, `x-tenant-id` or `x-app-slug`: they are not tool inputs.
+1. **One confirmation per call.** Every write (`create`, `update`, `soft_delete`, `publish`, `test_run`, `run`, `terminate`, `create_schedule`, `update_schedule`, `delete_schedule`) needs the user's explicit yes for that exact call, given after they have seen its Review card. A yes covers one call, never a chain, never a retry.
+2. **Every ⚠️ step renders the Review card with `show_widget`; Markdown only when that tool is unavailable or the call fails.** Then the turn ends.
+3. **One gate per stage, never advance a stage unasked.** Stages: *save* (`create` / `update`) → *publish* → *run* (`run`, schedules). `test_run` is its own execution gate. "Create and publish it" or "save and run it" is two gates: finish the first call, report its result, then show a new card for the next. Writes take effect immediately; there is no undo for a run.
+4. **Validate before the card.** Before any `create` / `update` card, run `validate_schema` (only if the live tool lists it, see its section).
+5. **Ask before the card, not in it.** Unknown values (slug, a parameter value, cron time zone) are asked first; the card shows only the final payload, with no placeholders.
+6. **Never retry a write unasked.** On an error, report it in plain words, propose a fix, and wait.
+7. **Reads need no confirmation:** `filter`, `get_by_slug`, `get`, `list`, `get_publication`, `list_script_jobs`, `list_schedule_jobs`, `get_job`, `get_job_status`, `wait_for_job`, `list_python_jobs`, `get_script_queue_status`, `list_script_schedules`, `validate_schema`.
+8. **Never** send headers, tokens or tenant ids in `args`, and never set `force: true` on `publish` unless the user chose it on its own card.
 
 ## Review card
 
@@ -29,44 +33,45 @@ Every ⚠️ step shows this card and waits for the reply. Never call the tool b
 
 **Render procedure (required, in this order):**
 1. If `mcp__visualize__read_me` / `mcp__visualize__show_widget` are deferred, load both in one call: `ToolSearch` → `select:mcp__visualize__read_me,mcp__visualize__show_widget`.
-2. Once per conversation, call `read_me` with modules `["elicitation"]` (platform `desktop` unless the client is mobile). Don't mention it.
-3. Call `show_widget` with the HTML card below and a specific `title`, e.g. `review_publish_daily_sales_sync`.
+2. Once per conversation, call `read_me` with modules `["elicitation"]` (silently).
+3. Call `show_widget` with the HTML card below and a specific `title` such as `review_publish_daily_sales_sync`.
 4. End the turn. Don't restate the card in prose (one short line at most). Call the tool only after a button click or a reply.
 5. Only if those tools are neither loaded nor deferred, or `show_widget` fails, use the Markdown fallback. Never put `<details>` or HTML in the fallback.
 
-**What each card shows** (icons are Tabler outline; summary headers "Setting" | "Value", or "Input" | "Value · type" for run inputs):
+**What each card shows (visible part).**
 
-| Operation | Icon | Title · subtitle | Summary rows | Warning line |
+| Operation | Icon | Title · subtitle | Summary rows ("Setting" \| "Value") | Proceed button |
 |---|---|---|---|---|
-| `create` | `ti-code` | name · "New script · {description}" | Slug, Name, Code, Queue limit, One at a time, Gap between runs, Enabled | "The slug can never change or be reused." |
-| `update` | `ti-code` | name · "Save version {v+1} · not live until published" | each changed setting "old → new"; Code changed/unchanged | "The whole cfg_data is replaced." |
-| `soft_delete` | `ti-code` | name · "Disable script · {slug}" | Slug, Version, Published | "Runs and scheduled fires stop until it is re-enabled." |
-| `publish` | `ti-code` | name · "Publish version {version}" | Version to publish, Live now, Code, limits | "Replaces the live version; there is no publication history." |
-| `test_run` | `ti-player-play` | slug · "Test run · code from this chat, not saved" | Code, Parameters, Mode | "Runs real code." |
-| `run` | `ti-player-play` | name · "Run published version {n} · {mode}" | one row per input | "Runs real code." |
-| `terminate` | `ti-player-stop` | script · "Stop job · now {status}" | Job, Started, Mode | — |
-| `create_schedule` | `ti-calendar-time` | slug · "New schedule · {cron in words}" | Cron, Timezone, Enabled, inputs | if not published: "The schedule disables itself at its first due time." |
-| `update_schedule` | `ti-calendar-time` | slug · "Change schedule" | changed fields "old → new" | `info`/`parameters` replaced whole; catch-up fire (Pitfalls) |
-| `delete_schedule` | `ti-calendar-time` | slug · "Delete schedule · {cron}" | Cron, Timezone, Next fire | "Cannot be restored; create a new one instead." |
+| `create` / `update` | `ti-code` | name · "New script" / "Update · version N → N+1" | Slug, Name, Code (line count), Run limits, Duplicate-run rules, Enabled; on update, mark changed rows | Create script ↗ / Update script ↗ |
+| `soft_delete` | `ti-code` | name · "Disable script" | Slug, current version, schedules that will skip | Disable script ↗ |
+| `publish` | `ti-rocket` | name · "Publish version N" | Slug, version to publish, currently published version, runs in flight, Run limits | Publish script ↗ (Force publish ↗ only on a force card) |
+| `test_run` | `ti-player-play` | name · "Test run of unsaved code" | Script, Code (line count), each parameter, Mode | Test-run script ↗ |
+| `run` | `ti-player-play` | name · "Run published version N" | Script, each parameter, Mode | Run script ↗ |
+| `terminate` | `ti-player-stop` | job id · "Stop job" | Script, current status, what happens | Stop job ↗ |
+| `create_schedule` / `update_schedule` | `ti-clock` | name · "New schedule" / "Change schedule" | When (cron in words + expression), Time zone, Enabled, each parameter | Create schedule ↗ / Update schedule ↗ |
+| `delete_schedule` | `ti-clock` | name · "Delete schedule" | When, next fire, parameters | Delete schedule permanently ↗ |
 
-Publish, run and schedule cards summarize what was **saved** (read back with `get` / `get_publication`), not the create payload approved earlier.
+- **Side-effect list.** On `create`, `update`, `test_run`, `run` and `create_schedule` / `update_schedule` cards, show write-script's side-effect list as a visible list under the summary ("When it runs, this script will …"). If the code did not come from write-script, show one muted line: "What this code does when it runs was not reviewed" and offer write-script to explain it.
+- **Warning line** (one, only when true): a run executes real code now; `publish` changes what runs by slug and on schedules; a schedule on an unpublished script disables itself at its first due fire; `delete_schedule` has no undo in this tool.
 
-**Plain words** (visible summary and All settings only; Markdown preview and JSON keep exact names)
+**Plain words** (summary and All settings only; Markdown preview and JSON keep exact names):
+
 | Source value | Say |
 |---|---|
-| `cfg_data.script` | "Python · {n} lines" (first line as a hint) |
-| `execution_limits.enabled: true` + `max_queued_runs: 5` | Queue limit on · at most 5 waiting |
-| `execution_limits.max_concurrent_runs: 1` | Max running 1 (reported only) |
-| `concurrency.single_active_enabled: true` | One at a time (new run skipped while one waits or runs) |
-| `concurrency.min_seconds_between_jobs: 60` | At least 60 s between runs |
-| `enabled: false` | Disabled · runs and fires stop |
-| `display_name` / `description` in `cfg_data` | Published name / Published description |
-| `mode: queue` / `queue_nowait` / `immediate` | Queued, waits up to 30 s / Queued, returns at once / Start now, skips queue limit |
-| `force: true` | Publish although runs are in flight |
-| `cronExpression` (5 fields) | minute hour day-of-month month day-of-week in words, plus the exact expression |
-| `param_inputs[].data_type` | shown unchanged (its meaning to the runner is not documented) |
+| `execution_limits.enabled: true` | Run limits on |
+| `execution_limits.max_queued_runs: N` | at most N runs waiting |
+| `execution_limits.max_concurrent_runs: N` | at most N running at once |
+| `concurrency.single_active_enabled: true` | skip a new run while one is waiting or running |
+| `concurrency.min_seconds_between_jobs: N` | skip a new run within N s of the last one |
+| item `enabled: false` | Disabled: can't run by slug, schedules skip |
+| `mode: queue` | Run and wait up to 30 s |
+| `mode: queue_nowait` | Queue and return at once |
+| `mode: immediate` | Start now (ignores the waiting-runs limit) |
+| `force: true` | Publish even while runs are in flight |
+| cron | In words from its fields (5-field: minute hour day month weekday; 6/7-field: seconds first, year last), expression beside it |
+| `data_type` values, other keys | shown as the doc term, unchanged |
 
-**HTML card** (the `widget_code`; theme colors only through CSS variables, weights 400/500). Keep `<style>` and the closing `<script>` exactly; fill only the `{…}` parts:
+**HTML card** (the `widget_code` for `show_widget`; theme colors only through CSS variables, font weights 400/500 only). Keep the `<style>` block and the closing `<script>` exactly as written; fill only the `{…}` parts:
 ```html
 <style>
 .rc-panel{border:0.5px solid var(--border);border-radius:12px;padding:10px 14px;margin-top:8px;font-size:13px}
@@ -92,11 +97,14 @@ Publish, run and schedule cards summarize what was **saved** (read back with `ge
   </div>
   <div style="border-top:0.5px solid var(--border);margin:14px 0 12px"></div>
   <div style="display:grid;grid-template-columns:1fr 1fr;row-gap:8px;font-size:13px">
-    <span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">{Setting}</span><span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">{Value}</span>
-    <span style="color:var(--text-secondary)">{Label}</span><span style="font-weight:500">{Plain value}</span>
+    <span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">Setting</span><span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">Value</span>
+    <span style="color:var(--text-secondary)">{Setting label}</span><span style="font-weight:500">{plain value}</span>
   </div>
+  {side-effect list, or the not-reviewed line:}
+  <p style="font-size:13px;margin:14px 0 4px">When it runs, this script will:</p>
+  <ul style="font-size:13px;margin:0;padding-left:18px"><li>{side effect}</li></ul>
   <p style="font-size:13px;color:var(--text-secondary);margin:14px 0 0">{notable settings, joined with ·}</p>
-  {only if permanent / irreversible / affects existing data:}
+  {only if one of the warnings above applies:}
   <p style="font-size:13px;color:var(--text-warning);margin:6px 0 0">{warning, one line}</p>
   <div style="display:flex;gap:8px;margin-top:14px">
     <button onclick="sendPrompt('Yes, {operation} {target}')">{Verb} {object type} ↗</button>
@@ -104,11 +112,14 @@ Publish, run and schedule cards summarize what was **saved** (read back with `ge
   </div>
 </div>
 <details class="rc-panel"><summary>All settings</summary>
-  <p class="rc-group">{Group, e.g. Identity, Code, Limits, Inputs}</p>
+  {repeat per group, e.g. Identity, Code, Limits, Parameters, Schedule:}
+  <p class="rc-group">{Group}</p>
   <div class="rc-kv"><span class="k">{Label}</span><span>{plain value, or <code>exact_id</code>}</span></div>
 </details>
 <details class="rc-panel"><summary>Markdown preview</summary>
-  <table class="rc-md"><thead><tr><th>{exact key}</th>{…}</tr></thead><tbody><tr><td><code>{exact value}</code></td>{… "—" when unset}</tr></tbody></table>
+  {one table per list, e.g. param_inputs with columns name | value | data_type | description, "—" when unset:}
+  <table class="rc-md"><thead><tr><th>{exact key}</th></tr></thead><tbody><tr><td><code>{exact value}</code></td></tr></tbody></table>
+  {then the remaining scalar keys:}
   <table class="rc-md"><thead><tr><th>args key</th><th>value</th></tr></thead><tbody><tr><td><code>{exact.key.path}</code></td><td><code>{exact value}</code></td></tr></tbody></table>
 </details>
 <details class="rc-panel"><summary>JSON</summary><pre class="rc-json">{exact operation + args, pretty-printed, 2-space indent, < and & escaped}</pre></details>
@@ -124,7 +135,7 @@ document.querySelectorAll('.rc-json').forEach(function(el){
 });
 </script>
 ```
-*All settings* lists every other value in grouped label | value rows. *Markdown preview* is rendered tables (one per list, e.g. `param_inputs`, then a key | value table). *JSON* is exactly the `operation` and `args` that will be sent, including the full `script` text. Together the panels cover every value in the call. ⚠️⚠️ steps name the risk on the button ("Delete schedule permanently ↗").
+The full Python source goes only in the JSON panel (and in All settings as a `<code>` block if short); the summary shows its line count. For `delete_schedule` (⚠️⚠️) the proceed button names the risk.
 
 **Markdown fallback (only when the render procedure can't run):**
 > **{Target display name}**
@@ -132,9 +143,9 @@ document.querySelectorAll('.rc-json').forEach(function(el){
 >
 > | Setting | Value |
 > |---|---|
-> | {Label} | **{Plain value}** |
+> | {Setting label} | **{plain value}** |
 >
-> {notable settings} · {warning, if any}
+> When it runs, this script will: {side effects, or "not reviewed"} · {warning, if any}
 >
 > Reply **yes** to {verb} {object type}, or **show settings** / **show markdown** / **show JSON** to see more.
 
@@ -142,229 +153,327 @@ On request: settings as a two-column Markdown table, markdown as Markdown tables
 
 ## Mental model
 
-- A **script** is a config item (`item_type` `script`) with an `id` and a `slug` (unique across every config item type, permanent, never reusable). Its `cfg_data` holds the Python in `script`, plus optional `execution_limits`, `concurrency`, `display_name`, `description`.
-- **Stages:** author (`create`/`update`, nothing in `cfg_data` is checked) → **publish** (checks `cfg_data` and copies it, with the item's `version`, into the script's single publication) → **run** (`run`, schedule fires) → **monitor** (jobs) → **schedule** (cron). Runs and schedules use only the publication, so a saved change does nothing until republished; `get`/`list` report `is_stale: true` meanwhile.
-- `test_run` runs code sent in the call under an existing script's slug, without publishing.
-- A **job** is one run, in the `python` queue: status `pending` → `processing` → `complete` (whatever the result); its `result` (`success`, `error`, `skipped`, `canceled`, …) is the outcome.
-- `soft_delete` only **disables** (`enabled: false`): runs return 404 and fires are skipped; `update` with `enabled: true` re-enables.
-- To write or fix a script's Python, or explain a failure raised inside the script, use the `write-script` skill.
-- Which inputs a script expects is declared in its Python with `declare_param` (see `write-script`); read `cfg_data.script` instead of asking the user how the script reads its parameters.
+- A script is a config item: `id` (UUID, server-made), `slug` (unique across **all** config item types, immutable, `^[a-z][a-z0-9_-]{0,127}$`), `name`, `version` (+1 on every save, including a disable), `enabled`, and `cfg_data` (§6).
+- **Save** (`create` / `update`) stores a draft. Saving checks only that `cfg_data` is an object; nothing inside it is checked (§6.2).
+- **Publish** checks `cfg_data` and copies the current version into the script's single publication (§9.1). `get` / `list` report `is_published`, `published_version` and `is_stale` (draft newer than the publication).
+- **Run** has two lanes: `run` runs the **published** definition by slug (must be published, enabled, not soft-deleted); `test_run` runs source sent in the call against any existing script slug, published or not (§10.4, §10.5).
+- Every run is a **job**: `pending` → `processing` → `complete`, with a `result` (`success`, `error`, `canceled`, `skipped`, `warning`, `cleared`, `not_found`; `not_set` until it finishes). A stop request passes through `cancel_requested` (§7).
+- **Schedules** fire the published definition on a cron (§10.12). **Disable** (`soft_delete`) sets `enabled: false`; the item stays readable and listed (§8.7).
 
 ## Prerequisites
 
-- The Pivotly MCP connector is connected and authorized. The server authenticates each call (`Authorization: Bearer <JWT>`) and takes the tenant from the MCP request's `x-tenant-id` header; none of that is a tool input.
-- Each operation needs one permission (§3.2): `script` + `list`/`view`/`create`/`change`/`delete`/`publish` (authoring, publish); `job` + `view` (`list_script_jobs`, `list_schedule_jobs`, `get_job`); `script-job` + `create` (`test_run`), `run`, `view`, `terminate`; `script-schedule` + `view` or `list`, `create`, `change`, `delete`. A missing permission returns 403 `{"error":"Authorization failed. You don't have access to perform this action."}` (not the envelope): tell the user which permission is missing; don't retry.
-- `run` needs a runnable script: an active publication, the item enabled and not deleted, and non-blank published code.
+- The Pivotly MCP server must be connected. It authenticates the caller itself; request headers are not tool inputs, and the tenant comes from the MCP request's `x-tenant-id` header.
+- The caller needs the permission of each operation (object type:action, §3): `script` (`list`, `view`, `create`, `change`, `delete`, `publish`), `script-job` (`create`, `run`, `view`, `terminate`), `script-schedule` (`view` or `list`, `create`, `change`, `delete`), `job` (`view`). Missing one → HTTP 403 with a bare body `{"error":"Authorization failed. You don't have access to perform this action."}`; say which permission is missing and stop.
 
-## Tool: `config-item_script`
+## Calling the tool
 
-Call shape: `{ "operation": <one of 23>, "args": { … } }`. `operation` is required; `args` defaults to `{}`; unknown arg keys are rejected by the schema. Names below are exactly the tool's.
+`config-item_script` takes `{ "operation": "<op>", "args": { … } }` (`args` omitted = `{}`), plus `validate_schema_as` only for `validate_schema`. `args` rejects unknown keys. Results are the raw API response (the envelope below); the listing has no output schema or side-effect annotations, so shapes and side effects here come from the reference doc.
 
-- **Output:** the raw API response envelope (Shared mechanics). The listing has no `outputSchema`; the shapes below come from the reference.
-- **Errors:** read every result for `error: true` (envelope with `message`, maybe `details`, `error_code`) or a bare `{"error": …}` (403). Whether a failed call is also flagged `isError` by MCP is **not documented**. Save and publish failures carry `error_code`. Never retry a write automatically; reads are safe to retry.
-- **Side effects:** the listing has no `annotations`; the classification below comes from the reference.
-
-### Read operations (no confirmation)
-
-| `operation` (§) | `args` (! required) | Returns in `data` | Notes |
+| Operation | § | Does | Side effects |
 |---|---|---|---|
-| `filter` (8.1) | `itemType`! = `"script"`; exact-match filters `id`, `slug`, `name`, `description`, `fullPath`, `version`, `depth`, `enabled`, `isDeleted`, `createdBy`, `modifiedBy`, `parentItemId`; `page` (≥1, default 1), `limit` (≤100, default 25) | array of camelCase records (`id`, `slug`, `name`, `version`, `enabled`, `cfgData`, …), no publication fields, no total | Unordered. Deleted items included unless `isDeleted: false`. Non-UUID `id`/`createdBy`/`modifiedBy`/`parentItemId`, fractional `version`/`depth` → 500 `Failed to fetch config items by columns`. |
-| `get_by_slug` (8.2) | `slug`! (exact, case-sensitive) | one camelCase record | 404 `script with slug "<slug>" not found`. No publication fields. |
-| `get` (8.3) | `id`! | record + `is_published`, `published_version`, `is_stale` | 404 `Config item not found`, or `Config item type mismatch: expected script, got <item_type> not found`; non-UUID → 500 `Failed to fetch config item`. |
-| `list` (8.4) | `fetchType` (`paginated` default \| `list` = all rows), `page` (0-based), `pageSize` (1–100, default 25), `slugContains`, `search` (name or slug, case-insensitive), `sortModel`, `filterModel` | rows (`id`, `slug`, `name`, `version`, `enabled`, `cfgData`, `is_published`, `published_version`, `is_stale`, …) + `pagination.total_records` | Default sort `createdAt` desc. Publication fields can't be sorted or filtered. |
-| `get_publication` (9.2) | `slug`! | `slug`, `active`, `displayName`, `description`, `cfgData`, `publishedVersion`, `publishedAt`, `publishedBy` | `data: null` + `Script has no active publication` when none (also for an unknown slug). |
-| `list_script_jobs` (10.1) | `itemId`! (the script's `id`), `page`, `pageSize`, `sortModel`, `filterModel` (array form only); `tenantId` is ignored, don't send | job records (32 keys, no payloads) + `pagination` | Every job of the script: runs, test runs, fires, refusal records. |
-| `list_schedule_jobs` (10.2) | `scheduleId`!, same paging args | job records + `pagination` | Often empty for script schedules (Pitfalls). |
-| `get_job` (10.3) | `id`! (job id) | job record + `inputData`, `configData`, `metaData`, `resultData` | 404 `Job not found`. Use it for inputs, the code that ran, and output. |
-| `get_job_status` (10.6) | `job_id`! | `job_id`, `status`, `result`, `result_data`, `created_at`, `started_at`, `ended_at`, `retry_count`, `max_retries`, `message`, `error` (only on result `error`) | Unknown job → 400 `Job with ID <job_id> not found`. |
-| `wait_for_job` (10.7) | `job_id`!, `timeout` (ms, 1000–300000, default 30000) | full job record with payloads, when it ends with any result but `error` | 500 `Job <job_id> failed: <error text>` and 500 `Job <job_id> did not complete within timeout` are job outcomes, not tool faults; a timeout cancels nothing. |
-| `list_python_jobs` (10.9) | `statuses` (comma list of `pending`, `processing`, `cancel_requested`, `complete`, no spaces; default `pending,processing`), `start` (≥0, default 0), `end` (≥1, default 100) | `jobs` (all scripts, newest first, payloads `null`), `count` (= length, not a total) | Window is approximate: page size `max(1, end − start)`, page `floor(start / size)`. |
-| `get_script_queue_status` (10.10) | `script_slug`! | `scriptSlug`, `active` (processing), `queued` (pending), `counts`, `limits` {`enabled`, `maxConcurrentRuns`, `maxQueuedRuns`}, `atCapacity` | Snapshot. `cancel_requested` jobs appear in neither list. 404 `Script with slug <script_slug> not found`. |
-| `list_script_schedules` (10.11) | `slug`!, `page`, `pageSize`, `sortModel`, `filterModel` (array; `equals`, `contains`, `startsWith`, `endsWith`, `isEmpty`, `isNotEmpty`) | `rows` (camelCase: `id`, `cronExpression`, `timezone`, `enabled`, `parameters`, `nextFireAt`, `lastFireAt`, `executionCount`, `info`, …), `rowCount` | Deleted schedules never appear. |
-
-### `create` — create a script (§8.5) ⚠️ confirm → Review card
-
-Saves a new item at `version` 1. Does not publish. Not idempotent.
-
-| `args` key | Type | Req | Default | Notes |
-|---|---|---|---|---|
-| `data.slug` | string | yes | — | `^[a-z][a-z0-9_-]{0,127}$`; unused by any config item, deleted ones included; permanent |
-| `data.item_type` | string | yes | — | exactly `"script"` |
-| `data.cfg_data` | object | yes | — | `script` (Python), `execution_limits` {`enabled`, `max_queued_runs` ≥1, `max_concurrent_runs` ≥1}, `concurrency` {`single_active_enabled`, `min_seconds_between_jobs` ≥0, whole number}, `display_name`, `description`; not checked until publish |
-| `data.name` | string ≤255 | no | the slug | `null` rejected |
-| `data.description` | string ≤1000 or null | no | `null` | |
-| `data.parent_item_id` | UUID | no | `null` | can't be cleared later |
-| `data.full_path` | string ≤500 | no | the slug | |
-| `data.enabled` | boolean or null | no | `true` | |
-| `data.version`, `data.id`, `parameters.id` | — | never send | — | `version` ignored; an id → 400 `ID should not be provided for creation. Use PATCH for updates.` |
-
-Output 201: `data` snake_case record (`id`, `slug`, `version`, `enabled`, `cfg_data`, `created_at`, …); keep `data.id`. Errors: 400 + `details[]` (validation); 400 `Item type mismatch: URL specifies "script" but body specifies "<value>".`; 500 `error_code` `23505` (slug used by a script), `22023` (slug used by another item type), `23514` (slug pattern). On a slug clash, propose a new slug.
-
-```json
-{"operation":"create","args":{"data":{"slug":"daily-sales-sync","item_type":"script","name":"Daily sales sync","cfg_data":{"script":"print(1 + 1)","execution_limits":{"enabled":true,"max_queued_runs":5,"max_concurrent_runs":1}}}}}
-```
-
-### `update` — save a new version (§8.6) ⚠️ confirm → Review card
-
-Full resubmission of `slug`, `item_type` and **complete** `cfg_data` (replaced wholesale, never merged); other fields patched. `version` +1 on every call, no optimistic lock (last write wins). Does not change what runs until `publish`.
-
-| `args` key | Req | Notes |
-|---|---|---|
-| `id` | yes | the item id from `get`/`list`/`create`. **An unknown id creates a new script with that id** (`meta.action` `insert`), so always take it from a read |
-| `data.slug` | yes | the stored slug; a different one → 500 `22023` `Slug mismatch for id …` |
-| `data.item_type` | yes | `"script"` |
-| `data.cfg_data` | yes | the complete object: start from the current `cfgData` and change only what was asked |
-| `data.name`, `data.full_path` | no | trimmed; blank → 500 `23502` |
-| `data.description` | no | `""` or `null` stores `null` |
-| `data.parent_item_id` | no | UUID, can't be cleared |
-| `data.enabled` | no | boolean; `null` → 500 `23502`; `true` re-enables a disabled script |
-| `data.id`, `parameters.id` | no | must equal `id` (else 400 `ID mismatch between URL and body.`) |
-
-Output 200: snake_case record; report the new `version` and that it is not live until published. Example: `{"operation":"update","args":{"id":"3f2b8c1e-4d5a-4b6c-8d7e-9f0a1b2c3d4e","data":{"slug":"daily-sales-sync","item_type":"script","cfg_data":{"script":"print(2 + 2)"}}}}`
-
-### `soft_delete` — disable a script (§8.7) ⚠️ confirm → Review card
-
-Saves a new version with `enabled: false`; nothing is removed, the slug stays reserved, the publication stays active. Args: `id` (required); optional `data` (`slug` must equal the stored one; `cfg_data` replaces it; `name`, `description`, `parent_item_id`, `full_path` saved with the disable; `item_type`, `enabled`, `version`, `id`, `parameters` ignored). Send only `id`. Output 200: record with `enabled: false`. Errors: 404 `Config item not found`; 500 `Failed to fetch config item` (non-UUID). Undo: `update` with `enabled: true`.
-
-### `publish` — make the saved version live (§9.1) ⚠️ stage gate → Review card
-
-Args: `slug` (required), `force` (boolean, default `false`). Checks the **stored** item in this order, writes nothing on failure:
-1. in-flight jobs (any job of the slug whose status isn't `complete`) → 409, `details.reasonCode` `SCRIPT_JOB_IN_FLIGHT`, `details.inFlightCount`, `details.inFlightJobs` (≤10: `jobId`, `status`, `startedAt`, …); skipped with `force: true` (then `meta.forced`, `meta.inFlightAtPublish`);
-2. script item exists, not deleted → else 404 `NOT_FOUND`;
-3. `cfg_data.script` non-blank string → else 400 `SCRIPT_REQUIRED` (`Script has no content`);
-4. `execution_limits` (if present, not null): object, `enabled` boolean, `max_queued_runs`/`max_concurrent_runs` whole numbers ≥1 → else 400 `EXECUTION_LIMITS_INVALID`;
-5. `concurrency` (if present, not null): object, `single_active_enabled` boolean, `min_seconds_between_jobs` number ≥0 → else 400 `CONCURRENCY_INVALID`.
-
-Output 200: `data` `{ "slug", "published_version" }`, message `Script published`. Overwrites the single publication (no history). A disabled item can be published but still won't run. On 400 codes: fix `cfg_data` via `update`, then a new publish card. On 409: show the in-flight jobs; offer to wait (`wait_for_job`), stop them (`terminate`, own card), or `force` (own card, only if asked).
-
-### `test_run` — run unsaved code (§10.4) ⚠️ execution → Review card
-
-| `args` key | Req | Default | Notes |
-|---|---|---|---|
-| `script_slug` | yes | — | a published script or a live, non-deleted item; needn't be published or enabled |
-| `script_content` | yes | — | the Python that runs (non-blank); the saved/published code is not used |
-| `parameters` | no | `{}` | any object, passed to the script unchanged |
-| `script_id` | no | — | UUID, recorded only |
-| `mode` | no | `queue` | `queue` = `queue_nowait` here; `immediate` skips the queue limit and asks the runner to start now |
-
-Never waits. 201 `data`: `{ "kind": "created", "jobId" }` or `{ "kind": "skipped", "reason": "single_active" \| "min_seconds_between_jobs", "existingJobId" }`. Limits come from the publication if any, else the never-checked live `cfg_data`. Errors: 404 `Script with slug <slug> not found`; 400 `script_content is required and cannot be empty`; 409 `MAX_QUEUED_EXCEEDED` (`details.jobId` = refusal record); 500 `Failed to queue Python job`. Follow with `wait_for_job`.
-
-### `run` — run the published script (§10.5) ⚠️ execution → Review card
-
-| `args` key | Req | Default | Notes |
-|---|---|---|---|
-| `script_slug` | yes | — | must be runnable (Prerequisites) |
-| `param_inputs` | no | `[]` | array of `{ name (required, ≥1 char), value (any JSON), data_type (required), description (≤500) }`; `data_type` ∈ `array`, `ARRAY`, `object`, `OBJECT`, `text`, `TEXT`, `string`, `STRING`, `integer`, `INTEGER`, `float`, `FLOAT`, `number`, `NUMBER`, `boolean`, `BOOLEAN`; `value` is not checked against it |
-| `mode` | no | `queue` | `queue`: wait ≤30 s; `queue_nowait`: return at once; `immediate`: no queue limit, runner starts now, wait ≤30 s |
-
-Responses (job id location in brackets):
-- **200** `data.completed: true`, `data.row` = full job record [`data.row.id`]. Check `row.result`: in `immediate` mode a failed run is 200 with `result` `error`.
-- **201** (`queue_nowait`) `data.kind` `created` [`data.jobId`] or `skipped` [`data.existingJobId`].
-- **202** (body `status` 200) `data.completed: false`, `data.save` [`data.save.jobId`], `data.message`: still running after 30 s, **or finished with result `error`** (queue mode), or skipped by a concurrency rule (`Job skipped at enqueue time (reason: …)`). Always read the job.
-- **409** `details.reasonCode` `MAX_QUEUED_EXCEEDED` [`details.jobId` = refusal record], `details.limitSnapshot`.
-- **404** `Script not published not found`: no publication, item disabled or deleted, or blank published code. Diagnose with `get` + `get_publication`.
-- **500** `Failed to queue Python job` (e.g. fractional `min_seconds_between_jobs`); `immediate` only: runner errors with `meta.runnerStatus` (503 may add `retry after <n>s`); the job still exists.
-
-Example: `{"operation":"run","args":{"script_slug":"daily-sales-sync","param_inputs":[{"name":"region","value":"emea","data_type":"string"}],"mode":"queue"}}`
-
-### `terminate` — cancel or stop a job (§10.8) ⚠️ confirm → Review card
-
-Args: `job_id` (required); `reason` (default `user_requested`, echoed only), `requested_by` (echoed only), `mode` (`queue` default = `queue_nowait`; `immediate` signals the runner first). 200 `data` `{ action, success, message, details? }`: `cancelled` (was `pending`), `terminated` (stop requested/signalled), `none` with `success: false` (already `complete` or `cancel_requested`). HTTP is 200 even for `none`: check `action`. Unknown job → 400 `Job with ID <job_id> not found`. Nothing resumes a stopped job. Verify with `get_job_status` (result `canceled`; the action is spelled `cancelled`).
-
-### `create_schedule` — fire the published script on cron (§10.12) ⚠️ confirm → Review card
-
-| `args` key | Req | Default | Notes |
-|---|---|---|---|
-| `scriptSlug` | yes | — | a non-deleted script item; can't change later. Unknown → 404 `Config item not found`; deleted/other type → 400 `Config item <scriptSlug> not found` |
-| `cronExpression` | yes | — | 5-field cron (minute hour day-of-month month day-of-week); with a seconds field (6+ fields) ≥10 s between fires; invalid → 400 `Invalid cron expression: "<cronExpression>". <reason>` |
-| `timezone` | no | `UTC` | IANA name, e.g. `Europe/Paris` |
-| `enabled` | no | `true` | `false` stores it without firing |
-| `info` | no | `null` | free-form object |
-| `parameters` | no | `null` | `{ max_retries (int ≥0), param_inputs [same item shape as run] }`, passed to every fire |
-
-Output **200** (not 201): snake_case record (`id`, `item_slug`, `cron_expression`, `timezone`, `enabled`, `next_fire_at`, `execution_count` 0, …) plus `published`. `published: false` → warn: at the first due time the schedule disables itself (`info.disabled_reason` `item_resolution_failed`); offer to publish first. 500 `Failed to create script schedule` (no future fire time, storage; may exist anyway: check with `list_script_schedules`).
-
-### `update_schedule` (§10.13) ⚠️ and `delete_schedule` (§10.14) ⚠️⚠️ → Review card
-
-- `update_schedule`: `id` (required) plus any of `cronExpression`, `timezone`, `enabled`, `info`, `parameters`; unsent fields are kept, but `info` and `parameters` are **replaced whole** when sent. `next_fire_at` is recomputed only when `cronExpression` or `timezone` is sent. 200 snake_case record. 404 `Script schedule not found`; 500 `Failed to update script schedule`.
-- `delete_schedule`: `id` (required). Marks it deleted; past jobs unaffected; repeatable. **Cannot be restored through this tool**: create a new schedule instead. 200 `{ "deleted": true, "id" }`; 404 `Script schedule not found`.
-- Schedule ids come from `list_script_schedules` (`rows[].id`) or `create_schedule` (`data.id`).
+| `filter` | 8.1 | List scripts by exact column values | read |
+| `get_by_slug` | 8.2 | One script by slug | read |
+| `get` | 8.3 | One script by id, with publication state | read |
+| `list` | 8.4 | Paged, sorted, filtered list with publication state | read |
+| `create` | 8.5 | Save a new script | ⚠️ write |
+| `update` | 8.6 | Resubmit a script by id (unknown id creates one) | ⚠️ write |
+| `soft_delete` | 8.7 | Disable a script | ⚠️ write |
+| `validate_schema` | — | Check `create` / `update` args, write nothing | read |
+| `publish` | 9.1 | Make the current version the one that runs | ⚠️ stage: publish |
+| `get_publication` | 9.2 | Read the publication | read |
+| `list_script_jobs` | 10.1 | Runs of a script (by item id) | read |
+| `list_schedule_jobs` | 10.2 | Runs of a schedule | read |
+| `get_job` | 10.3 | One job with payloads | read |
+| `test_run` | 10.4 | Run inline source (draft lane) | ⚠️ stage: run |
+| `run` | 10.5 | Run the published script | ⚠️ stage: run |
+| `get_job_status` | 10.6 | One job's status, single read | read |
+| `wait_for_job` | 10.7 | Block until a job completes | read |
+| `terminate` | 10.8 | Cancel or terminate a job | ⚠️ write |
+| `list_python_jobs` | 10.9 | Script jobs of every script by status | read |
+| `get_script_queue_status` | 10.10 | A script's active and queued runs and limits | read |
+| `list_script_schedules` | 10.11 | A script's schedules | read |
+| `create_schedule` | 10.12 | Add a cron schedule | ⚠️ stage: run (recurring) |
+| `update_schedule` | 10.13 | Change a schedule | ⚠️ write |
+| `delete_schedule` | 10.14 | Delete a schedule | ⚠️⚠️ no undo here |
 
 ## Shared mechanics
 
-- **Envelope:** success `{ data, meta, status, error: false, message?, pagination? }`; error `{ data: null, meta: { traceId? }, status, error: true, message, details?, error_code? }`. Validation 400s carry `details[]` of `{ field, message, code }`. 403 is a bare `{"error": …}`.
-- **Mixed casing, as the API spells it:** write bodies and write responses are snake_case (`cfg_data`, `item_type`, `full_path`, `item_slug`, `next_fire_at`); config-item reads are camelCase (`cfgData`, `itemType`, `fullPath`) with snake_case computed fields (`is_published`, `published_version`, `is_stale`); schedule list rows are camelCase. Args mix too: `scriptSlug`, `cronExpression`, `itemId`, `pageSize` beside `script_slug`, `job_id`, `param_inputs`.
-- **Paging:** `filter` 1-based `page` + `limit`; `list`, `list_script_jobs`, `list_schedule_jobs`, `list_script_schedules` 0-based `page` + `pageSize` (≤100); `list_python_jobs` `start`/`end`.
-- **`sortModel` / `filterModel`** are JSON **text** (strings). Sort: `[{"field":"modifiedAt","sort":"desc"}]`. Filter items `{ "field", "operator", "value"? }`; `list` also takes the object form `{ items, logicOperator, quickFilterValues, quickFilterLogicOperator }` and 21 operators (`contains`, `equals`, `is`, `isAnyOf`, `>`, `after`, …); job lists take an array with `equals`, `contains`, `startsWith`, `endsWith`, `isEmpty`, `isNotEmpty`, `after`, `before`, `onOrAfter`, `onOrBefore`. Malformed text is **ignored silently** (unfiltered result); a value the field can't compare with → 500.
-- **Job record keys** used most: `id`, `itemId`, `itemSlug`, `itemVersion`, `status`, `result`, `createdAt`, `startedAt`, `endedAt`, `duration`, `message`; payloads `inputData.parameters`, `inputData.script_content`, `resultData` (`status_code`, `result_code`, `result_data`, `error`), `metaData` (refusals).
-- **Values:** status `pending`, `processing`, `cancel_requested`, `complete`; result `not_set`, `success`, `warning`, `error`, `skipped`, `cleared`, `canceled`, `not_found`.
+- **Envelope** (§4). Success: `{ data, meta, status, error: false, message?, pagination? }`. Error: `{ data: null, meta, status, error: true, message, details?, error_code? }`. Request-validation 400s list issues in `details: [{ field, message, code }]`. The 403 body is bare `{ "error": … }`.
+- **HTTP vs envelope status.** Equal everywhere except `run`: an unfinished run returns HTTP **202** with envelope `"status": 200`. Branch on the HTTP status / `data.completed`, not the envelope.
+- **Many request-caused errors are HTTP 500** with a readable `message` and an `error_code` (save rules, time zone, non-UUID ids, fractional `min_seconds_between_jobs`). Read `message` and `error_code`; don't treat them as transient (§11).
+- **Two spellings of the item** (§6.1): reads (`filter`, `get_by_slug`, `get`, `list`) return camelCase (`itemType`, `cfgData`, `fullPath`, `isDeleted`, `parentItemId`, `createdAt` …); writes take and return snake_case (`item_type`, `cfg_data`, `full_path`, `parent_item_id`, `created_at` …). Copy each spelling as shown; when moving a read into an `update`, map `cfgData` → `cfg_data`, `fullPath` → `full_path`.
+- **Paging styles** (§5): `filter` uses `page` (1-based, default 1) + `limit` (≤ 100, default 25). `list`, `list_script_jobs`, `list_schedule_jobs`, `list_script_schedules` use `page` (0-based, default 0) + `pageSize` (1–100, default 25); `list_script_schedules` returns `{ rows, rowCount }`. `list_python_jobs` uses `start` (≥ 0, default 0) / `end` (≥ 1, default 100).
+- **`sortModel` / `filterModel` are structured JSON in `args`** (arrays / objects); the tool JSON-encodes them. Never pass a pre-encoded string. `sortModel`: `[{ "field", "sort": "asc" | "desc" }]`, default `createdAt` descending. `filterModel` item: `{ "field", "operator", "value"? }`. Sort/filter fields are the camelCase row fields of that operation. Operators: `list` — `contains`, `doesNotContain`, `equals`, `doesNotEqual`, `startsWith`, `endsWith`, `isEmpty`, `isNotEmpty`, `is`, `not`, `isAnyOf`, `=`, `!=`, `>`, `>=`, `<`, `<=`, `after`, `before`, `onOrAfter`, `onOrBefore`, and also the object form `{ items, logicOperator: and|or, quickFilterValues, quickFilterLogicOperator: and|or }`; `list_script_jobs` / `list_schedule_jobs` — `equals`, `contains`, `startsWith`, `endsWith`, `isEmpty`, `isNotEmpty`, `after`, `before`, `onOrAfter`, `onOrBefore`; `list_script_schedules` — `equals`, `contains`, `startsWith`, `endsWith`, `isEmpty`, `isNotEmpty` (value not an array). The platform silently ignores an invalid model; a value of the wrong type for a field fails with 500 (§5.2).
+- **Job row** (camelCase, §10): `id`, `status`, `result`, `itemId`, `itemSlug`, `itemName`, `itemVersion`, `queueName` (`python`), `scheduleId`, `createdAt`, `requestedToStartAt`, `startedAt`, `endedAt`, `duration`, `message`, `retryCount`, `maxRetries`, `retryOfRunId`, `retryReason`, plus `tenantId`, `modifiedAt`, `createdBy`, `modifiedBy`, `createdByIdentity`, `modifiedByIdentity`, `itemType`, `itemDescription`, `priority`, `workerName`, `dbPid`, `osPid`, `systemSlug`. Payload reads add `inputData`, `resultData` (runner writes `status_code`, `result_code`, `result_data`, `error`), `metaData`; `get_job` also adds `configData`.
+- **`param_inputs`** (run parameters): `[{ "name": "<non-empty>", "value": <any JSON, null allowed; the key is required>, "data_type": <one of array ARRAY object OBJECT text TEXT string STRING integer INTEGER float FLOAT number NUMBER boolean BOOLEAN>, "description"?: "<≤ 500>" }]`. `run` takes it at `args.param_inputs`; `test_run` at `args.parameters.param_inputs`; schedules at `args.parameters.param_inputs`. Use the payload write-script handed over unchanged.
+- **`cfg_data`** (§6.2): `script` (string, Python), `execution_limits` (`{ enabled, max_queued_runs, max_concurrent_runs }`), `concurrency` (`{ single_active_enabled, min_seconds_between_jobs }`), `display_name`, `description` (copied into the publication), any other key stored verbatim.
+
+## Reads
+
+### `config-item_script` → `filter` (§8.1)
+Exact-match list of scripts; the tool always sends `itemType=script` (there is no `itemType` arg). Read-only.
+
+| Arg | Type | Notes |
+|---|---|---|
+| `id`, `slug`, `name`, `description`, `fullPath`, `createdBy`, `modifiedBy`, `parentItemId` | string | Exact equality; `name` / `description` case-sensitive; a non-UUID id filter fails with 500 |
+| `version`, `depth` | number | Equality |
+| `enabled`, `isDeleted` | boolean | Equality; disabled scripts are included unless `enabled` is given |
+| `page` | number | 1-based, ≥ 1, default 1 |
+| `limit` | number | ≤ 100, default 25 (`0` → empty list; negative → 500) |
+
+Returns `data`: array of camelCase rows; no `pagination`, no total. Errors: 400 bad `page`/`limit` → fix and re-read; 500 `Failed to fetch config items by columns` → check filter values. Example: `{ "operation": "filter", "args": { "slug": "daily-sales-sync" } }`.
+
+### `config-item_script` → `get_by_slug` (§8.2) · `get` (§8.3)
+`get_by_slug`: `args.slug` (required). `get`: `args.id` (required, the config item id). Read-only.
+- `get_by_slug` returns the camelCase row. `get` also returns `is_published`, `published_version` (null when unpublished), `is_stale`. Use `get` whenever publication state matters.
+- Errors: 404 `script with slug "<slug>" not found` / `Config item not found` → the script doesn't exist; 404 `Config item type mismatch: expected script, got <item_type> not found` → the id is another item type; 500 `Failed to fetch config item` → id not a UUID.
+- Example: `{ "operation": "get", "args": { "id": "0192f1a2-7c3e-7d10-9a4b-3c5d6e7f8a90" } }`.
+
+### `config-item_script` → `list` (§8.4)
+Paged list with sorting, filtering and publication state. Read-only.
+
+| Arg | Type | Notes |
+|---|---|---|
+| `fetchType` | `list` \| `paginated` | Default `paginated`; `list` returns every match |
+| `page`, `pageSize` | number | 0-based; 1–100, default 25 |
+| `sortModel`, `filterModel` | array / object | Shared mechanics; fields `id`, `itemType`, `isDeleted`, `version`, `enabled`, `parentItemId`, `name`, `description`, `slug`, `fullPath`, `depth`, `cfgData`, `createdAt`, `createdBy`, `createdByIdentity`, `modifiedAt`, `modifiedBy`, `modifiedByIdentity`, `deletedAt` |
+| `slugContains` | string | Case-insensitive substring of slug |
+| `search` | string | Case-insensitive substring of name or slug |
+
+Returns rows (no `isDeleted`, identities or `deletedAt`) with `is_published`, `published_version`, `is_stale`, and `pagination: { page, page_size, total_records }`. Example: `{ "operation": "list", "args": { "search": "sales", "filterModel": [{ "field": "enabled", "operator": "equals", "value": true }] } }`.
+
+### `config-item_script` → `get_publication` (§9.2)
+`args.slug` (required). Read-only. Returns `{ slug, active, displayName, description, cfgData, publishedVersion, publishedAt, publishedBy }`, or `data: null` with `message` `Script has no active publication`. Check `active`; it does not reflect the item's `enabled` (use `get`).
+
+## Save
+
+### `config-item_script` → `create` (§8.5) ⚠️
+Saves a new, unpublished script. Confirm first → Review card. Not idempotent.
+
+| Arg | Type | Req. | Notes |
+|---|---|---|---|
+| `data.slug` | string | ! | `^[a-z][a-z0-9_-]{0,127}$`; unique across all config item types; immutable afterwards |
+| `data.item_type` | string | ! | Exactly `script` |
+| `data.cfg_data` | object | ! | `{ script, execution_limits?, concurrency?, display_name?, description? }`; stored as sent, checked only at publish |
+| `data.name` | string | ? | ≤ 255; empty or omitted → the slug |
+| `data.description` | string \| null | ? | ≤ 1000 |
+| `data.parent_item_id` | string | ? | UUID (lowercase pattern in the tool); `null` rejected |
+| `data.full_path` | string | ? | ≤ 500; default the slug |
+| `data.enabled` | boolean \| null | ? | Default `true` |
+| `data.version` | integer | ? | Ignored, never sent |
+| `data.id`, `parameters.id` | string | — | Forbidden on create |
+
+Returns HTTP 201, snake_case row in `data`, `meta: { action: "insert", id, slug, version, item_type }`. Keep `data.id` for later calls.
+Errors → next action: 500 `23505` `Slug "<slug>" already exists…` → the script exists; offer `update` instead (message names its id). 500 `22023` `…already exists with item_type "<other type>"…` → another item type owns the slug; ask for a new slug. 500 `23514` → slug breaks the pattern; ask. 400 `ID should not be provided for creation…` → remove the id.
+Example: `{ "operation": "create", "args": { "data": { "slug": "daily-sales-sync", "item_type": "script", "name": "Daily sales sync", "cfg_data": { "script": "print(\"sync started\")" } } } }`.
+
+### `config-item_script` → `update` (§8.6) ⚠️
+Full resubmission by id. Confirm first → Review card. Each call bumps `version`; last writer wins.
+
+| Arg | Type | Req. | Notes |
+|---|---|---|---|
+| `id` | string | ! | Config item id |
+| `data.slug` | string | ! | The **current** slug (immutable; a different value fails `22023` `Slug mismatch …`) |
+| `data.item_type` | string | ! | `script` |
+| `data.cfg_data` | object | ! | **Complete** definition; replaces the stored one wholesale |
+| `data.name`, `data.description`, `data.parent_item_id`, `data.full_path`, `data.enabled` | as create | ? | Omitted = keep. Empty `name` / `full_path` or `enabled: null` fails `23502`; `description` `null`/`""` clears it |
+| `data.id`, `parameters.id` | string | ? | Must equal `id` if sent |
+
+Returns HTTP 200, snake_case row, `meta.action` `update`. **An unknown id creates a new script** (`meta.action` `insert`), so always `get` the id first. Saving never changes the publication: a published script becomes `is_stale` until republished.
+Errors: 400 `ID mismatch between URL and body.` → drop the body id; 500 `22023` slug mismatch → resend the stored slug; 500 `23502` → restore the missing field; 500 `Internal server error` with a non-UUID `id` → fix the id.
+
+### `config-item_script` → `soft_delete` (§8.7) ⚠️
+Disables the script: `enabled: false`, `version` +1. The item stays readable and listed, its slug stays taken, `isDeleted` stays `false`. Confirm first → Review card.
+- Args: `id` (required); optional `data` fields (`slug` = current, `cfg_data` (replaces), `name`, `description`, `parent_item_id`, `full_path`) are saved in the same call; normally send none.
+- Effect: `run` now returns 404 `Script not published`; schedules skip their fires but stay enabled; the publication is unchanged; `test_run` still works. Re-enable with `update` and `data.enabled: true`.
+- Errors: 404 `Config item not found` / type mismatch → wrong id; 409 `Config item '<id>' is already deleted` → soft-deleted elsewhere, report it.
+
+### `config-item_script` → `validate_schema` (no doc §; derived by the tool)
+Runs exactly the input checks of `create` or `update` on the given `args` and writes nothing. Read-only, needs no confirmation, crosses no stage.
+- **Only if the live tool lists it**: check the `operation` enum of `config-item_script` as the client shows it now. If `validate_schema` is missing, or a call is rejected because `operation` does not accept it, skip every validation step for the rest of the conversation and go straight to the Review card; never report that as a payload problem.
+- Input: `{ "operation": "validate_schema", "validate_schema_as": "create" | "update", "args": <exactly the args that operation will be sent> }`. `validate_schema_as` is required here and not allowed with any other operation.
+- **Passed** (the result text starts with `validation: passed`): show the card for the same `args`; it may carry one muted line from the result's `not_checked`, e.g. "Checked before saving · slug uniqueness is checked when it saves".
+- **Rejected** (each issue with its path, e.g. `args.data.slug: …`): fix mechanical issues yourself (missing `item_type: "script"`, a forbidden `data.id` on create, your own type mistake). A fix that changes a value the user gave (their slug, name, enabled flag) is shown and asked first. Never touch `cfg_data.script`: code problems go back to write-script. Validate again; after 3 failed rounds, stop and report.
+- `cfg_data` contents are not checked (they are not checked at save either), so a pass says nothing about publish; see the publish readiness check.
+
+## Publish
+
+### `config-item_script` → `publish` (§9.1) ⚠️ stage
+Validates the saved `cfg_data` and makes the current version the one `run` and schedules use. Confirm on its own card, after showing the saved version.
+- Args: `slug` (required); `force` (boolean, default `false`; `true` publishes even while runs are in flight; only on a separate force card).
+- Checks in order: in-flight guard (unless `force`) → script exists, not soft-deleted (`enabled` is **not** checked) → `script` non-blank string → `execution_limits` shape → `concurrency` shape.
+- Returns `data: { slug, published_version }`, `message` `Script published`; with `force`, `meta.forced` and `meta.inFlightAtPublish`. Jobs already queued keep their old definition. Republishing an unchanged version succeeds.
+- Errors → next action: 409 `SCRIPT_JOB_IN_FLIGHT` (`details.inFlightCount`, `details.inFlightJobs[]` of `{ jobId, status, startedAt, … }`) → nothing published; show the jobs, offer: wait (`wait_for_job`), stop them (`terminate`, own gate), or force publish (own card). 400 `SCRIPT_REQUIRED` (`Script has no content`) → the code is empty: back to write-script. 400 `EXECUTION_LIMITS_INVALID` / `CONCURRENCY_INVALID` → fix the limits via `update`, then publish again. 404 `NOT_FOUND` → wrong slug.
+- **Readiness check before the card** (from §6.2, no call): `cfg_data.script` is a string with non-space content; `execution_limits`, if present and not null, is an object with boolean `enabled` and whole-number `max_*` ≥ 1; `concurrency`, if present and not null, is an object with boolean `single_active_enabled` and `min_seconds_between_jobs` a **whole** number ≥ 0 (a fraction publishes but makes every later run fail with 500 `Failed to queue Python job`). Report problems instead of showing the card.
+
+## Run
+
+### `config-item_script` → `test_run` (§10.4) ⚠️ stage
+Queues a run of source sent in the call, attributed to an existing script slug (published or not, `enabled` not checked). The code really runs: its side effects happen. Confirm first → Review card with the side-effect list.
+
+| Arg | Type | Req. | Notes |
+|---|---|---|---|
+| `script_content` | string | ! | Python source, not blank (from write-script, unchanged) |
+| `script_slug` | string | ! | Must resolve to a script; its limits and concurrency apply (published definition if any, else the draft) |
+| `parameters` | object | ? | Default `{}`; use `{ "param_inputs": [ … ] }` |
+| `script_id` | string | ? | UUID recorded as `data.item_id`; not checked |
+| `mode` | `queue` \| `queue_nowait` \| `immediate` | ? | Default `queue`; `queue` and `queue_nowait` behave the same here; `immediate` also asks the runner to start now |
+
+Returns HTTP 201 `data: { kind: "created", jobId }` → follow with `wait_for_job` / `get_job_status`; or `{ kind: "skipped", reason: "single_active" | "min_seconds_between_jobs", existingJobId }` → no job, explain the rule and point to the existing run. A script error does not fail the call; it shows as `result: error` on the job.
+Errors: 404 `Script with slug <script_slug> not found`; 409 `MAX_QUEUED_EXCEEDED` (`details.limitSnapshot`) → too many waiting runs, a skipped job row was written; 500 `Failed to queue Python job` → often a fractional `min_seconds_between_jobs`.
+Example: `{ "operation": "test_run", "args": { "script_slug": "daily-sales-sync", "script_content": "print(\"draft test\")", "parameters": { "param_inputs": [{ "name": "region", "value": "emea", "data_type": "string" }] } } }`.
+
+### `config-item_script` → `run` (§10.5) ⚠️ stage
+Runs the **published** definition. Confirm first → Review card (published version, parameters, mode, side-effect list).
+
+| Arg | Type | Req. | Notes |
+|---|---|---|---|
+| `script_slug` | string | ! | Must be runnable: active publication, item enabled and not soft-deleted, published `script` not blank |
+| `param_inputs` | array | ? | Default `[]`; items as Shared mechanics (`value` key required) |
+| `mode` | `queue` \| `queue_nowait` \| `immediate` | ? | Default `queue` |
+
+Results by mode (check the HTTP status and `data`):
+- `queue`: finished within 30 s → 200 `{ completed: true, row }`; check `row.result` (`completed` is not success). Not finished → 202 `{ completed: false, save: { kind: "created", jobId }, message }` → `wait_for_job`. **A run that failed with `error` inside the 30 s is also reported as 202 still running**: read the real state with `get_job_status`.
+- `queue_nowait`: 201 `{ kind: "created", jobId }` at once.
+- `immediate`: like `queue` (200 finished / 202 with a `reason` such as `wait_expired`); skips the waiting-runs limit.
+- Skipped by a concurrency rule: `save.kind` / `kind` `skipped` with `reason` and `existingJobId`.
+Errors → next action: 404 `Script not published` → check `get`: unpublished, disabled or blank; offer publish or re-enable (own gates). 409 `MAX_QUEUED_EXCEEDED` → explain `limitSnapshot`. `immediate` runner errors carry `meta.runnerStatus` / `meta.operation` `execute`; 503 may include `meta.retryAfterSeconds` → report it, retry only on a new yes. Don't use `queue` for a script that queues another run of itself while `max_concurrent_runs` is 1; use `queue_nowait`.
+Example: `{ "operation": "run", "args": { "script_slug": "daily-sales-sync", "param_inputs": [{ "name": "region", "value": "emea", "data_type": "string" }], "mode": "queue_nowait" } }`.
+
+## Jobs
+
+### `config-item_script` → `get_job_status` (§10.6) · `wait_for_job` (§10.7)
+Read-only. `get_job_status`: `args.job_id` (UUID), one read → `{ job_id, status, result, result_data, created_at, started_at, ended_at, retry_count, max_retries, message, error? }` (`error` only when `result` is `error`). 400 `Job with ID <job_id> not found` → wrong id.
+`wait_for_job`: `args.job_id`, `args.timeout` (ms, 1000–300000, default 30000). Returns the job row with payloads once `complete`. **Fails with 500 when the job ends with `error`** (`Job <job_id> failed: <error text>`: report that text as the run's error) **or on timeout or an unknown id** (`Job <job_id> did not complete within timeout`: check with `get_job_status` before concluding anything).
+
+### `config-item_script` → `terminate` (§10.8) ⚠️
+Cancels a pending job or asks a running one to stop. Read `get_job_status` first; confirm → Review card.
+- Args: `job_id` (required); `reason` (default `user_requested`); `requested_by` (default `api_user`); `mode` (`immediate` signals the runner directly, else the queue path).
+- Returns `{ action: "none" | "cancelled" | "terminated", success, message, details? }`. `none` → already complete or already stopping. Verify the final state with `get_job_status` (lands `complete`, usually `canceled`).
+
+### `config-item_script` → `get_job` (§10.3) · `list_script_jobs` (§10.1) · `list_schedule_jobs` (§10.2)
+Read-only.
+- `get_job`: `args.id` (job UUID) → job row + `inputData`, `configData` (the definition when queued), `metaData`, `resultData`. 404 `Job not found`.
+- `list_script_jobs`: `args.itemId` (the script's config item id, required), `page`, `pageSize`, `sortModel`, `filterModel` (job row fields). Every status, every caller; `pagination` included. Use this for a script's run history.
+- `list_schedule_jobs`: `args.scheduleId` (required), same paging. Runs fired by schedules may not carry `scheduleId`, so this can be empty; fall back to `list_script_jobs`.
+- `tenantId` is accepted and has no effect.
+
+### `config-item_script` → `list_python_jobs` (§10.9) · `get_script_queue_status` (§10.10)
+Read-only.
+- `list_python_jobs`: `args.statuses` = **one comma-separated string, no spaces**, of `pending`, `processing`, `cancel_requested`, `complete` (default `pending,processing`); `start` / `end` window. Returns `{ jobs, count }` across every script and caller, newest first.
+- `get_script_queue_status`: `args.script_slug` → `{ scriptSlug, active[], queued[], counts: { active, queued }, limits: { enabled, maxConcurrentRuns, maxQueuedRuns }, atCapacity }`. Use before publishing (in-flight runs) and when runs pile up.
+
+## Schedules
+
+### `config-item_script` → `list_script_schedules` (§10.11)
+Read-only. `args.slug` (required), `page`, `pageSize`, `sortModel`, `filterModel` (schedule row fields). Returns `{ rows, rowCount }`; rows: `id`, `cronExpression`, `timezone`, `enabled`, `parameters`, `nextFireAt`, `lastFireAt`, `executionCount`, `version`, `info` (auto-disable markers: `disabled_reason` `item_resolution_failed`), and more. Unknown slug → empty list.
+
+### `config-item_script` → `create_schedule` (§10.12) ⚠️ stage
+Adds a cron schedule that fires the **published** definition. Confirm first → Review card. Not idempotent (a repeat creates another schedule).
+
+| Arg | Type | Req. | Notes |
+|---|---|---|---|
+| `scriptSlug` | string | ! | Existing, not soft-deleted script; need not be published yet |
+| `cronExpression` | string | ! | 5 fields (minute hour day month weekday), 6 (seconds first), 7 (seconds first, year last) or an `@` shortcut such as `@daily`; ≥ 10 s between fires |
+| `timezone` | string | ? | IANA name, default `UTC`; an invalid name fails with 500 |
+| `enabled` | boolean | ? | Default `true` |
+| `info` | object | ? | Caller metadata |
+| `parameters` | object | ? | `{ max_retries?: integer ≥ 0, param_inputs?: [ … ] }` |
+
+Returns the snake_case schedule (`id`, `cron_expression`, `next_fire_at`, …) plus `published`. If `published` is `false`, warn: at its first due fire the schedule disables itself (`info.disabled_reason` `item_resolution_failed`); publish first. A published but disabled script makes fires skip.
+Errors: 400 `Invalid cron expression: "<expr>". …` → fix the cron with the user; 404 `Config item not found` / 400 `Config item <scriptSlug> not found` → wrong slug; 500 `Failed to create script schedule` → invalid time zone or a cron that never fires again.
+Example: `{ "operation": "create_schedule", "args": { "scriptSlug": "daily-sales-sync", "cronExpression": "0 7 * * 1-5", "timezone": "America/New_York" } }`.
+
+### `config-item_script` → `update_schedule` (§10.13) ⚠️ · `delete_schedule` (§10.14) ⚠️⚠️
+- `update_schedule`: `args.id` (schedule UUID, required); optional `cronExpression`, `timezone`, `enabled` (also re-enables an auto-disabled schedule), `info` and `parameters` — **both replace the stored object**, so read the row with `list_script_schedules` and resend everything to keep. The script can't change. Returns the schedule without `published`. 404 `Script schedule not found`; 500 `Failed to update script schedule` → invalid time zone, dead cron, or a schedule with a tenant.
+- `delete_schedule`: `args.id`. Soft-deletes: stops future fires, disappears from lists; queued runs unaffected; no restore operation exists in this tool. Returns `{ deleted: true, id }`; a repeat → 409 `Schedule '<id>' is already deleted`. Suggest `update_schedule` with `enabled: false` if the user may want it back.
 
 ## Workflows
 
-**Find or inspect a script.** `list` with `search` (or `get_by_slug`) → `get` by `id` for `is_published` / `is_stale` → `get_publication` for what is live.
+**Find or inspect a script.** Name/slug known → `get_by_slug`, then `get` with its `id` for `is_published` / `is_stale`. Vague → `list` with `search`. Show name, slug, version, enabled, published version, stale.
 
-**Create a script.** 1. Get slug, name and code (code from the user or `write-script`). 2. ⚠️ `create` → Review card (render, then wait). 3. Report `id`, `version`. Offer a test run or "Publish a script". STOP.
+**Create a script** (code from write-script, or from the user).
+1. Ask for what's missing: slug (suggest one matching `^[a-z][a-z0-9_-]{0,127}$`), name. `get_by_slug`: if found, offer **Update a script** instead.
+2. Build `args.data` (`item_type: "script"`, `cfg_data` with the code unchanged, limits only if asked).
+3. Validate, only if the live tool lists `validate_schema` (otherwise go to step 4): `validate_schema_as: "create"` with the exact `create` args. Rejected → fix mechanical issues; ask before changing a user value; never touch the code; again; after 3 rounds stop and report. Passed → step 4.
+4. ⚠️ Review card with the side-effect list (render, then wait). Change requested → back to step 3.
+5. `create` with exactly that payload. Error → report, propose, back to step 3; never retry unasked.
+6. Report id, slug, version 1, unpublished. Offer: test it (**Test-run code**) or **Publish a script**. STOP.
 
-**Change a script.** 1. `get` by `id` (current `cfgData`, `version`). 2. Build the complete `cfg_data` with only the asked change. 3. ⚠️ `update` → Review card (render, then wait). 4. Report the new `version`, not live yet; offer "Publish a script". STOP.
+**Update a script.**
+1. `get` (by id, or `get_by_slug` → `get`) to confirm it exists and to copy the current `slug` and full `cfgData`.
+2. Build `update` args: `id`, `data.slug` (current), `data.item_type: "script"`, `data.cfg_data` = stored definition with only the requested change (new code from write-script replaces `script`).
+3. Validate, only if the live tool lists `validate_schema`: `validate_schema_as: "update"` with the exact args (rules as in Create step 3).
+4. ⚠️ Review card showing what changes (render, then wait).
+5. `update`. Check `meta.action` is `update`; `insert` means a new script was made: tell the user.
+6. Report the new version; if published, it is now stale. Offer **Publish a script**. STOP.
 
-**Test code before publishing.** 1. ⚠️ `test_run` → Review card (render, then wait). 2. `wait_for_job` on `data.jobId` (or `get_job_status`). 3. Report `result` and output from `resultData`; for an error inside the code, hand over to `write-script`. Offer to save the code with `update`.
+**Test-run code** (draft lane, nothing published).
+1. Need: script slug (must exist), code, `param_inputs` (from write-script; ask for values only the user knows), mode (default `queue`).
+2. ⚠️ Review card: "Test run of unsaved code", parameters, side-effect list (render, then wait).
+3. `test_run`. `skipped` → explain the rule, stop. `created` → `wait_for_job` (e.g. `timeout` 120000) and report `result` and `resultData`, or the error text. Script errors go to write-script to fix. STOP.
 
-**Publish a script.** 1. `get` (`version`, `cfgData`, `is_published`, `published_version`) and `get_publication`. 2. Pre-check publish rules 3–5 locally; if one fails, offer an `update` instead. 3. Optionally `get_script_queue_status` to spot running/waiting jobs. 4. ⚠️ `publish` → Review card (render, then wait), showing the saved version and what is live now. 5. Verify: `get_publication` `publishedVersion` equals the item `version` (or `get` shows `is_stale: false`). Offer a run or a schedule. STOP.
-On 409 `SCRIPT_JOB_IN_FLIGHT`: show `inFlightJobs`; each next step (wait, ⚠️ `terminate`, ⚠️ `publish` with `force: true`) is its own card.
+**Publish a script.**
+1. `get` → version, `published_version`, `is_stale`, `enabled`. `get_script_queue_status` → runs in flight.
+2. Readiness check (publish section). Problems → report; code problems go to write-script.
+3. ⚠️ Review card: "Publish version N" (was N-1 or never), what changes (runs by slug and schedules use it), runs in flight, and a note if `enabled` is false (it publishes but can't run until re-enabled) (render, then wait).
+4. `publish` with `force: false`. 409 `SCRIPT_JOB_IN_FLIGHT` → show jobs, offer wait / stop / force publish; force needs its own card.
+5. Verify: `get_publication` (`active: true`, `publishedVersion` = version) and report that. Offer **Run a published script** or a schedule. STOP.
 
-**Run a script.** 1. `get` + `get_publication`: enabled, published, not stale (if stale, say runs use version `publishedVersion` and offer publish first). 2. Collect inputs: names and types from the script's `declare_param` calls in `cfg_data.script` (see `write-script`), values from the user. 3. Optional: `get_script_queue_status`; if `atCapacity`, warn before a 409. 4. ⚠️ `run` → Review card (render, then wait). Use `queue_nowait` when the user expects a long run. 5. Read the job: `wait_for_job` (raise `timeout` up to 300000 for long jobs) or `get_job_status`. 6. Report `status`, `result`, output or `error`; code errors → `write-script`.
+**Run a published script.**
+1. `get` → must be `is_published` and `enabled`; if `is_stale`, tell the user the run uses published version N, not the newer draft, and offer to publish first (own gate).
+2. Collect `param_inputs` values; choose mode (default `queue`; `queue_nowait` for long runs).
+3. ⚠️ Review card with the side-effect list (render, then wait).
+4. `run`. Report by result: `completed: true` → `row.result`; still running / 202 → `wait_for_job` or `get_job_status` (a 202 can hide an `error`); skipped → reason and `existingJobId`.
 
-**Stop a job.** 1. `get_job_status`. 2. ⚠️ `terminate` → Review card (render, then wait). 3. Report `action`; verify with `get_job_status` until `complete` / `canceled`.
+**Follow or stop a run.** "Did it finish?" → `get_job_status` (or `list_script_jobs` with the script's `id` for recent runs). "Wait for it" → `wait_for_job`. "Stop it" → `get_job_status`, ⚠️ Review card (render, then wait), `terminate`, then `get_job_status` to confirm.
 
-**Schedule a script.** 1. `list_script_schedules` for existing ones (duplicates are allowed). 2. `get` + `get_publication`; if not runnable, say the schedule would disable itself and offer "Publish a script" first. 3. Agree cron and timezone in words. 4. ⚠️ `create_schedule` → Review card (render, then wait). 5. Report `published`, `next_fire_at` (in the schedule's timezone). Changes: ⚠️ `update_schedule` / ⚠️⚠️ `delete_schedule`, each → Review card (render, then wait), verified with `list_script_schedules`.
+**Schedule a script.**
+1. `get` → if not published, warn and offer **Publish a script** first (own gate).
+2. Agree cron, time zone (ask; default `UTC`), parameters. `list_script_schedules` to avoid a duplicate.
+3. ⚠️ Review card: when in words + expression, time zone, parameters, side-effect list (render, then wait).
+4. `create_schedule`; report `next_fire_at` and `published`.
+To change: `list_script_schedules` → build full `parameters` / `info` → ⚠️ Review card (render, then wait) → `update_schedule`. To delete: ⚠️⚠️ Review card (render, then wait) → `delete_schedule`.
 
-**Disable a script.** 1. `get`. 2. ⚠️ `soft_delete` → Review card (render, then wait). 3. Verify `enabled: false`; mention its schedules now skip fires.
-
-**Diagnose a past run.** `get` (for `id`) → `list_script_jobs` (`itemId`, sort `createdAt` desc, or filter `result` equals `error`) → `get_job` for `inputData`, `configData`, `resultData`. Platform errors (404 not runnable, 409 limits, publish codes) are explained here; Python errors go to `write-script`.
+**Disable or re-enable.** Disable: `get`, `list_script_schedules` (schedules will skip), ⚠️ Review card (render, then wait), `soft_delete`, report `enabled: false`. Re-enable: **Update a script** with `data.enabled: true`.
 
 ## User phrasing → call
 
 | User says | Call |
 |---|---|
-| "what scripts do we have", "find the sales script" | `list` with `search` |
-| "show me daily-sales-sync" | `get_by_slug`, then `get` |
-| "is it live / stale?", "what version is published?" | `get` (`is_stale`) + `get_publication` |
-| "create a script called X" | ⚠️ `create` |
-| "save this code", "change the limit to 3" | `get` → ⚠️ `update` |
-| "test this code", "try it before publishing" | ⚠️ `test_run` |
-| "publish it", "make it live" | ⚠️ `publish` |
-| "run it for region emea" | ⚠️ `run` with `param_inputs` |
-| "did my run finish?", "what did it print?" | `get_job_status` / `wait_for_job` / `get_job` |
-| "stop that job", "cancel the run" | ⚠️ `terminate` |
-| "what's running right now?" | `list_python_jobs` or `get_script_queue_status` |
-| "is the queue full?" | `get_script_queue_status` (`atCapacity`) |
-| "show past runs", "why did last night's run fail?" | `list_script_jobs` → `get_job` |
-| "run it every weekday at 7" | ⚠️ `create_schedule` (`0 7 * * 1-5` + timezone) |
-| "what schedules does it have?" | `list_script_schedules` |
-| "pause the schedule", "move it to 8" | ⚠️ `update_schedule` |
-| "remove the schedule" | ⚠️⚠️ `delete_schedule` |
-| "turn the script off" / "back on" | ⚠️ `soft_delete` / ⚠️ `update` `enabled: true` |
-| "fix my script", "why NameError?" | `write-script` skill |
+| show / find my script X | `get_by_slug` `{ slug }` → `get` `{ id }` |
+| which scripts do we have, scripts about sales | `list` `{ search: "sales" }` |
+| save this code as a new script | Create workflow → `create` |
+| change the code / limits of X | Update workflow → `update` |
+| check this before saving, is this valid? | `validate_schema` with `validate_schema_as` `create` / `update` |
+| test this code, try it before publishing | `test_run` |
+| publish / go live / is it live? | `publish` / `get_publication` + `get` |
+| is the script stale? | `get` → `is_stale` |
+| run X for region emea | `run` `{ script_slug, param_inputs }` |
+| did my run finish, why did it fail | `get_job_status` `{ job_id }`, `get_job` for payloads |
+| wait for it | `wait_for_job` `{ job_id, timeout }` |
+| stop / cancel that job | `terminate` `{ job_id }` |
+| what's running / queued right now | `list_python_jobs` `{ statuses: "pending,processing" }` or `get_script_queue_status` |
+| run history of X | `list_script_jobs` `{ itemId }` |
+| run it every weekday at 7 | `create_schedule` `{ scriptSlug, cronExpression: "0 7 * * 1-5", timezone }` |
+| pause / change / remove the schedule | `update_schedule` `{ id, enabled: false }` / `update_schedule` / `delete_schedule` |
+| turn off / delete the script | `soft_delete` (disables only) |
+| fix the code, why is my Python wrong | hand over to the write-script skill |
 
 ## Pitfalls
 
-- **Saved ≠ live.** Runs and fires use the publication; after `update`, `is_stale` is `true` until `publish`.
-- **Blank-ish code:** a `script` of only tabs or line breaks passes publish but `run` answers 404 `Script not published not found` and fires disable the schedule.
-- **Fractional `min_seconds_between_jobs`** passes publish but every job creation fails with 500 `Failed to queue Python job`.
-- **`max_concurrent_runs` is reported only**; whether anything enforces it is not documented.
-- **Queue limit** applies to `queue`/`queue_nowait` and fires, not `immediate`; it counts only `pending` jobs and is approximate. A refusal is a finished job with result `skipped`.
-- **A concurrency skip creates nothing** (`kind: "skipped"`, `existingJobId`): report the blocking job.
-- **`run` 202 in `queue` mode can mean the job failed**: always read the job.
-- **`wait_for_job` 500s** are outcomes; an unknown `job_id` waits the full timeout, while `get_job_status`/`terminate` answer 400.
-- **Client timeouts:** `wait_for_job` can hold up to `timeout` + one poll (about 300 s max); whether the MCP client allows that is not documented, so prefer ≤60000 and poll again.
-- **Storage errors are 500s** that are caller mistakes (`22023`, `23502`, `23505`, `23514`): fix the input, don't retry.
-- **`update` with a wrong `id` creates a new script.** **`cfg_data` is replaced whole** on `update` (and on `soft_delete` if sent).
-- **Slugs are forever:** they can't change and stay taken after disable.
-- **Deleted items show up** in `filter`, `list`, `get`, `get_by_slug` unless filtered (`isDeleted`).
-- **`parentItemId` reads `null`** in reads even when set; only write responses show `parent_item_id`.
-- **`list_schedule_jobs` is unreliable for script schedules:** jobs are created without `scheduleId` (the schedule id is in `inputData.data.schedule_data.schedule_id`). Use `list_script_jobs` + `get_job`.
-- **Re-enabling a schedule** with `enabled: true` alone fires once at once if `next_fire_at` passed (after an auto-disable or a pause); send `cronExpression` or `timezone` too to recompute it. A new `info` also clears the `disabled_*` keys.
-- **Schedules disable themselves** at a due time when the script is unpublished, deleted or has blank code; a disabled script only skips fires.
-- **`create_schedule` 500 after save** can leave the schedule created: check the list before retrying.
-- **Doc vs tool naming:** the tool's `soft_delete` is the reference's "Disable a script" (DELETE). `parameters` means different things per operation (`{ id }` on create/update, free object on `test_run`, `{ max_retries, param_inputs }` on schedules). The tool schema rejects unknown keys in `args`, `data` and `param_inputs` items, where the API would drop them.
-- **Not documented (don't guess):** MCP `isError` behavior; whether the runner reads other `cfg_data` keys; how the runner uses `data_type`; `duration` format; `resultData`/`metaData` keys beyond those listed; the full set of still-running reasons; the full cron grammar; how an unknown or `""` timezone behaves; whether `max_retries` is read; whether the runner sets `scheduleId` later.
+- **`soft_delete` only disables.** `isDeleted` stays `false`, the item stays listed, the slug stays taken; there is no unpublish operation.
+- **`update` creates on an unknown id** and needs the complete `cfg_data` and the current slug every time.
+- **Save checks nothing in `cfg_data`**; publish does. A save (and a `validate_schema` pass) does not mean it will publish.
+- **`run` in `queue` mode reports a run that failed within 30 s as still running (202)**; always confirm with `get_job_status`. `completed: true` does not mean success either.
+- **`wait_for_job` returns 500 for a failed job and for a timeout or unknown id**; read the message.
+- **Publish ignores `enabled`**; `run` and schedules still refuse a disabled script. `get_publication` does not show `enabled`.
+- **A schedule on an unpublished script disables itself** at its first due fire; re-enable it with `update_schedule` after publishing.
+- **`update_schedule` replaces `info` and `parameters` wholesale.**
+- **Fractional `min_seconds_between_jobs`** publishes, then every run fails with 500 `Failed to queue Python job`. Use whole seconds.
+- **`max_queued_runs` refusals write a skipped job row**; the check takes no lock, so concurrent calls can both pass. `immediate` mode skips it.
+- **`list_schedule_jobs` may miss schedule-fired runs**; use `list_script_jobs`.
+- **In-flight details** (`inFlightJobs`, `get_script_queue_status`): `triggeredBy` is always `manual` and `userId` `null`; don't use them to tell scheduled runs from manual ones.
+- **Reads always show `parentItemId: null`**, even when a parent is stored.
+- **Many request mistakes come back as 500** (slug rules, time zone, non-UUID ids). They are not transient: fix, don't retry.
+- **Not documented** (say so rather than guess): the text format of `duration`; keys the runner writes into `resultData` beyond `status_code`, `result_code`, `result_data`, `error`; how the runner checks `value` against `data_type`; how the runner uses `parameters.max_retries`; whether other `cfg_data` keys are read by the runner; whether `immediate` runs bypass `max_concurrent_runs`; whether a script job ever carries the statuses `not_set`, `staged` or `preprocessing`.
