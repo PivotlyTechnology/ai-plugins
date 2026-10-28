@@ -1,6 +1,6 @@
 # Pivotly client setup
 
-@pivotly/plugin 0.1.10 · sha256:10cde608d04b
+@pivotly/plugin 0.1.11 · sha256:9873fc9c6f4f
 
 Pinned to https://dev.mcp.pivotly.com/mcp — nothing to set.
 
