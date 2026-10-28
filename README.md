@@ -1,19 +1,134 @@
-# Pivotly client setup
+# Pivotly
 
-@pivotly/plugin 0.1.12 · sha256:ad6db6281c4e
+Build and manage your Pivotly workspace by chatting with your AI assistant. Ask in plain
+language and it creates domains, forms, apps, scripts and reports, and reads or writes
+your data.
 
-Pinned to https://dev.mcp.pivotly.com/mcp — nothing to set.
+## Before you start
 
-Sign-in happens in your client: on the first connection it opens a browser window from
-the server's sign-in challenge. There is no token to set. The server calls the Pivotly
-API On-Behalf-Of you (`PIVOTLY_AUTH_MODE=obo` in its env).
+- A Pivotly account you can sign in to
+- Claude Desktop or Claude Code
 
-## Install
+## Install in Claude Desktop
 
-**Claude Code plugin**
+Pick one. The plugin gives Claude the Pivotly tools and the Pivotly skills that guide it;
+the connector gives the tools only.
+
+<details open>
+<summary><b>Plugin (recommended)</b></summary>
+
+1. Open **Settings** and choose **Plugins** under **Customize**.
+
+   ![Settings, Customize, Plugins](assets/readme/desktop-open-plugins.png)
+
+2. Click **+ Add**, then **Add marketplace**.
+
+   ![Add menu with Add marketplace](assets/readme/desktop-add-marketplace-menu.png)
+
+3. In **URL**, enter `PivotlyTechnology/ai-plugins` and click **Sync**.
+
+   ![Add marketplace dialog](assets/readme/desktop-add-marketplace-dialog.png)
+
+4. Find **pivotly** in your plugins list and click **Install**.
+
+A plugin added in Claude Desktop also shows up in Claude chat, Cowork and Claude Code
+on the same account.
+
+</details>
+
+<details>
+<summary><b>Connector only</b></summary>
+
+**On a Pro or Max plan:**
+
+1. Open **Settings** and choose **Connectors** under **Customize**.
+2. Click **Add custom connector**.
+3. Enter the name **Pivotly** and the URL `https://dev.mcp.pivotly.com/mcp`, then click **Add**.
+4. Click **Connect** and sign in with your Pivotly account.
+
+**On a Team or Enterprise plan,** an owner adds the connector once for everyone:
+
+1. Open **Organization settings → Connectors**, click **Add**, then **Custom → Web**.
+2. Enter the name **Pivotly** and the URL `https://dev.mcp.pivotly.com/mcp`.
+3. For sign-in, choose **Sign in when needed** and leave **Request headers** empty, so
+   each person signs in as themselves. Then click **Add**.
+
+Each member then opens **Settings → Customize → Connectors**, finds **Pivotly** and
+clicks **Connect**.
+
+</details>
+
+## Install in Claude Code
+
+1. Open Claude Code in any folder.
+2. Add the Pivotly marketplace:
+
+   ```
+   /plugin marketplace add PivotlyTechnology/ai-plugins
+   ```
+
+3. Install the plugin:
+
+   ```
+   /plugin install pivotly@pivotly
+   ```
+
+4. Restart Claude Code so the plugin loads.
+
+Prefer the terminal? The same two steps:
 
 ```bash
-claude plugin marketplace add . && claude plugin install pivotly
+claude plugin marketplace add PivotlyTechnology/ai-plugins
+claude plugin install pivotly@pivotly
 ```
 
-Skills: build-native-app, hello-world, manage-app, manage-app-page, manage-connection, manage-data-access-control, manage-data-extension, manage-data-view, manage-domain, manage-event-rule, manage-files, manage-form, manage-picklist, manage-prompt, manage-report, manage-roles-permissions, manage-script, manage-system, manage-template, manage-workflow, transact-core-data, write-script
+Prefer clicking? In the Claude Code extension for VS Code, type `/plugins`, open the
+**Marketplaces** tab, enter `PivotlyTechnology/ai-plugins` and click **Add**. Then install **pivotly**
+from the **Plugins** tab.
+
+![Manage Plugins, Marketplaces tab](assets/readme/code-add-marketplace.png)
+
+## Sign in
+
+You do this once.
+
+1. Ask your assistant: "Is Pivotly connected?"
+2. A browser window opens. Sign in with your Pivotly account.
+3. Go back to your assistant. It confirms the connection and shows the plugin version.
+
+There are no API keys or tokens to copy.
+
+## Things to try
+
+- **Model your data:** "Create a Customer domain with name, email and status"
+- **Work with records:** "Show me active customers created this year"
+- **Build apps:** "Build a native app that tracks orders"
+- **Automate:** "Write a script that emails a daily sales summary and run it every weekday at 7"
+- **Report:** "Create a sales report from the open orders data view and give me the PDF"
+
+Your assistant shows what it is about to change and asks before saving anything to Pivotly.
+
+## Update
+
+In Claude Code, run this, then restart:
+
+```
+/plugin marketplace update pivotly
+```
+
+## Troubleshooting
+
+- **Pivotly tools do not show up.** Restart your assistant. In Claude Code, run `/mcp` and
+  check that **Pivotly** is listed as connected.
+- **The sign-in window never opened.** In Claude Code, run `/mcp`, select **Pivotly** and
+  choose **Authenticate**.
+- **"Access denied" or a permission error.** Your Pivotly role does not allow that action.
+  Ask your Pivotly admin.
+
+## What's included
+
+`build-native-app` · `hello-world` · `manage-app` · `manage-app-page` · `manage-connection` · `manage-data-access-control` · `manage-data-extension` · `manage-data-view` · `manage-domain` · `manage-event-rule` · `manage-files` · `manage-form` · `manage-picklist` · `manage-prompt` · `manage-report` · `manage-roles-permissions` · `manage-script` · `manage-system` · `manage-template` · `manage-workflow` · `transact-core-data` · `write-script`
+
+---
+
+@pivotly/plugin 0.1.13
