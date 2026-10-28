@@ -1,6 +1,6 @@
 # Pivotly client setup
 
-@pivotly/plugin 0.1.9 · sha256:c12ea27a6ab6
+@pivotly/plugin 0.1.10 · sha256:10cde608d04b
 
 Pinned to https://dev.mcp.pivotly.com/mcp — nothing to set.
 
@@ -16,4 +16,4 @@ API On-Behalf-Of you (`PIVOTLY_AUTH_MODE=obo` in its env).
 claude plugin marketplace add . && claude plugin install pivotly
 ```
 
-Skills: build-native-app, hello-world, manage-app, manage-app-page, manage-connection, manage-data-access-control, manage-data-extension, manage-data-view, manage-domain, manage-event-rule, manage-files, manage-form, manage-picklist, manage-prompt, manage-report, manage-roles-permissions, manage-script, manage-system, manage-template, transact-core-data, write-script
+Skills: build-native-app, hello-world, manage-app, manage-app-page, manage-connection, manage-data-access-control, manage-data-extension, manage-data-view, manage-domain, manage-event-rule, manage-files, manage-form, manage-picklist, manage-prompt, manage-report, manage-roles-permissions, manage-script, manage-system, manage-template, manage-workflow, transact-core-data, write-script
