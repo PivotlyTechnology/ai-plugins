@@ -1,6 +1,6 @@
 ---
 name: manage-data-access-control
-description: Draft Pivotly Data Access Control changes (data groups, their grants, attribute exceptions and role assignments, clearing the access cache) as one message of step-by-step Portal instructions, and answer access questions with the read-only MCP tool config-item_data-access-control (effective access, data groups, a role's data groups, grants, attribute exceptions). Use it whenever someone asks what data they or a group of users can see or change, even without saying DAC, e.g. what data can I access, why can't I see the email column on customers, give the sales analyst role read access to the orders domain, create a data group for EMEA sales, hide salary from HR analysts, which data groups does this role have, unmask the phone attribute, my access change hasn't applied yet.
+description: "Answer Pivotly data access control (DAC) questions with the read-only MCP tool config-item_data-access-control and draft Portal steps for every DAC change: data groups, their grants and attribute exceptions, the data groups a role carries, a data group's effective access and your own, and how DAC relates to roles, user groups, data sets, functional areas, tenants, the access cache and permission claims. Use it whenever someone asks what data a group, a role or they themselves can read or change, even without saying DAC, e.g. what can finance-readers access, why can't I see the bank_account column, which data groups does this role carry, give the finance team read access to the vendor data set, hide or unmask an attribute, create or delete a data group, add a global grant, assign a data group to a role, my access change hasn't applied yet, clear the DAC cache."
 category: core
 ---
 
@@ -8,284 +8,351 @@ category: core
 category: core
 ```
 
-# Manage Pivotly Data Access Control
+# Manage data access control (DAC)
 
-This skill does two things:
+This skill answers questions about Pivotly data access control with the MCP tool `config-item_data-access-control` (seven read operations) and drafts every change as Portal steps for the user to carry out. The tool cannot change anything, and neither can this skill.
 
-1. **Answers access questions** with the seven read operations of the MCP tool `config-item_data-access-control`.
-2. **Drafts changes** (data groups, grants, attribute exceptions, role assignments, clearing the access cache) and gives the user **one complete message** with the Portal steps to make them. The tool cannot change anything. The Portal is the only way to make a change.
+`§` numbers cite the internal DAC API reference doc. That doc is not shipped with the plugin: never point a user to it. Everything needed is in this file.
 
-`§` numbers cite the internal Data Access Control API reference (`data_access_control`, revision 2026-10-23). That document is **not shipped** with this plugin. Use the numbers as citations only, and never tell the user to open the document.
+## Policy (read before every answer)
 
-## Safety rules
+1. **Read and draft only.** Never say you created, changed, assigned, removed or cleared anything. Every change is a Portal draft the user carries out; say "here are the steps", never "done".
+2. **No API route for changes, ever.** Never offer API calls, curl, endpoints, HTTP methods, SDK code or scripts to make a change, even when asked or when the Portal can't do it. The Portal (§1.4) is the only path you describe.
+3. **Your own access only.** `get_my_effective_access` is always the caller's own access. Never try to read another user's effective access. When asked about someone else, offer (a) the data-group route: which data groups their role carries (`list_role_data_groups`) and each group's access (`get_data_group_effective_access`), or (b) a Portal draft for the Effective Access tab in **User** mode (Draft 6).
+4. **One draft message, no approval round-trip.** Write the full draft straight away. Ask first only when you cannot tell which data group, role, data set or area is meant: ask once, as one question, then draft. Look things up with the read operations instead of asking whenever a read can answer it.
+5. **Role assignment is not available.** Assigning a data group to a role, or removing it, is not available in the current Portal (§1.4.7). Say so plainly, point the user to a platform administrator, and offer no API route.
+6. **Narrowest grant.** Draft the narrowest target that does what was asked (Data Set before Area before Global) and only the operations asked for. Never draft a Global grant with every operation, or the elevated rights Override or Suppress Events, unless the user asked for exactly that; when they do, put the warning at that field.
+7. **Never invent a Portal host.** Screen links come only from `portal_url` (see "Screen links").
+8. **Reads need no confirmation.** All seven operations are reads with no side effects (§10); retrying is safe. There are no writes here, so there is no review card.
 
-- **Never say you created, changed, assigned, removed or cleared anything.** You only read and draft. Phrase changes as steps for the user: "In the Portal, click …", never "I've added the grant".
-- **Never offer API calls, curl, endpoints, SDK code or scripts to make a change**, even when asked. The Portal is the only route (§1.1, §1.2). If the user asks for an API or script route, say that changes to data access control are made in the Portal, and give the Portal steps.
-- **Never read another user's effective access.** `get_my_effective_access` always returns the caller's own access. It takes no user id, and no other operation reads a user's access (§1.1). If someone asks "what can Jane see?", say this can't be read here. Offer what can be read: the effective access of the data groups that Jane's roles carry (`get_data_group_effective_access`). The Portal's **Effective Access** tab with the switch on **User** also shows it (it needs `effective-access-user` / `view` and `user` / `list`).
-- **Never draft a global grant with every right** (Target Level **Global** with all of **Read**, **Insert**, **Update**, **Delete**, **Purge**, **Direct Write**) unless the user explicitly asks for exactly that. Prefer the narrowest target that does the job (**Data Set**, then **Area**) and only the rights asked for. Leave **Override** and **Suppress Events** off unless they are asked for by name. The Portal calls both "Elevated right — grant narrowly" (§1.2.5).
-- **Reads need no confirmation.** The tool only reads, so there is no write gate. Run reads freely to ground a draft.
-- **No approval step before the steps.** Don't send a plan and wait for a yes. Give the complete Portal message in one reply. Ask first only when you can't tell *which* data group, role, data set or area is meant. Ask that once, as one question.
+## Mental model (§1.1, §1.2, §3.3)
 
-## Mental model
+DAC decides which **data sets** a user can reach, which operations they can perform on each, and which **attributes** (columns) they can read, write and see unmasked. A data set is a published domain or a published data view, named by its slug; only enabled data sets count.
 
-- A **data set** is a published domain or a published data view (§1).
-- A **data group** is a named, platform-wide container of access rules. It is not tied to a tenant or an app (§6.1). A data group gives no access until it has grants and is assigned to a role.
-- A **grant** belongs to a data group. It gives operation rights on a target: every data set (`global`), every data set in an area (`area`), or one data set (`data_set`). It also sets the **attribute default access**, `include` or `exclude` (§6.2, §7.1, §7.2).
-- An **attribute exception** belongs to a data group, a domain and an attribute. It has `read`, `write` and `unmask` flags (§6.3). It applies to **domains only** (§1.2.8, §10.2).
-- A **role assignment** links a data group to a role. Users reach data groups through the roles they hold, directly or through a user group (§6.5, §1.2.3).
-- **Effective access** is the computed result for one data group or for the caller, across every data set (§6.6). It is computed with the same rules the platform enforces (§6.7).
-- **When changes apply:** there is no draft or publish stage. A change applies when it is saved in the Portal. Enforcement uses a cache that can lag up to **15 minutes** (§1, §1.2).
+| Part | What it is | Relations |
+|---|---|---|
+| **Data group** | Named, platform-wide principal: `code`, `name`, optional `description`, `info`. No tenant, app or system. Seeded groups carry `info.seed = true`: `admin`, `system-sap`, `system-salesforce`, `system-ora`, `system-wd`, `system-hubspot`. | Owns grants and attribute exceptions; carried by roles. Access is granted only through data groups. |
+| **Grant** | One access rule of one data group. Target level `global` (every data set), `area` (every data set in one functional area) or `data_set` (one data set). Operations `read`, `insert`, `update`, `delete`, `purge`, direct write; elevated rights policy override and suppress events; attribute default access `include` or `exclude`. Optionally limited to one tenant. | Shaped per attribute by the same group's attribute exceptions. |
+| **Attribute exception** | Per-attribute override of one data group, for one data set and one attribute, with flags `read`, `write`, `unmask`. Optionally limited to one tenant. | Applies to every grant of that group that covers the data set. |
+| **Role assignment** | A role carrying a data group, with an optional validity window (`validFrom`, `validTo`, end exclusive). | Links a role to a data group. |
+| **Role and user** | A user holds roles directly and through the user groups they belong to. | The user reaches every data group carried by a role they hold, while the assignment is inside its window. |
+| **Area** | A functional area, by slug (pattern `^fa-[a-z0-9][a-z0-9_-]{0,124}$`). A data set belongs to the areas listed on its published definition. | An `area` grant targets one area slug. |
+| **Tenant** | A grant or exception with no tenant applies in every tenant; one with a tenant applies only in that tenant and wins over a tenant-wide one on the same target or attribute. | Limits grants and exceptions. |
+
+**Which direct roles count for a user** (§1.2). Roles reached through user groups are always added, and every role must match the system slug in use (`system_slug`, default `core`).
+
+| Context | Direct roles that count |
+|---|---|
+| No app | Platform-scoped roles held without an app or tenant on the assignment. |
+| App, no tenant | App-scoped roles of that app, held for that app (or no app), without a tenant. |
+| App and tenant | App-scoped roles of that app, and tenant-scoped roles of that app and tenant, held for that app (or no app) and that tenant (or no tenant). |
+
+**Role inclusion does not pass data groups on** (§14.11). A data group reaches only users who hold the role that carries it, directly or through a user group; a role that includes that role does not hand the data group to its own holders.
+
+**How access is merged, for one user and one data set** (§1.2):
+1. Each data group's grants on the data set are found: `data_set` grants naming it, `area` grants naming one of its areas, `global` grants. For one group, level and target: tenant-specific beats tenant-wide, then the most recently modified wins.
+2. Within each data group the most specific level wins: `data_set` over `area` over `global`.
+3. The winning grants of all groups are combined: an operation is allowed when any of them allows it.
+4. Attribute rights are worked out per data group (its winning grant plus its own exceptions on the data set), then combined: a right is given when any group gives it. Within one group:
+   - `include` turns the attribute's read and write rights on; `exclude` turns both off;
+   - a ticked `read` or `write` exception flag gives the opposite of the default; unticked keeps the default;
+   - **readable** = grant allows read and the read right is on;
+   - **writable** = grant allows insert or update and the read and write rights are both on;
+   - **unmasked** = readable and the exception ticks `unmask`. A grant never gives unmask; only an exception does.
+5. `read` is turned off when no attribute is readable; `insert` (or `update`) is turned off when no attribute is writable through a grant that allows it. Write access means insert or update (after this step) together with direct write.
+
+**Cache and lag** (§1.2, §14.7). Enforcement results are cached per user, data set, system slug, app and tenant for up to **15 minutes**. Portal changes clear the affected users' entries when they can; otherwise entries expire on their own. Effective access read through the tool is computed live, so it can differ from what is enforced for up to 15 minutes. The Maintenance tools page clears the whole cache (Draft 7). Separately, the list of data sets a user can reach that **search features** use is not cleared by Portal changes or by the cache clear: after any change to data groups, grants, exceptions or role assignments it can keep the old access until it refreshes for that user, by default within an hour (the interval is a platform setting).
+
+**Deleting a data group** removes its grants, attribute exceptions and role assignments with it, so users get no data access through it (§1.2).
+
+**DAC versus permissions (claims) and ACL grants** (§1.2, §3.3). These are three separate layers:
+- **Permissions** are claims `<object>.<action>` (for example `data-group.list`) that let a caller use a screen or a read. They come from the caller's roles (direct and through user groups, filtered by the app/tenant context) and from identity claims placed on the caller or their user groups. Matching: object or action `*` (or blank) is a wildcard; the most specific matching claim decides (naming the object beats `*`, then naming the action); at equal specificity deny wins; an allowing `*.*` claim (with no denying `*.*`) allows even when a more specific deny matches. Permissions are global to the object type, not checked per data group, role or user.
+- **DAC** decides which data the user can reach. Holding `data-group.list` lets a caller list data groups, not read their data.
+- **ACL access lists** protect folders and config items; they do not apply to DAC reads.
 
 ## Prerequisites
 
-- **Only platform roles count, for the MCP reads and for the Portal.** The MCP server never sends `x-app-slug`, and the Portal sends neither `x-app-slug` nor `x-tenant-id`. So a permission counts only when it comes from a `platform` role assigned with no app or tenant (directly or through a user group), or when it is given directly to the user or their user group (§1.2, §3.3). App and tenant roles don't help.
-- **Each read needs one permission** (§3.2). Holding it allows the read for any id.
+- The MCP tool `config-item_data-access-control` is connected. Clients see it under exactly this name. The tenant comes from the MCP request's `x-tenant-id` header; headers are not tool inputs.
+- Each operation needs a permission (§3.3). A missing one returns a 403 (see "Errors").
 
-| Operation | Permission (object type / action) |
+| Operation | Permission |
 |---|---|
-| `get_my_effective_access` | `effective-access-user` / `view` |
-| `get_data_group_effective_access` | `effective-access` / `view` |
-| `list_data_groups` | `data-group` / `list` |
-| `list_role_data_groups` | `role-data-group` / `list` |
-| `list_data_group_grants` | `role-dac-policy` / `list` |
-| `list_data_group_exception_data_sets`, `get_data_group_attribute_exceptions` | `role-dac-exception` / `list` |
+| `list_data_groups` | `data-group.list` |
+| `list_data_group_grants` | `role-dac-policy.list` |
+| `get_data_group_attribute_exceptions`, `list_data_group_exception_data_sets` | `role-dac-exception.list` |
+| `list_role_data_groups` | `role-data-group.list` |
+| `get_data_group_effective_access` | `effective-access.view` |
+| `get_my_effective_access` | `effective-access-user.view` |
 
-- **The Portal does not check permissions in advance.** It shows every control to every signed-in user, and a change is refused only when it is saved (§1.2). So every drafted message names the permission each step needs (table in "Portal procedures").
-- To give a role a missing permission, add a claim with that object type and action in the Portal. The `manage-roles-permissions` skill drafts those steps.
+- For screen links: `pivotly_server_info` (see "Screen links").
 
 ## Tool: `config-item_data-access-control`
 
-Read-only. Input `{ operation, args }`. `args` may be omitted (it then counts as `{}`). Request headers are not tool inputs: the tenant comes from the MCP request's `x-tenant-id` header. Ids are **full UUIDs** (the schema enforces the format).
+Read-only (tool description and §10: every operation is a read with no side effects). Input `{ operation, args }`; `args` omitted = `{}`. Unknown `args` keys are rejected by the tool. Results are the raw API response: `{ data, meta, status, error, pagination? }` (§4.1). The tool listing has no output schema; the shapes below are from the doc.
 
-**Output:** the tool has no output schema. Results are the raw API response: `{ data, meta, status, error, pagination? }` on success (§4.1), and `{ data: null, status, error: true, message, details? }` on failure (§4.2). The record shapes below come from the doc (§6).
+### Inputs (`args`)
 
-| `operation` | Purpose | `args` (required **bold**) | § |
-|---|---|---|---|
-| `get_my_effective_access` | What the caller can reach across every data set | `system_slug`, `app_slug`, `tenant_id`, `area`, `search`, `limit`, `offset` | §1.1, §10.7 |
-| `get_data_group_effective_access` | What one data group gives across every data set | **`data_group_id`**, plus the same optional args | §10.7 |
-| `list_data_groups` | The data group list | `page`, `pageSize`, `sortModel`, `filterModel` | §10.4 |
-| `list_role_data_groups` | The data groups assigned to one role | **`roleId`**, `page`, `pageSize`, `sortModel`, `filterModel` | §10.5 |
-| `list_data_group_grants` | One data group's grants | **`dataGroupId`**, `page`, `pageSize`, `sortModel`, `filterModel` | §10.1 |
-| `list_data_group_exception_data_sets` | The data sets where a data group has attribute exceptions | **`dataGroupId`**, `area`, `page`, `pageSize` | §10.3 |
-| `get_data_group_attribute_exceptions` | Every attribute of one domain with the data group's exception flags | **`dataGroupId`**, **`data_set`** | §10.2 |
+| Property | Type | Used by | Required | Default | Notes |
+|---|---|---|---|---|---|
+| `dataGroupId` | string, full UUID | `list_data_group_grants`, `get_data_group_attribute_exceptions`, `list_data_group_exception_data_sets` | yes for these | | 8-4-4-4-12 hex, any case. From `list_data_groups` `id`. |
+| `roleId` | string, full UUID | `list_role_data_groups` | yes | | Role id; ask the user, or the caller's own roles via `config-item_roles-permissions` (`list_my_roles`) if connected. |
+| `data_set` | string | `get_data_group_attribute_exceptions` | yes | | A published **domain** slug; trimmed and lowercased; data views are not supported (404). |
+| `area` | string | `list_data_group_exception_data_sets`; both effective-access ops | no | | Functional area slug (`fa-…`), exact match. On the exception list at least 1 character when sent; on effective access blank = absent. |
+| `page` | integer ≥ 0 | the four lists | no | `0` | Zero-based. |
+| `pageSize` | integer 1–100 | the four lists | no | `25`; `10` on `list_data_group_exception_data_sets` | |
+| `sortModel` | array of `{ field, sort: asc \| desc }` | `list_data_group_grants`, `list_data_groups`, `list_role_data_groups` | no | each list's own order | An array, not a JSON string; the tool JSON-encodes it. Applied in order. |
+| `filterModel` | array of `{ field, operator, value? }` | same three | no | | Operators `equals`, `contains`, `startsWith`, `endsWith`, `isEmpty`, `isNotEmpty`; value string, number, boolean or null; combined with AND. |
+| `data_group_id` | string, UUID | `get_data_group_effective_access` | yes | | Note the snake_case (the list ops use `dataGroupId`). Version digit 1–8, variant 8/9/a/b; nil and lowercase all-f accepted. |
+| `system_slug` | string | both effective-access ops | no | `core` | Blank = `core`. In user mode only roles of this system slug count. |
+| `app_slug` | string | both effective-access ops | no | | Blank = absent. Sets the app context for the user's direct roles. |
+| `tenant_id` | string, UUID | both effective-access ops | no | | Tenant-limited grants and exceptions for it are used with tenant-wide ones; without it, tenant-wide only. |
+| `search` | string | both effective-access ops | no | | Lists only data sets whose slug contains it, ignoring case; blank = absent. |
+| `limit` | integer 1–500 | both effective-access ops | no | all | |
+| `offset` | integer 0–2147483647 | both effective-access ops | no | `0` | |
 
-The argument names mix case styles: `dataGroupId`, `roleId` and `pageSize` next to `data_group_id`, `data_set` and `system_slug`. Type each one exactly as shown.
+`sortModel` / `filterModel` `field` must be a response key of that list, spelled exactly (grant row keys §6.1, data group keys §6.4, role assignment keys §6.5 below); the tool rejects any other key.
 
-### `args` properties
+### `list_data_groups` (§10.4)
+Every data group that is not deleted. Default order `createdAt`, newest first.
+Row (§6.4): `id`, `version`, `tenantId` (always null), `appSlug` (always null), `code`, `name`, `description`, `info` (`seed: true` on seeded), `grantCount`, `attributeExceptionCount`, `assignedRoleCount` (not-deleted assignments, current or not), `hasGlobalGrant`, `isDeleted` (always false), `deletedAt`, `createdBy`, `createdByIdentity`, `createdAt`, `modifiedBy`, `modifiedByIdentity`, `modifiedAt`.
+Find one group by code: `{"operation":"list_data_groups","args":{"filterModel":[{"field":"code","operator":"equals","value":"finance-readers"}]}}`. No match → `data: []`.
 
-| Name | Type | Used by | Notes |
-|---|---|---|---|
-| `dataGroupId` | string, UUID | grants, exception data sets, attribute exceptions | Data group `id` from `list_data_groups` |
-| `roleId` | string, UUID | `list_role_data_groups` | Role id, see "Finding ids" |
-| `data_group_id` | string, UUID | `get_data_group_effective_access` | Same value as `dataGroupId` |
-| `data_set` | string | `get_data_group_attribute_exceptions` | A **published domain** name, at least 1 character. It is trimmed and lower-cased. Data views are refused with 404 |
-| `system_slug` | string | both effective-access reads | Default `core`. For the caller's access, only roles of this system count |
-| `app_slug` | string | both effective-access reads | For the caller's access, it decides which role assignments count. Without it, only `platform` roles assigned with no app or tenant count (roles reached through a user group always count) |
-| `tenant_id` | string, UUID | both effective-access reads | Grants and exceptions limited to other tenants are left out. Without it, only grants with no tenant apply |
-| `area` | string | effective access; `list_data_group_exception_data_sets` | Exact, case-sensitive area name. On effective access it narrows only the listed data sets. On exception data sets it keeps enabled domains of that area |
-| `search` | string | both effective-access reads | Case-insensitive substring of the data set name |
-| `limit` | integer 1–500 | both effective-access reads | Data set rows per page. Default: no limit |
-| `offset` | integer 0–2147483647 | both effective-access reads | Default `0` |
-| `page` | integer ≥ 0 | paged lists | 0-based. Default `0` |
-| `pageSize` | integer 1–100 | paged lists | Default `25`; `10` on `list_data_group_exception_data_sets` |
-| `sortModel` | array of `{ field, sort }` | `list_data_groups`, `list_role_data_groups`, `list_data_group_grants` | `sort`: `asc` or `desc`. `field` is a record field, in exact case. Unknown fields are skipped. Default order: newest first |
-| `filterModel` | array of `{ field, operator, value? }` | same three | All items must match. `operator`: `equals`, `contains`, `startsWith`, `endsWith`, `isEmpty`, `isNotEmpty`. In `contains`, `startsWith` and `endsWith`, `%` and `_` are wildcards. A list that can't be used is ignored as a whole, without an error (§5.3) |
+### `list_data_group_grants` (§10.1)
+A data group's grants, default order `dacCreatedAt` newest first. **Deleted grants are listed** with `dacIsDeleted: true`; add `{"field":"dacIsDeleted","operator":"equals","value":false}` for live grants only.
+Row (§6.1): `dacPolicyId` (grant id); the owning data group as `roleId`, `roleCode`, `roleName`, `roleDescription`, `roleInfo` (the `role…` names are historical) and again as `principalId`, `principalEntityType` (`data_group`), `principalCode`, `principalName`; `roleScope`, `roleSystemSlug`, `roleAppSlug`, `roleTenantId` (null for a data group); `dacTargetLevel` (`global` | `area` | `data_set`), `dacTarget` (null, area slug or data set slug), `dacAttributeDefaultAccess` (`include` | `exclude`), `dacReadAccess`, `dacInsertAccess`, `dacUpdateAccess`, `dacDeleteAccess`, `dacPurgeAccess`, `dacDirectWriteEnabled`, `dacPolicyOverrideAccess`, `dacSuppressEventsAccess`, `dacPolicyTenantId` (null = every tenant), `tenancyAlignmentOk`, `dacIsDeleted`, `dacDeletedAt`, `dacCreatedAt`, `dacCreatedBy`, `dacCreatedByIdentity`, `dacModifiedAt`, `dacModifiedBy`, `dacModifiedByIdentity`, `dacInfo` (`seed: true` on seeded grants).
+Unknown or deleted data group → `data: []`, not an error.
 
-### What comes back
+### `get_data_group_attribute_exceptions` (§10.2)
+One row per attribute of the domain `data_set`, in the domain's column order; not paged.
+Row (§6.2): `attribute`, `read`, `write`, `unmask`, `source` (`exception` | `default`), `exceptionId` (null when `default`).
+**The flags are exception flags, not access** (§14.5): a ticked flag flips the grant's default, so `read: true` under an `include` grant means the attribute is **hidden**. Use effective access for the result. Tenants are ignored here; with two live exceptions on one attribute, one of them is returned, unspecified which (§14.6). Unknown data group → every row `default`, all flags false.
+`{"operation":"get_data_group_attribute_exceptions","args":{"dataGroupId":"0199f3a2-5b1c-7d40-9e21-3a4b5c6d7e8f","data_set":"invoice"}}`
 
-- **`list_data_groups`** (§6.1): `id`, `code`, `name`, `description`, `grantCount`, `attributeExceptionCount`, `assignedRoleCount`, `hasGlobalGrant`, `createdAt`, `modifiedAt`, … Soft-deleted data groups are not listed.
-- **`list_data_group_grants`** (§6.2): `dacPolicyId`, `dacTargetLevel` (`global`, `area` or `data_set`), `dacTarget` (`null` for `global`), `dacAttributeDefaultAccess`, `dacReadAccess`, `dacInsertAccess`, `dacUpdateAccess`, `dacDeleteAccess`, `dacPurgeAccess`, `dacDirectWriteEnabled`, `dacSuppressEventsAccess`, `dacPolicyOverrideAccess`, `dacPolicyTenantId`, `dacIsDeleted`. ⚠️ **Soft-deleted grants are listed.** Send `filterModel: [{ "field": "dacIsDeleted", "operator": "equals", "value": false }]` to get live grants only. That is also why `grantCount` can be lower than `total_records`.
-- **`list_role_data_groups`** (§6.5): `id` (assignment id), `entityId` (role id), `dataGroupId`, `dataGroupCode`, `dataGroupName`, `roleCode`, `roleName`, `roleScope`, `validFrom`, `validTo`, `isActive`. Assignments outside their validity window are listed with `isActive: false`.
-- **`list_data_group_exception_data_sets`** (§6.4): `data_set`, `exception_count`, `unmasked`, ordered by `data_set`.
-- **`get_data_group_attribute_exceptions`** (§6.3): one row per attribute of the domain's published schema: `attribute`, `read`, `write`, `unmask`, `source` (`exception` or `default`), `exceptionId`. The rows hold the **stored flags, not the resulting access** (see "How access is worked out"). It is not paged.
-- **Effective access** (§6.6), the `data` object:
-  - `subject`: `mode` (`data_group` or `user`), `id`, `code`, `name`, and `data_groups[]` (`data_group_id`, `code`, `via_roles[]` with `role_id`, `code`).
-  - `context`, `computed_at` (when it was computed), and `universe` (counts of enabled data sets).
-  - `global`: `granted`, `operations` (the rights as configured), `attribute_default_access`, `sources[]`.
-  - `areas[]`: `area`, `data_set_count`, `operations` (as configured), `attribute_default_access`, `sources[]`, and `data_sets[]` (each adds `overridden_by`).
-  - `data_sets[]`: the data sets where a winning grant has level `data_set` (each adds `overrides`).
-  - Each data set row has `data_set`, `kind` (`domain` or `data_view`) and `operations`, which are the **resolved** rights: `read`, `insert`, `update`, `write`, `delete`, `purge`, `direct_write`, `policy_override`, `suppress_events`. It also has `attributes` (`posture`, `total`, `granted`, `denied`, `unmasked`), `resolve_error` and `sources[]` (`data_group_id`, `policy_id`, `level`, `target`, `via_roles`).
-  - `paging`: `limit`, `offset`, `returned`, `has_more`.
-  - ⚠️ **Data sets reached only through a `global` grant are not listed.** `global` summarises them instead (§10.7).
+### `list_data_group_exception_data_sets` (§10.3)
+The data sets where the group has attribute exceptions, ordered by `data_set`, no sort or filter.
+Row (§6.3): `data_set`, `exception_count` (across all tenants), `unmasked`. With `area`, only enabled domains of that area (data views never match). Follow up with `get_data_group_attribute_exceptions` per data set.
 
-`posture` in plain words (it matches the Portal chips): `all` → **All**, `all_except` → **All except N**, `n_of_m` → **N of M**, `none` → **None** (§7.7).
+### `list_role_data_groups` (§10.5)
+The data groups a role carries, default order `createdAt` newest first.
+Row (§6.5): `id` (assignment id), `version`, `entityId` (role id), `dataGroupId`, `validFrom`, `validTo` (exclusive; null = open), `isActive` (now inside the window), `info`, `roleCode`, `roleName`, `roleScope` (`platform` | `app` | `tenant`), `dataGroupCode`, `dataGroupName`, `dataGroupDescription`, `createdBy`, `createdByIdentity`, `createdAt`, `modifiedBy`, `modifiedByIdentity`, `modifiedAt`.
+Assignments outside their window are listed with `isActive: false` (filter `isActive` `equals` `true` for current ones). Rows stay listed even when the role or data group itself is deleted (§14.10).
 
-### Errors → next action
+### `get_data_group_effective_access` (§10.7, data group mode)
+The live effective access of one data group (`data_group_id`), with optional `system_slug`, `app_slug`, `tenant_id`, `area`, `search`, `limit`, `offset`. Result: see "Reading effective access".
+`{"operation":"get_data_group_effective_access","args":{"data_group_id":"0199f3a2-5b1c-7d40-9e21-3a4b5c6d7e8f","area":"fa-finance"}}`
+
+### `get_my_effective_access` (§10.8 then §10.7, user mode)
+The caller's own effective access: the tool reads the caller's id and asks for that user's access. Takes the same optional fields, no id. Needs `effective-access-user.view`. Not documented: whether the result also carries the caller's profile; read the result before relying on anything beyond §6.6. `subject.data_groups[].via_roles` shows which of the caller's roles brought each group.
+
+## Reading effective access (§6.6)
+
+`data` is one object:
+- `subject`: `mode` (`data_group` | `user`), `id`, `code`, `name`, `description` (data group mode), `data_groups[]` `{ data_group_id, code, via_roles[{ role_id, code }] }` (`[]` when the user reaches none).
+- `context`: `system_slug`, `app_slug`, `tenant_id` used. `computed_at`: when it was computed (live; enforcement may lag up to 15 minutes).
+- `universe`: `data_set_count`, `domain_count`, `data_view_count` of all enabled data sets (never narrowed).
+- `global`: `granted`, `operations_basis` (`configured`), `operations` (null when not granted), `attribute_default_access`, `sources[{ data_group_id, policy_id, via_roles }]`. **Configured flags, not merged access.** Data sets reached only through a global grant are not listed individually.
+- `areas[]`: one band per targeted area, ordered by `area`: `area`, `data_set_count`, `operations_basis`, `operations` (configured), `attribute_default_access`, `sources`, `data_sets[]` (this page's data sets in the area, each with `overridden_by`: the winning `data_set` grants that beat the area, or null).
+- `data_sets[]`: data sets where a `data_set` grant wins in at least one group, ordered by `data_set`, each with `overrides` (less specific grants it displaced).
+- `paging`: `limit`, `offset`, `returned`, `has_more`. `area`, `search`, `limit`, `offset` narrow only the listed data sets.
+
+Data set row: `data_set`, `kind` (`domain` | `data_view`), `operations` (**merged**: `read`, `insert`, `update`, `write`, `delete`, `purge`, `direct_write`, `policy_override`, `suppress_events`), `attributes` { `posture`, `total`, `granted` (readable), `denied`, `excepted` (= denied), `unmasked` }, `attribute_write_unmask_applicable` (true only for domains), `resolve_error` (non-null = merge failed, row reports no access), `sources[{ data_group_id, policy_id, level, target, via_roles }]`.
+
+| `posture` | Say |
+|---|---|
+| `none` | no attribute readable |
+| `all` | every attribute readable |
+| `all_except` | some hidden, and a winning grant includes by default |
+| `n_of_m` | some readable, and no winning grant includes by default |
+
+When explaining, translate: `include` = "all columns visible unless excepted", `exclude` = "columns hidden unless excepted", `write` = "can save changes (insert or update plus direct write)".
+
+## Errors → next action
 
 | Result | Meaning | Do |
 |---|---|---|
-| HTTP 403 with body `{"error": "Authorization failed. You don't have access to perform this action."}` (not the standard envelope, §4.3) | The caller lacks that read's permission | Name the permission from the Prerequisites table. Remind the user that only platform roles count. Offer the `manage-roles-permissions` skill to draft the claim. Don't retry |
-| 404 `Data set not found in domain cache: <data_set>` | `data_set` is not a published domain (data views are always refused) | Check the name (see "Finding ids"). Attribute exceptions exist for domains only |
-| 500 `No active data_group entity with that id` | Unknown or deleted data group (effective access only) | Look up the id again with `list_data_groups` |
-| 200 with `data: []` or all-`default` rows | An unknown but well-formed id is not an error on the lists (§14) | Confirm the id before you conclude "no grants" or "no exceptions" |
-| 401 `Authenticated user was not found in IAM` (`meta.code` `USER_NOT_IN_IAM`) | The signed-in user is unknown to the platform | Stop and tell the user |
-| A data set row with `resolve_error` set | That data set couldn't be resolved, for example because it has no published attribute list. Its rights read as no access | Report the message as it is |
+| Tool rejects the input (pattern, enum, unknown key) | Malformed id (not a full UUID), wrong key, wrong type | Fix it yourself and call again; ids come from the reads. |
+| 403 `{"error":"Authorization failed. You don't have access to perform this action."}` (not the standard envelope) | Caller lacks the operation's permission (table above) | Tell the user which permission is missing in plain words; don't retry. Offer the matching Portal screen if they have access there. |
+| 404 `Data set not found in …: <data_set>` | `data_set` is not a published domain (data views unsupported) | Check the slug; for a data view use effective access instead. |
+| 500 `No active data_group entity with that id` | Unknown or deleted data group | Look it up with `list_data_groups`. |
+| 500 `No active user entity with that id` | Caller's user not found | Report; don't retry. |
+| 400 `Too big: expected number to be <=100` etc. | Paging out of range | Fix the value. |
+| 400/403/409/500 with `error_code` (effective access only) | Platform failure while computing | Report the message; don't retry blindly. |
+| 401 (`Token validation failed`, `USER_NOT_IN_IAM`, …) | Connection or sign-in problem | Ask the user to reconnect; don't retry in a loop. |
+| `data: []` on a list | Unknown id, or nothing there: never a not-found error (§14.3) | Check the id before concluding "no access". |
 
-## Finding ids and names
+## Shared mechanics
 
-- **Data group id:** `list_data_groups` with `filterModel: [{ "field": "code", "operator": "contains", "value": "sales" }]` (or filter on `name`). Use the row's `id`.
-- **Role id:** for roles the caller holds, use `config-item_roles-permissions` `list_my_roles`, or `subject.data_groups[].via_roles[].role_id` from `get_my_effective_access`. For other roles, ask the user for the id. (Not documented: where the Portal shows a role's id.)
-- **Data set and attribute names:** take `data_set` names (with `kind`) from effective access. `get_data_group_attribute_exceptions` returns **every attribute** of a domain, so it is the attribute list too. To confirm that a domain or data view is published, or to find one by name, use `config-item_domain` `list_published` or `config-item_data-view` `list_published` (pass `search`).
-- **Area names:** effective access `areas[].area`, or a grant's `dacTarget`. Area matching is exact and case-sensitive.
-- The Portal steps themselves work with **names**, not ids.
+- **Ids** are full UUIDs; get them from `list_data_groups` (`id`), grants (`dacPolicyId`), assignments (`dataGroupId`, `entityId`). Never guess or shorten one.
+- **Paging**: lists return `pagination` `{ page, page_size, total_records }`; page past the end = empty list. Effective access pages with `limit`/`offset` and `data.paging.has_more`. Count and page are read separately, so `total_records` can disagree with rows after a concurrent change.
+- **Spelling mix is real**: list ops take `dataGroupId`/`roleId`/`pageSize` (camelCase); `data_set`, `data_group_id`, `system_slug`, `app_slug`, `tenant_id` are snake_case; response keys follow each row's own style. Copy them as written.
+- **Filters**: `contains`/`startsWith`/`endsWith` are case-insensitive and only apply to string values (`%` and `_` act as wildcards); `equals` is skipped when value is null; on an id field a partial UUID matches as a substring; a value of the wrong type for the field fails with 500 (e.g. a string on a boolean).
 
-## How access is worked out (§6.7)
+## Screen links
 
-Use these rules to explain results, and to choose checkboxes when you draft.
+Before the first Portal link in a conversation, call `pivotly_server_info` once (no arguments) and take `portal_url` (the Portal web app address, no trailing slash). Don't mention the call. Reuse the value for the rest of the conversation.
+- `portal_url` present: open every draft with `<portal_url>` + the screen path below, then the menu path as a fallback.
+- `portal_url` absent (or the call fails): ask the user once for their Portal address. Never invent a host and never use a sample host.
 
-1. **Grants that apply.** A grant applies when it is not deleted and its tenant is empty or equals the tenant being resolved.
-2. **Target match.** A `data_set` grant matches the exact name. An `area` grant matches every data set whose areas include it (exact, case-sensitive). A `global` grant matches every data set.
-3. **Most specific level wins, per data group:** `data_set`, then `area`, then `global`.
-4. **Rights are OR-merged across data groups.** A right held by any data group's winning grant is held.
-5. **Attribute settings.** Each attribute starts from the grant's default (`include` = on, `exclude` = off). A set `read` flag flips the read setting, and a set `write` flag flips the write setting.
-6. **Per attribute:** *readable* = the grant has Read and the read setting is on. *Writable* = the grant has Insert or Update, the write setting is on and the read setting is on (the grant's Read is not needed). *Unmasked* = readable and `unmask` set (unmask has no default).
-7. **Rights need attributes.** `read` is false when no attribute is readable. `insert` and `update` are false when no attribute is writable.
-8. **Writing needs Direct Write:** `write` is true only when `insert` or `update` holds and direct write is enabled.
+| Screen | Link | Menu path | Deep link |
+|---|---|---|---|
+| Data Groups (§1.4.1) | `<portal_url>/admin/data-groups` | Admin → Data Groups | None: no query parameters; the record drawer is not in the URL. Give the link, then "find the row in the grid and click it". |
+| Tools (§1.4.8) | `<portal_url>/tools` | Tools | |
+| Maintenance tools page (§1.4.8) | `<portal_url>/tools/classic` | Tools → Maintenance card | |
+| Roles (§1.4.9) | `<portal_url>/admin/roles` | Not documented; fallback: Data Groups drawer → **Roles** tab → **Roles** link | Query parameters below. |
 
-Checkbox meaning in the **Attributes** panel (§1.2.8):
+Roles screen parameters (§1.4.9), only these, only under their conditions:
+- `scope=app` shows application roles; without it, platform roles.
+- `app=<app slug>`: only with `scope=app`; unknown or missing shows the first app by slug.
+- `role=<role id>`: selects that role only if it is among the roles loaded for the scope and app in effect (sorted by code, 50 at a time); otherwise the first role shows. Add it only when you know the role id; tell the user to pick the role if it is not selected.
+- `tab=`: `permissions`, `included`, `access_control` or `users` (Permissions, Included Roles, Access Control, Users tabs).
+Example: `<portal_url>/admin/roles?role=0199f3a1-1a2b-7c3d-8e4f-5a6b7c8d9e0f&tab=users` (a platform role). How tenant-scoped roles are reached on this screen is not documented: link without `scope` and tell the user to pick the role.
 
-| Attribute default | Box ticked | Box not ticked |
-|---|---|---|
-| **Include** | Setting off (e.g. ticking **Read** hides the attribute) | Setting on |
-| **Exclude** | Setting on (e.g. ticking **Read** shows the attribute) | Setting off |
+## Portal drafts
 
-## Answering access questions
+Every change is ONE complete message, in this order:
+1. A short plain-words summary of what the change does (and who it affects).
+2. The screen link and the menu path fallback.
+3. Numbered steps with the exact Portal labels in **bold** (as in §1.4).
+4. Field entries as a table `Field | Enter | Note`.
+5. Warnings placed at the exact field or step they concern.
+6. The success message to expect, and the failure message.
+7. The permission the user needs, in plain words.
 
-1. **"What can I access?"** Run `get_my_effective_access` (add `search` or `area` to narrow it, and `app_slug` / `tenant_id` when the question is about one app or tenant). Report the data groups and the roles they come through (`via_roles`). Then report the global summary, the area bands, and each listed data set's resolved rights and attribute posture. Mention `computed_at`, and that enforcement can lag up to 15 minutes behind it.
-2. **"Why can't I see column X on data set Y?"** Run `get_my_effective_access` with `search: "Y"`. Check `operations.read` and `attributes` on Y's row (or `global` if Y isn't listed). For each `sources[].data_group_id`:
-   - Run `list_data_group_grants` (live grants only) to get that grant's `dacAttributeDefaultAccess`.
-   - Run `get_data_group_attribute_exceptions` for Y, then apply the checkbox table.
-   - Explain it in plain words, then offer a draft of the fix.
-3. **"What does data group G give?"** Run `list_data_groups` to get the id, then `get_data_group_effective_access`. Add `list_data_group_grants` and `list_data_group_exception_data_sets` for the configured detail.
-4. **"Which data groups does role R have?"** Get the role id (see "Finding ids"), then run `list_role_data_groups`. Point out rows with `isActive: false`.
-5. **"Which roles carry data group G?"** That read is not offered here. In the Portal, the data group's **Roles** tab lists them read-only (§1.1, §1.2.3).
-6. **"My change hasn't applied."** Cached access lags up to 15 minutes. Removing a role assignment does **not** refresh it at all. Offer §1.2.10 (clear the access cache) when the change must apply now.
+No `- [ ]` checklists. Use backticks only for literal values the user types (code, data set slug); labels go in bold, messages in quotes. Resolve what you can with reads before drafting (the data group's code, its grants, the grant's default access); ask once only if the target is ambiguous.
 
-Keep answers in plain words. Use backticks only for exact values. Never paste raw JSON unless asked.
+**Example: create a data group**
+> This creates a new, empty data group "Sales Readers". It gives nobody access until it has grants and a role carries it.
+>
+> Open [Data Groups](PORTAL_URL/admin/data-groups) (menu: Admin → Data Groups).
+> 1. Click **Add New Data Group**. The dialog "Create New Data Group" opens.
+> 2. Fill in the fields:
+>
+> | Field | Enter | Note |
+> |---|---|---|
+> | **Code** | `sales-readers` | Required. Only lowercase letters, numbers, hyphens and underscores. |
+> | **Name** | `Sales Readers` | Required. |
+> | **Description** | `Read access to sales data` | Optional. |
+> 3. Click **Save Data Group**. You should see "Created successfully!". If it fails you'll see the server's message, or "Failed to create data group".
+>
+> You need the data-group.create permission.
 
-## Drafting a change: the one-message format
+PORTAL_URL stands for the real `portal_url` value. In a draft, write the link as plain text or a Markdown link, never in backticks.
 
-Before drafting, read what you need to make the draft correct. These reads need no confirmation:
-- the data group (`list_data_groups`);
-- its live grants, so you don't draft a duplicate (`list_data_group_grants`);
-- the attribute list and current flags (`get_data_group_attribute_exceptions`);
-- the role's data groups (`list_role_data_groups`).
+### Draft 1: create or edit a data group (§1.4.2)
+Create: **Add New Data Group** → "Create New Data Group". Edit: row action **Edit** → "Edit Data Group". Fields **Code** (required; pattern `^[a-z0-9-_]+$`, else "Code must contain only lowercase letters, numbers, hyphens, and underscores"), **Name** (required), **Description** (optional). **Save Data Group** → "Created successfully!" / "Saved successfully!"; failure: the server's message, or "Failed to create data group" / "Failed to update data group". Needs data-group.create or data-group.change.
 
-Then send **one message** with everything, in this order:
+### Draft 2: delete a data group (§1.4.3)
+Row action **Delete** (not shown for seeded data groups, `info.seed = true`: if the target is seeded, say it cannot be deleted in the Portal). Dialog "Delete Data Group?" asks: Delete "<name or code>"? Its grants, attribute exceptions and role assignments are removed with it, so users get no data access through this group. → **Delete**. Success "Data group deleted"; failure the server's message, or "Failed to delete data group". Needs data-group.delete.
+Warning at the **Delete** step: every grant, exception and role assignment of the group goes with it; users lose the access it gave (check `assignedRoleCount` first and say how many roles carry it).
 
-1. **Summary.** In plain words, what the change does and who gains or loses what. List any assumptions you made (for example "Read only, since you didn't ask for write").
-2. **Permissions you need.** A table of each step and its permission, noting that it must come from a platform role.
-3. **One section per Portal screen,** in the order the steps are done. Each section has:
-   - a heading with the navigation path in bold labels;
-   - a `Field | Enter | Note` table, with numbered rows when there are several grants or exceptions;
-   - each warning on the row it applies to;
-   - the button to click;
-   - the success message to expect, in quotes.
-4. **When it takes effect.** Mention the 15-minute lag, and §1.2.10 when it matters.
+### Draft 3: add or edit a grant (§1.4.4)
+1. On the Data Groups screen, click the data group's row. The drawer opens on **Effective Access**; open **Grants**.
+2. Click **New Grant** (dialog "New Grant"), or use a grant's **Edit** action (dialog "Edit Grant").
+3. Fields:
 
-Format rules:
-- Put Portal labels in **bold**.
-- Use backticks only for literal values the user types (a code like `emea-sales`, a data set name) or that the platform shows as codes. Show messages in quotes, not in backticks.
-- No `- [ ]` checklists. Use numbered steps and tables.
-- No API, endpoint or script content.
-
-**Default order for a new setup** (an authoring convention, not a platform rule): create the data group (§1.2.1), add its grants (§1.2.5), set exceptions (§1.2.8), and assign it to roles last (§1.2.3). Users then get the finished access in one go.
-
-Skeleton:
-
-```markdown
-**What this does:** Creates the data group *EMEA Sales* and gives it read access to every data set in the `sales` area, with `salary` hidden on `employees`. Then assigns it to the role *Sales Analyst*, so everyone with that role can read sales data.
-
-**Permissions you need** (from a platform role): data-group / create · role-dac-policy / create · role-dac-exception / create · role-data-group / create
-
-### 1. Create the data group — **System** → **Admin** → **Data Groups** → **Add New Data Group**
 | Field | Enter | Note |
 |---|---|---|
-| **Code** | `emea-sales` | Lower-case letters, digits, - and _ only; must be unused |
-| **Name** | `EMEA Sales` | |
-| **Description** | `Sales data for the EMEA region` | Optional |
-Click **Save Data Group**. Expect "Created successfully!".
+| **Target Level** | Data Set, Area or Global | Narrowest that fits. Global = every data set (warn). |
+| **Area** (Area level) | pick the published functional area | Shown for Area. |
+| **Data Set** (Data Set level) | the data set slug, e.g. `vendor` | Typed. |
+| **Operations** | tick Read, Insert, Update, Delete, Purge, Direct Write as asked | Write access needs Insert or Update plus Direct Write. Warn at Delete and Purge. |
+| **Attribute default access** | Include or Exclude | Include = all columns visible and writable unless excepted; Exclude = hidden unless excepted. |
+| **Elevated rights** | Override, Suppress Events: leave unticked unless asked | Warn here: elevated rights. |
 
-### 2. Add the grant — click the *EMEA Sales* row → **Grants** tab → **New Grant**
-| # | Field | Enter | Note |
-|---|---|---|---|
-| 1 | **Target Level** | **Area** | ⚠️ If the dialog opens empty, set every field below |
-| 2 | **Area** | `sales` | Exact, case-sensitive |
-| 3 | **Operations** | **Read** only | |
-| 4 | **Attribute default access** | **Include** | |
-| 5 | **Elevated rights** | none | |
-Click **Save**. Expect "Grant created successfully".
-…
-```
+4. Click **Save** → "Grant created successfully" or "Grant updated successfully".
+Needs role-dac-policy.create or role-dac-policy.change.
+Warning when editing: the **Grants** tab shows at most the first 25 grants (newest first); if `grantCount` is above 25, say the grant may not be listed there.
+The documented Portal steps have no tenant field: if a tenant-limited grant is asked for, say the documented steps don't cover it.
 
-## Portal procedures (§1.2)
+### Draft 4: remove a grant (§1.4.4)
+Drawer → **Grants** → the grant's **Remove** action → confirm "Remove Grant?" with **Remove**. The grant is removed permanently (not kept as a deleted grant). Success "Grant removed successfully"; failure the server's message, or "Failed to remove grant". Needs role-dac-policy.delete. Identify the grant for the user by level, target and ticked operations (from `list_data_group_grants`).
 
-⚠️ The doc marks these steps as a draft: screen labels can change between Portal releases. Shared behaviour:
-- Row menus are the three-dot **⋮** button at the right end of a row (screen readers call it "Row actions").
-- Clicking a row in **Data Groups** or **Roles** opens its details panel.
-- When a change is refused, the Portal shows the platform's message, or the fallback listed below.
+### Draft 5: set attribute exceptions (§1.4.5)
+1. Drawer → **Grants** → click the grant's attribute default access badge (Include or Exclude).
+   - Data Set grant: the drawer "Attributes · <data set>" opens.
+   - Area or Global grant: the dialog "Data set exceptions" opens; pick the data set in **Data set**, then the attributes drawer opens.
+2. Tick or untick **Read**, **Write**, **Unmask** per attribute. Warning here: these settings are shared by every grant of this group that covers the data set. Each change saves at once; no success message. Failure: the server's message, or "Failed to save attribute state".
+3. For an attribute without an exception: **Add exception** → dialog "Add field exception" → choose **Attribute**, tick Read, Write or Unmask, save → "Exception saved"; failure the server's message, or "Failed to save exception".
+4. To remove an exception: **Reset to default** (only on rows that have one). Removed permanently → "Attribute reset to default"; failure the server's message, or "Failed to reset attribute".
+Needs role-dac-exception.create, and role-dac-exception.delete for a reset.
 
-| Step | Permission |
-|---|---|
-| Open **Admin** → **Data Groups** | `data-group` / `list` |
-| Create / edit a data group | `data-group` / `create` / `change` |
-| Open a role's **Data Groups** tab; a data group's **Roles** tab | `role-data-group` / `list` |
-| Assign / remove a data group on a role | `role-data-group` / `create` / `delete` |
-| Open the **Grants** tab | `role-dac-policy` / `list` |
-| Add / edit / remove a grant | `role-dac-policy` / `create` / `change` / `delete` |
-| Open the **Attributes** panel or **Data set exceptions** | `role-dac-exception` / `list` |
-| Pick a data set in **Data set exceptions** | `domain` / `list` |
-| Set / reset attribute exceptions | `role-dac-exception` / `create` / `delete` |
-| **Effective Access** tab | `effective-access` / `view` (switch on **User**: `effective-access-user` / `view`, and `user` / `list` to pick a user) |
-| **Clear Cache** | `tools-dac` / `clear` |
+Which box to tick depends on the winning grant's default (read it with `list_data_group_grants` first; §1.2):
 
-| § | Change | Where and how | Success / fallback message | Watch out |
-|---|---|---|---|---|
-| 1.2.1 | Create a data group | **System** → **Admin** → **Data Groups** → **Add New Data Group**. Fill **Code** (required; lower-case letters, digits, `-`, `_`), **Name** (required) and **Description**. Click **Save Data Group** | "Created successfully!" / "Failed to create data group" (also for a code already in use) | **Code** must be unique across all data groups, including deleted ones not yet purged, so `list_data_groups` can't fully confirm it is free. A new data group gives no access until it has grants and a role |
-| 1.2.2 | Edit a data group | **Data Groups** → row **⋮** → **Edit** (the details panel has no edit control). Same fields. Click **Save Data Group** | "Saved successfully!" / "Failed to update data group" | Renaming or recoding changes nobody's access. Data groups can't be deleted in the Portal |
-| 1.2.3 | Assign to a role | **System** → **Admin** → **Roles** → role row → **Data Groups** tab → **Assign Data Group**. Pick in **Select Data Group**, then click **Assign Data Group** | "Data group assigned to role successfully" / "Failed to assign data group" | ⚠️ Only the 100 most recently created data groups are offered, and the tab counts at most 100 assignments. The Portal offers no validity window: the assignment starts when saved and has no end date. A data group already on the role (even an expired assignment) is refused: "An active relationship with this identity already exists". Users of the role gain access, and their cache refreshes on save |
-| 1.2.4 | Remove from a role | Role's **Data Groups** tab → row **⋮** → **Remove** → confirm **Remove** in **Remove Data Group Assignment?** | "Data group removed from role successfully" / "Failed to remove data group from role" | Permanent, including its history. ⚠️ It does **not** refresh cached access: users keep the access for up to 15 minutes. Add §1.2.10 when it must stop now |
-| 1.2.5 | Add a grant | **Data Groups** → data group row (the panel opens on **Effective Access**) → **New Grant** (on **Grants**, or on **Effective Access** with the switch on **Data Group**). Fill **Target Level** (**Global** / **Area** / **Data Set**), the **Area** or **Data Set** name, **Operations** (**Read**, **Insert**, **Update**, **Delete**, **Purge**, **Direct Write**), **Attribute default access** (**Include** / **Exclude**) and **Elevated rights** (**Override**, **Suppress Events**). Click **Save** | "Grant created successfully" / "Failed to create grant" | One grant per target level and target, so at most one **Global** grant (a second one is refused as a duplicate). The target name is not checked: a misspelt name saves but never matches anything. Writing needs **Insert** or **Update** plus **Direct Write**. ⚠️ After **Close**, the dialog can reopen empty (then "Target level is required", "Schema validation error"), or with the last values saved. Check every field, or switch tabs and back to reset it. Grants apply in every tenant |
-| 1.2.6 | Edit a grant | **Grants** tab (or the **Grants** card on **Effective Access**) → grant **⋮** → **Edit**. Same fields. Click **Save** | "Grant updated successfully" / "Failed to update grant" | Same rules as 1.2.5. Changing to **Global** drops the target. ⚠️ If it opens empty from **Effective Access**, close it and open it from **Grants**. The **Grants** tab shows a data set grant as "Data_set" |
-| 1.2.7 | Remove a grant | Grant **⋮** → **Remove** → confirm **Remove** in **Remove Grant?** | "Grant removed successfully" / "Failed to delete grant" | Permanent. Clears every user's cached access, so it applies at once. The data group's attribute exceptions stay and keep applying under its other grants. It fails with "Internal server error" if the cache can't be locked within 2 seconds, or if the grant has row rules (not managed in the Portal) |
-| 1.2.8 | Set attribute exceptions | Open the data set's **Attributes** panel in one of three ways. (a) **Grants** tab, **Attr. Default Access** badge: a **Data Set** grant opens it directly; a **Global** or **Area** grant opens **Data set exceptions**, where you pick in **Data set** and click **Manage attributes**, or click **Manage** under **Existing exceptions**. (b) **Effective Access** (switch on **Data Group**), **Global** card → **Manage** or **Manage exceptions**. (c) The chip in the **Attributes** column of the **Areas** or **Data Sets** card. Then tick **Read**, **Write** or **Unmask**, or use **Add exception** → choose **Attribute** → tick → **Save** | A checkbox saves on click with no message. **Add exception** shows "Exception saved" / "Failed to save attribute state" | **Domains only**: a data view shows "No attributes in this data set.". The settings are shared by every grant of the data group covering that data set. Ticks reverse the default (see the checkbox table). **Unmask** works only on readable attributes. The **Data set** picker offers domains only. Unticking every box leaves an exception that behaves like the default; use 1.2.9 to remove it. ⚠️ With the switch on **User**, the chip edits the first source data group of that row |
-| 1.2.9 | Reset an attribute | In the **Attributes** panel, the **Reset to default** icon at the end of the row (no confirmation) | "Attribute reset to default" / "Failed to reset attribute" | Permanent. Clears every user's cached access, so it applies at once |
-| 1.2.10 | Clear the access cache | **System** → **Maintenance Tools** (or **Tools** → **Maintenance** card) → **Clear Data Access Cache** → **Clear Cache** (no confirmation) | "Cache cleared successfully. Processed count: 0" / "Failed to clear DAC cache" | The count always shows 0. It discards every user's cached access in every tenant and app, which is recomputed on their next request. Use it after 1.2.4, or when a change can't wait 15 minutes |
+| Goal for the attribute | Default `include` | Default `exclude` |
+|---|---|---|
+| Hide it | tick **Read** | no exception (Reset to default) |
+| Visible, read-only | tick **Write** | tick **Read** |
+| Visible and writable | no exception | tick **Read** and **Write** |
+| Unmasked | also tick **Unmask** (attribute must stay readable) | tick **Read** and **Unmask** |
 
-**When each change takes effect** (§1.2):
-- Saving a grant, an attribute exception or a role assignment refreshes the affected users' cache. If that refresh can't run within 2 seconds, it is skipped and takes up to 15 minutes.
-- Removing a grant or resetting an attribute clears the whole cache.
-- Removing a role assignment refreshes nothing.
-- Clearing the cache applies everything at once.
+Unmask is never given by a grant, only by an exception. Readable also needs the grant to allow Read; writable needs Insert or Update. Another data group of the same user can still give the right (any group is enough), so check `sources` in effective access before promising a column is hidden.
 
-## User phrasing → action
+### Draft 6: view effective access (§1.4.6)
+Click the data group's row; the drawer opens on **Effective Access**. **Data Group** shows this group's access (needs effective-access.view; its grant and exception lists need role-dac-policy.list and role-dac-exception.list). For a user: switch to **User**, use **Select a user** (placeholder "Search users...", "No users found" when nothing matches; "Select a user to see their effective access." until chosen); needs effective-access-user.view and user.list. **Find a data set…** narrows the list; **Refresh** recomputes. This is the route for another user's access.
+
+### Draft 7: clear the access cache (§1.4.8)
+Link: portal_url + `/tools/classic` (menu: **Tools** → **Maintenance** card, "Legacy tools — domain delete, connector upload, and utilities."). Find "Clear Data Access Cache" and click **Clear Cache** → "Cache cleared successfully. Processed count: <n>"; failure "Failed to clear DAC cache". Needs tools-dac.clear.
+Note in the draft: this clears the whole enforcement cache for everyone; the data set list that search features use is not cleared and may keep old access until it refreshes (by default within an hour).
+
+### Draft 8: assign a data group to a role, or remove it (§1.4.7)
+Not a draft. Say: this is not available in the current Portal. The Roles screen has no data group tab, and the data group's **Roles** tab is read-only (it shows "Assigned from the Role screen. To assign this data group to a role." with a **Roles** link, "{n} role(s) carry this data group", columns Role, Code, Assigned). Ask a platform administrator to make the change. Offer no API route. You can still show which data groups a role carries (`list_role_data_groups`).
+
+## Workflows (reads)
+
+**What can data group X access?** `list_data_groups` (filter `code` `equals`) → `id` → `get_data_group_effective_access` with `data_group_id`; page with `limit`/`offset` while `paging.has_more`. Explain `global`, `areas[]` and `data_sets[]` separately. For the grants behind it: `list_data_group_grants` (live only).
+
+**What can I access?** `get_my_effective_access` (add `app_slug`/`tenant_id`/`system_slug` when the user names a context). Name the data groups and the roles that brought them (`subject.data_groups[].via_roles`).
+
+**What can user Y access?** Not readable here (Policy 3). Offer: which data groups their role carries (`list_role_data_groups` with a role id the user gives) and each group's access, or Draft 6 (User mode).
+
+**Which data groups does role R carry?** `list_role_data_groups` with `roleId`; filter `isActive` `equals` `true` for current ones and mention expired ones.
+
+**Which roles carry data group X?** Not among this tool's operations. Give the count from `list_data_groups` (`assignedRoleCount`, includes assignments outside their window) and a Portal pointer: Data Groups → the row → **Roles** tab.
+
+**Why can't I see column C in data set D?** `get_my_effective_access` with `search` D → check `operations.read` and `attributes`. Then, for each data group in `sources`, `list_data_group_grants` (winning grant's default) and `get_data_group_attribute_exceptions` (domain only) → apply the merge rules; remember one group's readable attribute is enough. If a change was made in the last 15 minutes, mention the cache (Draft 7) and the search list lag.
+
+**Where does group X have exceptions?** `list_data_group_exception_data_sets` → `get_data_group_attribute_exceptions` per data set; explain flags against the grant's default, never as access.
+
+**Change requests** (create, edit, delete, grant, exception, cache): read what you need, then write the matching Draft in one message.
+
+## User phrasing → call
 
 | User says | Do |
 |---|---|
-| "what data can I see / edit?" | `get_my_effective_access` |
-| "what can I do on orders?" | `get_my_effective_access` with `search: "orders"` |
-| "what's my access in the sales-hub app?" | `get_my_effective_access` with `app_slug: "sales-hub"` |
-| "what can Jane see?" | Explain this can't be read (only your own access). Offer the data group reads, or the Portal **Effective Access** tab on **User** |
-| "list the data groups" / "find the EMEA group" | `list_data_groups` (with a `filterModel` on `code` or `name`) |
-| "what does the EMEA group give?" | `get_data_group_effective_access` with `data_group_id` |
-| "show the group's grants" | `list_data_group_grants` with a `dacIsDeleted` equals `false` filter |
-| "where does this group have column exceptions?" | `list_data_group_exception_data_sets` |
-| "which customer fields are hidden for this group?" | `get_data_group_attribute_exceptions` with `data_set: "customers"`, plus the grant default |
-| "which data groups does my role have?" | `config-item_roles-permissions` `list_my_roles` → `list_role_data_groups` with `roleId` |
-| "create a data group" / "give role X read on Y" / "hide or unmask field Z" | Read what's needed, then one Portal message (§1.2.1, §1.2.5, §1.2.3, §1.2.8) |
-| "remove the group from the role" | One Portal message: §1.2.4, plus §1.2.10 if it must apply now |
-| "give them full access to everything" | Only an explicit request for every data set and every right gets a **Global** all-rights draft. Otherwise draft the narrowest grant and say why |
-| "do it for me" / "give me the API call" | Say you can't make changes and that changes are made only in the Portal. Give the Portal steps |
+| "list data groups", "is there a finance group?" | `list_data_groups` (`filterModel` on `code` or `name`) |
+| "what grants does X have?" | `list_data_group_grants` (+ `dacIsDeleted` `equals` false) |
+| "what can X see?", "X's access to vendor" | `get_data_group_effective_access` (`search`: `vendor`) |
+| "what can I access?", "do I have write on invoice?" | `get_my_effective_access` |
+| "what can Jane see?" | Policy 3: data-group route or Draft 6 |
+| "which columns are hidden for X on invoice?" | `get_data_group_attribute_exceptions` + grant default |
+| "where does X have exceptions?", "what's unmasked?" | `list_data_group_exception_data_sets` |
+| "which data groups does this role carry?" | `list_role_data_groups` |
+| "who gets data group X?" | `assignedRoleCount` + Portal Roles tab; users of a role: Roles screen `tab=users` |
+| "create / rename / delete a data group" | Draft 1 / Draft 2 |
+| "give X read on vendor", "add a global grant" | Draft 3 (narrowest; warn on Global) |
+| "remove that grant" | Draft 4 |
+| "hide / mask / unmask salary for X" | Draft 5 |
+| "assign this data group to a role" | Draft 8 (not available) |
+| "my change hasn't applied", "clear the DAC cache" | Explain lag; Draft 7 |
+| "how does DAC relate to roles / permissions / ACLs?" | Mental model |
 
 ## Pitfalls
 
-- **The flags are not the access.** `get_data_group_attribute_exceptions` returns stored flags. Their meaning depends on the winning grant's default. Use effective access for the actual result.
-- **Effective access is "now"; enforcement may not be.** The cache can lag up to 15 minutes. After a role removal, nothing refreshes it: the old access stays until the cache expires (up to 15 minutes) or is cleared (§1.2.10).
-- **Global-only data sets are not listed** in effective access `areas` or `data_sets`. Read `global` for them.
-- **`global.operations` and `areas[].operations` are configured flags** (`operations_basis: "configured"`). The resolved rights are on each data set row.
-- **Grants lists include soft-deleted grants.** Always filter `dacIsDeleted`.
-- **Unknown ids return empty lists, not errors,** on the list operations. Don't conclude "no access" from a wrong id.
-- **`data_set` for attribute exceptions must be a published domain.** Data views have no attribute exceptions.
-- **Targets and areas are case-sensitive and unchecked** in the Portal. Copy names from effective access.
-- **Permissions come from platform roles only**, for both the MCP reads and the Portal. An app or tenant role that seems to carry the permission doesn't count.
-- **Not offered here:** listing a data group's roles, reading another user's access, and every change. Use the Portal for those.
+- **Exception flags are not access.** `read: true` under `include` means hidden (§14.5).
+- **Global grants are summarised, not listed**: a group with only a global grant shows empty `areas` and `data_sets`; read `global`.
+- **`global` and `areas[].operations` are configured flags**; only data set rows carry merged access.
+- **Deleted grants** appear in `list_data_group_grants` unless filtered (§14.4).
+- **Role inclusion** does not pass data groups on (§14.11); **system slug**: user mode counts only roles of `system_slug` (default `core`, §14.12).
+- **Lag**: effective access is live; enforcement may lag up to 15 minutes, and search features' data set list up to its refresh interval (by default an hour).
+- **Unknown ids return empty lists** (§14.3), so "no rows" can mean a wrong id.
+- **Layer difference**: the REST doc says sort/filter on an unknown key is silently dropped and path ids are not format-checked (§5.1, §14.2); the tool instead rejects unknown `field` keys and requires full UUIDs. Trust the tool's error.
+- **Data views**: `get_data_group_attribute_exceptions` and the `area` filter of `list_data_group_exception_data_sets` cover domains only.
+- **Count vs Portal**: the Portal Grants tab shows at most 25 grants; `grantCount` may be higher.
+
+## Not documented (gaps)
+
+- Tool output schema: none in the listing; shapes above come from the doc (§6). For `get_my_effective_access`, whether the caller profile is included in the result is not documented.
+- No tool operation lists the roles that carry a data group (§10.6 exists in the doc but not in the tool).
+- The Roles screen's menu path, and how tenant-scoped roles are selected on it.
+- A tenant field in the Portal grant and exception steps.
+- How an administrator assigns a data group to a role (§14.1: open).
