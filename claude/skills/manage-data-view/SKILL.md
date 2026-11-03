@@ -1,6 +1,6 @@
 ---
 name: manage-data-view
-description: Find, read, list, create, update, soft-delete, publish, unpublish, inspect and execute Pivotly data views (named, parameterized, read-only SELECT queries over published domains, stored as data_view config items) through the Pivotly MCP tool config-item_data-view. Use it whenever someone mentions a Pivotly data view, a dvw- slug, a saved parameterized query or a published usdf.dvw_ function, even without naming Pivotly, e.g. write a data view that lists open orders by status, add a p_since parameter to this view, publish the view, is the data view live, what parameters does it take, run the open orders view for status open, why did my data view save fail, unpublish it completely, disable that view, INVALID_SQL_DDL_KEYWORD, PUBLISH_FAILED.
+description: Find, read, list, create, update, soft-delete, publish, unpublish, inspect and execute Pivotly data views (named, parameterized, read-only SELECT queries over published domains, stored as data_view config items) through the Pivotly MCP tool config-item_data-view, checking every save with validate_schema first. Use it whenever someone mentions a Pivotly data view, a dvw- slug, a saved parameterized query or a published usdf.dvw_ function, even without naming Pivotly, e.g. write a data view that lists open orders by status, add a p_since parameter to this view, is this data view valid, publish the view, is it live and what parameters does it take, run the open orders view for status open, why did my data view save fail, unpublish it completely, disable that view, INVALID_SQL_DDL_KEYWORD, PUBLISH_FAILED.
 category: core
 ---
 
@@ -10,16 +10,16 @@ category: core
 
 # Manage Pivotly data views
 
-One MCP tool, `config-item_data-view`, covers the whole data view lifecycle: author the config item, publish it as a database function, then read its published definition and execute it. `§` numbers cite the internal Data View REST reference (revision 2026-10-06). That doc is **not shipped** with this plugin; everything you need is in this file.
+Everything goes through one MCP tool, `config-item_data-view`. `§` numbers cite the internal data_view API reference (revision 2026-10-29). That document is **not shipped** with this plugin; this skill stands on its own.
 
 ## Safety / confirmation policy
 
-- **Never run a write without the user's explicit yes.** Writes are `create`, `update`, `soft_delete`, `publish` and `unpublish`. Reads (`get_by_slug`, `get`, `list`, `list_published`, `list_publications`, `get_definition`) and `execute` (a read-only query, §10) need no confirmation.
-- **One confirmation per call.** Every ⚠️ step renders the Review card with `show_widget`, then ends the turn. Markdown only when that tool is unavailable or the call fails. A yes or button click approves exactly the payload on that card, for one call.
-- **One gate per lifecycle stage; never advance a stage unasked.** Saving (`create` / `update`) never makes anything live. "Create the view" ends after `create`: report the saved result and *offer* to publish. Even "create and publish it" is two gates: the publish card comes only after the saved result is on screen.
-- **Resolve unknowns before the card.** Ask for a missing slug, SQL, parameter type or default first. A card never contains a `<placeholder>`.
-- **Verify a crossing before reporting it.** After `publish`, read `list_publications` or `get_definition` and report what they show. After `unpublish`, report the message and what remains.
-- Never author `cfg_data._runtime`. Never send `data.id` on `create`. Never guess an `id`: an `update` to an unknown id **creates** a new data view (§8.5).
+- **Writes need an explicit yes, one call per yes.** `create`, `update`, `soft_delete`, `publish` and `unpublish` (⚠️) run only after the Review card for that exact call has been shown and the user answered yes. Every ⚠️ step renders the Review card with `show_widget`; Markdown only when that tool is unavailable or the call fails.
+- **Validate before every save.** Before the card for `create` or `update`, run `validate_schema` on the exact args (only if the live tool lists it, see "validate_schema").
+- **Never advance a stage unasked.** Saving (create/update) never publishes. "Create X" ends at create: report the saved result, then *offer* publish. "Create and publish X" is two gates: STOP after the save, show what was saved, ask again for publish.
+- **Never retry a rejected write automatically.** Report the error in plain words, propose a fix, rebuild, re-validate, show a new card.
+- **Read-only, no confirmation:** `get_by_slug`, `get`, `list`, `list_published`, `list_publications`, `get_definition`, `validate_schema`, `execute` (a read-only query; nothing is written, §10).
+- Resolve every unknown value (slug, functional area, parameter value) **before** the card. A card never contains a placeholder.
 
 ## Review card
 
@@ -27,30 +27,37 @@ Every ⚠️ step shows this card and waits for the reply. Never call the tool b
 
 **Render procedure (required, in this order):**
 1. If `mcp__visualize__read_me` / `mcp__visualize__show_widget` are deferred, load both in one call: `ToolSearch` → `select:mcp__visualize__read_me,mcp__visualize__show_widget`.
-2. Once per conversation, call `read_me` with modules `["elicitation"]` (platform `desktop` unless the client is mobile). Don't mention it.
-3. Call `show_widget` with the HTML card below and a specific snake_case `title`, e.g. `review_create_dvw_open_orders`, `review_publish_dvw_open_orders`.
-4. End the turn. Don't restate the card in prose (one line at most on what happens on yes). Call the tool only after a button click or a reply.
-5. Only if those tools are neither loaded nor deferred, or `show_widget` fails, use the Markdown fallback. Never put `<details>` or other HTML in the fallback.
+2. Once per conversation, call `read_me` with modules `["elicitation"]` (platform `desktop` unless mobile), silently.
+3. Call `show_widget` with the HTML card below and a specific `title` such as `review_create_dvw_open_orders`.
+4. End the turn. Don't restate the card in prose (one short line at most). Call the tool only after a button click or a reply.
+5. Only if those tools are neither loaded nor deferred, or `show_widget` fails, use the Markdown fallback. Never put `<details>` or HTML in the fallback.
+
+**Full args are always shown.** The user asked to see the complete args before every write, so the JSON panel is **open** by default (`<details … open>`), and the Markdown fallback always includes the JSON block.
 
 **Plain words** (visible summary and All settings only; Markdown preview and JSON keep exact names)
 | Source value | Say |
 |---|---|
-| `authoring_mode: direct_sql` | Written SQL (SELECT only) |
+| `authoring_mode: direct_sql` | Written SQL query |
 | `authoring_mode: builder` | Built from sources, columns and filters |
+| `implementation: function` (or absent) | Published as a function |
 | parameter `type` `text` / `integer` / `numeric` | Text / Whole number / Number |
 | `boolean` / `date` / `timestamptz` / `uuid` | Yes/No / Date / Date & time / ID (UUID) |
-| no `type` | Text (publish uses `text`) |
-| `required: true`, no `default` | must be given |
-| `required` false or absent, no `default` | optional · empty when not given |
-| `default: <v>` | optional · default <v> |
-| `enabled: false` | Disabled |
-| `implementation: function` | Published as a function |
-| `area` | Area |
-| `columns[]` | Column notes (descriptive only) |
+| parameter `required: true`, no `default` | required on every run |
+| parameter with `default` | optional · default {value} |
+| parameter `required: false`, no `default` | optional (empty when not given) |
+| `enabled: true` / `false` | Enabled / Disabled |
+| `area: ["fa-sales"]` | Filed under fa-sales |
+| `acl_required: false` / `true` | Not restricted / Restricted to access grants |
+| builder `role: primary` / `joined` | main source / joined source |
+| filter `op` `equals`, `not equals`, `greater than`, `less than`, `is null`, `is not null` | is, is not, greater than, less than, is empty, is not empty |
 
-**Icon:** data view → `ti-table` (Tabler outline). **Summary column headers:** create / update → "Field" | "Type · options" (one row per `cfg_data.parameters[]` item, label = the exact parameter name, plus a first row "Query" | mode and the `usdf.<domain>` names it reads); publish, unpublish, soft-delete → "Setting" | "Value".
+**Icon:** data view → `ti-database-search` (Tabler outline).
 
-**HTML card** (`widget_code` for `show_widget`; theme colors only through CSS variables, font weights 400/500 only). Keep the `<style>` block and the closing `<script>` exactly as written; fill only the `{…}` parts:
+**Summary columns:** "Setting" | "Value". Rows, in order: Slug, Mode, Query (the `direct_sql` text in `<code>`, or for builder "Reads {domain} · {n} columns · {n} filters"), one row per parameter (label = the `p_…` name in `<code>`, value = plain type · required/default), Functional areas. For publish/unpublish/soft_delete: Slug, Saved version, Function name, Parameters, and what changes.
+
+**Proceed button labels:** "Create data view ↗", "Save changes ↗", "Disable data view ↗", "Publish data view ↗", "Unpublish data view ↗".
+
+**HTML card** (the `widget_code`; theme colors only through CSS variables, font weights 400/500 only). Keep the `<style>` block and the closing `<script>` exactly as written; fill only the `{…}` parts:
 ```html
 <style>
 .rc-panel{border:0.5px solid var(--border);border-radius:12px;padding:10px 14px;margin-top:8px;font-size:13px}
@@ -68,16 +75,16 @@ Every ⚠️ step shows this card and waits for the reply. Never call the tool b
 <h2 class="sr-only">Review card for {operation} {target}.</h2>
 <div style="border:0.5px solid var(--border);border-radius:12px;padding:1rem 1.25rem">
   <div style="display:flex;gap:12px;align-items:flex-start">
-    <i class="ti ti-table" style="font-size:20px;margin-top:2px;color:var(--text-secondary)" aria-hidden="true"></i>
+    <i class="ti ti-database-search" style="font-size:20px;margin-top:2px;color:var(--text-secondary)" aria-hidden="true"></i>
     <div>
-      <p style="margin:0;font-weight:500">{Target display name}</p>
+      <p style="margin:0;font-weight:500">{Data view name}</p>
       <p style="margin:0;font-size:13px;color:var(--text-secondary)">{What happens} · {description}</p>
     </div>
   </div>
   <div style="border-top:0.5px solid var(--border);margin:14px 0 12px"></div>
   <div style="display:grid;grid-template-columns:1fr 1fr;row-gap:8px;font-size:13px">
-    <span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">{Column 1 header}</span><span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">{Column 2 header}</span>
-    <span style="color:var(--text-secondary)">{Label}</span><span style="font-weight:500">{Plain type or value} · {flags}</span>
+    <span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">Setting</span><span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">Value</span>
+    <span style="color:var(--text-secondary)">{Setting label}</span><span style="font-weight:500">{Plain value}</span>
   </div>
   <p style="font-size:13px;color:var(--text-secondary);margin:14px 0 0">{notable settings, joined with ·}</p>
   {only if permanent / irreversible / affects existing data:}
@@ -88,17 +95,17 @@ Every ⚠️ step shows this card and waits for the reply. Never call the tool b
   </div>
 </div>
 <details class="rc-panel"><summary>All settings</summary>
-  {repeat per group, e.g. Identity, Query, Parameters, Columns, Other:}
+  {repeat per group: Identity, Query, Parameters, Filing & access}
   <p class="rc-group">{Group}</p>
-  <div class="rc-kv"><span class="k">{Label}</span><span>{plain value, or <code>exact_id</code>}</span>{…one pair per value}</div>
+  <div class="rc-kv"><span class="k">{Label}</span><span>{plain value, or <code>exact_id</code>}</span>{…one label/value pair per setting}</div>
 </details>
 <details class="rc-panel"><summary>Markdown preview</summary>
-  {one table per list, e.g. parameters (columns name | type | required | default | description), "—" when unset:}
+  {one table for cfg_data.parameters (columns name, type, required, default), one per builder list if any; "—" when unset}
   <table class="rc-md"><thead><tr><th>{exact key}</th>{…}</tr></thead><tbody><tr><td><code>{exact value}</code></td>{…}</tr></tbody></table>
   {then the remaining scalar keys:}
-  <table class="rc-md"><thead><tr><th>key</th><th>value</th></tr></thead><tbody><tr><td><code>{data.cfg_data.direct_sql}</code></td><td><code>{exact value}</code></td></tr></tbody></table>
+  <table class="rc-md"><thead><tr><th>key</th><th>value</th></tr></thead><tbody><tr><td><code>{exact.key.path}</code></td><td><code>{exact value}</code></td></tr></tbody></table>
 </details>
-<details class="rc-panel"><summary>JSON</summary><pre class="rc-json">{exact operation + args, pretty-printed, 2-space indent, < and & escaped}</pre></details>
+<details class="rc-panel" open><summary>JSON</summary><pre class="rc-json">{exact operation + args, pretty-printed, 2-space indent, < and & escaped}</pre></details>
 <script>
 document.querySelectorAll('.rc-json').forEach(function(el){
   var e=el.textContent.replace(/&/g,'&amp;').replace(/</g,'&lt;');
@@ -111,229 +118,313 @@ document.querySelectorAll('.rc-json').forEach(function(el){
 });
 </script>
 ```
-Example, new view: header "Open orders" · "New data view · Open orders since a date"; rows Query → "Written SQL · reads usdf.orders", `p_status` → "Text · must be given", `p_since` → "Date · optional · default 2026-01-01"; settings "Enabled · not published until you publish it"; buttons "Create data view ↗", "Request changes ↗".
-
-Card content per write:
-- **create / update**: All settings holds the full `direct_sql` (or every builder source, column and filter), every parameter field, `columns`, `area`, outer fields. Update subtitle: "Update · replaces the whole saved definition (version {n} → {n+1})"; warning when a published version exists: "Saved only. Callers keep the published version until you publish again."
-- **publish** (shows the *saved* record from a fresh `get_by_slug`, not the earlier payload): rows Slug, Saved version, Query, Parameter signature, Function name (`usdf.dvw_…`, §6.7). Warning: "Replaces the live function now. Domains that read through this view switch to it." Add "Also replaces the function of {other slug}" when another data view maps to the same function name.
-- **unpublish**: rows Slug, Publication being removed (published_at, `db_object_name`), Publications left after this call. Warning: "execute fails until the view is published again."
-- **soft_delete**: rows Slug, Name, Version. Warning: "Only disables the item. The published function stays callable; unpublish separately."
+Example visible part for a new data view: `ti-database-search` · "Open orders" · "New data view · Orders in a given status"; rows Slug → `dvw-open-orders`, Mode → "Written SQL query", Query → `SELECT id, status … FROM usdf.orders WHERE status = p_status`, `p_status` → "Text · required on every run", Functional areas → "fa-sales"; settings line "Enabled · Not restricted · Not published yet"; buttons "Create data view ↗", "Request changes ↗".
 
 **Markdown fallback (only when the render procedure can't run):**
-> **{Target display name}**
+> **{Data view name}**
 > {What happens} · {description}
 >
-> | Field | Type · options |
+> | Setting | Value |
 > |---|---|
-> | {Label} | **{Plain type} · {flags}** |
+> | {Setting label} | **{Plain value}** |
 >
 > {notable settings} · {warning, if any}
 >
-> Reply **yes** to {verb} the data view, or **show settings** / **show markdown** / **show JSON** to see more.
-
-On request: settings as a two-column table (Setting | Value), markdown as Markdown tables with exact names in backticks, JSON in a fenced ` ```json ` block.
+> ```json
+> {exact operation + args}
+> ```
+> Reply **yes** to {verb} the data view, or **show settings** / **show markdown** to see more.
 
 ## Mental model
 
-- A **data view** is a config item (`item_type` = `data_view`) holding a named, parameterised, read-only SELECT over published domains, defined in `cfg_data` (§1, §6).
-- Two authoring modes: **`direct_sql`** (you write the SELECT over `usdf.<domain>`, parameters by bare name such as `p_status`) or **`builder`** (sources, columns, filters compiled to a SELECT; cannot use parameters).
-- Identity: `id` (UUID) for `get` / `update` / `soft_delete`; `slug` for everything else. The slug never changes.
-- Lifecycle, in the doc's words: **Author** (create, read, list, update, soft-delete) → **Publish** (compile the stored definition into function `usdf.dvw_<slug>`; list publications; unpublish) → **Use** (read the published definition, execute with named parameters).
-- Saving and publishing are separate. A saved change has no effect on the published function until you publish again. `get_definition` and `execute` always use the latest publication.
+- A **data view** is a named, parameterized, read-only `SELECT` over published domain data, stored as a config item with `item_type` `data_view`; the query and parameters live in `cfg_data` (§1, §6).
+- Two **authoring modes**: `direct_sql` (you write the `SELECT`, reading `usdf.<domain>`) or `builder` (sources, columns and filters as JSON, compiled at publish).
+- Identity: `id` (UUID, used by `get`, `update`, `soft_delete`) and `slug` (immutable, used by everything else).
+- **Lifecycle (§1):** **Author** (create, update, soft_delete; saving validates but makes nothing callable) → **Publish** (compiles the stored item into a function `usdf.dvw_<name>` and records a publication; unpublish drops it) → **Use** (`get_definition`, `execute`). A saved change reaches callers only after the next publish.
+- Item-level `area` (functional area slugs, `fa-…`) and `acl_required` sit next to `cfg_data` (§6.1).
 
 ## Prerequisites
 
-- The Pivotly MCP connector is connected and signed in. The tool forwards the user's identity; the tenant comes from the MCP request's `x-tenant-id` header. Headers (`Authorization: Bearer <JWT>`, `X-Tenant-Id`, `X-App-Slug`) are **not** tool inputs.
-- The user needs a permission on object type `data_view` per operation (§3.2): `view` (get_by_slug, get, list_published, list_publications, get_definition), `list` (list), `create`, `change` (update **and** unpublish), `delete` (soft_delete), `publish`, `run` (execute).
-- Domains a view reads must already be published (they are read as `usdf.<domain>`).
+- The Pivotly MCP server is connected. The tenant comes from the MCP connection; request headers are not tool inputs, and there are no tool-level parameters.
+- The user needs the `data_view` permission per action (§3.2): `view` (get_by_slug, get, list_published, list_publications, get_definition), `list` (list), `create`, `change` (update, unpublish), `delete` (soft_delete), `publish`, `run` (execute). A missing permission returns 403 `{"error":"Authorization failed. You don't have access to perform this action."}`; tell the user which action they lack. Don't retry.
+- Functional area slugs must name **published, active** functional areas. This tool cannot list them: ask the user for the `fa-…` slug.
 
-## Tool `config-item_data-view`
+## Tool input: `config-item_data-view`
 
-Purpose: author, publish, inspect and run data views. Input `{ operation, args }`.
+Results are the raw API response (§4). Input envelope:
 
-| Input | Type | Required | Default | Notes |
-|---|---|---|---|---|
-| `operation` | string enum | yes | — | `get_by_slug` \| `get` \| `list` \| `create` \| `update` \| `soft_delete` \| `publish` \| `unpublish` \| `list_published` \| `list_publications` \| `get_definition` \| `execute` |
-| `args` | object | no | `{}` | Fields below; unknown keys are rejected (`additionalProperties: false`) |
-
-`args` properties (exactly as the schema has them):
-
-| Name | Type | Used by | Notes |
+| Name | Type | Required | Notes |
 |---|---|---|---|
-| `slug` | string, min 1 | get_by_slug, publish, unpublish, list_publications, get_definition, execute (**required** there) | Exact, case-sensitive |
-| `id` | string, UUID `^[0-9a-f]{8}-…$` (lowercase) | get, update, soft_delete (**required** there) | From `get_by_slug` / `list` / a write result |
-| `fetchType` | `list` \| `paginated` | list | Default `paginated`; `list` returns every row, `page`/`pageSize` not sent |
-| `page` | integer ≥ 0 | list, list_published, list_publications | Zero-based, default 0 |
-| `pageSize` | number | same | list 1–100 (default 25); the others 1–500 (default 20) |
-| `slugContains` | string | list (slug), list_published (`view_slug`) | Case-insensitive substring |
-| `search` | string | list (`name` or `slug`), list_published (`name` or `view_slug`, trimmed) | |
-| `sortModel` | array of `{ field, sort: "asc"\|"desc" }` | the three lists | Fields per list in Shared mechanics |
-| `filterModel` | array of `{ field, operator, value? }`, or `{ items?, logicOperator?, quickFilterValues?, quickFilterLogicOperator? }` | the three lists | Shared mechanics |
-| `parameters` | object | execute: `{ p_name: value }`; create/update/soft_delete: request parameters `{ id? }` | create: `id` forbidden; update: `id` must equal `args.id`; soft_delete: ignored |
-| `data` | object | create, update (**required**); soft_delete (optional) | Below |
+| `operation` | string enum | yes | `get_by_slug` · `get` · `list` · `create` · `update` · `soft_delete` · `publish` · `unpublish` · `list_published` · `list_publications` · `get_definition` · `execute` · `validate_schema` |
+| `validate_schema_as` | `create` \| `update` | only for `validate_schema` | Not allowed with any other operation. |
+| `args` | object | no (omitted = `{}`) | The operation's fields, below. Unknown keys are rejected by the tool. |
 
-`args.data` properties (snake_case; `additionalProperties: false`):
+`args` keys: `id`, `slug`, `fetchType`, `page`, `pageSize`, `slugContains`, `search`, `sortModel`, `filterModel`, `parameters`, `data`. Each operation uses only those listed in its section.
 
-| Name | Type | create | update | soft_delete |
+## Read operations (no confirmation)
+
+| Operation | args | Endpoint | Returns (`data`) |
+|---|---|---|---|
+| `get_by_slug` | `slug` (required, exact) | §8.1 | item read shape; also disabled items. 404 `data_view with slug "<slug>" not found` |
+| `get` | `id` (required UUID; a non-UUID fails 500 `Failed to fetch config item`) | §8.2 | item read shape. 404 `Config item not found` / `Config item type mismatch: expected data_view, got <item_type> not found` |
+| `list` | `fetchType?` (`paginated` default \| `list` = all rows), `page?` (≥0, default 0), `pageSize?` (**1–100**, default 25), `slugContains?`, `search?` (name or slug), `sortModel?`, `filterModel?` | §8.3 | array of read shapes + `pagination`; default sort `createdAt` desc; includes disabled items |
+| `list_published` | `page?`, `pageSize?` (1–500, default 20), `slugContains?`, `search?` (name or `view_slug`), `sortModel?`, `filterModel?` | §9.3 | one row per slug, its **latest** publication: `view_slug`, `name`, `description`, `parameter_signature`, `db_object_name`, `published_at` (database timestamp text, e.g. `2026-10-29 10:10:00.123456+00`), `published_by`; default sort `view_slug` asc |
+| `list_publications` | `slug` (required), `page?`, `pageSize?` (1–500, default 20), `sortModel?`, `filterModel?` | §9.4 | every publication record of the slug: `id` (= `pub_id`), `view_slug`, `status` (`complete`), `implementation` (`function`), `parameter_signature`, `db_object_name`, `published_at` (ISO 8601), `published_by`; default sort `published_at` desc; unknown slug → `[]` |
+| `get_definition` | `slug` (required) | §10.1 | from the **latest publication snapshot**, not the current item: `parameters[]` {`name`, `type`, `required`, `default`?}, `columns[]` {`name`, `type`}. 404 `No published function data view found for slug "<slug>". not found` = not published |
+
+**Item read shape** (camelCase, §8.1): `id`, `itemType`, `isDeleted`, `version`, `enabled`, `parentItemId`, `name`, `description`, `slug`, `fullPath`, `depth`, `cfgData`, `createdAt`, `createdBy`, `createdByIdentity`, `modifiedAt`, `modifiedBy`, `modifiedByIdentity`, `deletedAt`, `area`, `aclRequired`. Fields that feed later calls: `id` (update, soft_delete), `slug`, `cfgData` (resend as `cfg_data` on update), `version`, `enabled`, `area`.
+
+Example: `{ "operation": "get_by_slug", "args": { "slug": "dvw-open-orders" } }` → `data.id` `3f2b8c1e-…`, `data.version` `1`, `data.cfgData.authoring_mode` `direct_sql`.
+
+## validate_schema (read-only, writes nothing)
+
+- **Only if the live tool lists it**: check the `operation` enum of `config-item_data-view` as the client shows it now. If `validate_schema` is missing, or a call is rejected because `operation` does not accept it, skip every validation step for the rest of the conversation and go straight to the Review card. Never report that as a payload problem.
+- Input: `{ "operation": "validate_schema", "validate_schema_as": "create" | "update", "args": <exactly the args that operation will be sent> }`. It runs that operation's input checks and calls no endpoint.
+- **Passed** (a non-error result; it starts with `validation: passed`): show the Review card for the same args. If the result lists `not_checked`, the card may carry one muted line, e.g. "Checked before saving · slug uniqueness, functional areas and permissions are checked when it saves".
+- **Rejected** (an error listing each issue with its path, e.g. `args.data.cfg_data.parameters[0].name: …`): no card. Fix mechanical issues yourself (`item_type` → `data_view`; drop `data.id`/`parameters.id` on create; `cfg_data.slug` set to `slug` or removed; a trailing `;` you wrote; your own type or format mistakes). A fix that changes a value the user gave or what they asked for (renaming their slug or a parameter, changing a type, editing their SQL, dropping a functional area): show the issue and the proposed change in plain words and ask first. Then validate again. After 3 failed rounds, stop and report the remaining issues.
+- A pass never replaces the yes. Stored-state rules (slug uniqueness, published functional areas, `acl_required` rights, after-publication rules) and publish-time rules are checked only when the write or publish runs.
+
+## ⚠️ create (§8.4)
+
+Saves a new item; does **not** publish. Confirm via Review card first.
+
+| args key | Type | Required | Notes |
+|---|---|---|---|
+| `data` | object | yes | Item fields, see "Item fields" below. `data.slug`, `data.item_type` (`data_view`), `data.cfg_data` required. |
+| `parameters` | object | no | `{ id? }`: `id` is **forbidden** on create. Leave it out. |
+
+Output: `data` in storage form (snake_case: `id`, `item_type`, `is_deleted`, `version` = 1, `enabled`, `parent_item_id`, `name`, `description`, `slug`, `full_path`, `depth`, `cfg_data`, `created_at`, `created_by`, `modified_at`, `modified_by`, `deleted_at`, `area`, `acl_required`); `meta` `{ action: "insert", id, slug, version, item_type }`; `message` `success`. Keep `meta.id` for later calls.
+
+Errors → next action:
+- 400 `error_code` `INVALID` `Validation failed`: `details[]` lists each rule (`path`, `code`, `detail`) → explain each, fix (see "Save-validation codes"), re-validate, new card.
+- 409 `23505` `Slug "<slug>" already exists. …` → a data view with that slug exists: offer to `get_by_slug` and update it instead, or pick another slug (ask).
+- 400 `22023` `Slug "<slug>" already exists with item_type "<other type>"…` → slug used by another config item type: ask for another slug.
+- 400 message ending `Code: FA_NOT_PUBLISHED` → a listed `area` slug is not a published, active functional area: ask which to use or drop.
+- 400 `Code: ACL_MANAGE_GRANT_REQUIRED` → `acl_required: true` on create: send `false` or omit (mechanical; tell the user it can only be turned on later).
+- 400 `ID should not be provided for creation. Use PATCH for updates.` → remove `id`.
+
+Example args: see Workflow A.
+
+## ⚠️ update (§8.5)
+
+**Full resubmission.** Required: `args.id` (path id), `data.slug` = the **current** slug (immutable), `data.item_type` `data_view`, and the **complete** `data.cfg_data`, which **replaces** the stored one (no key merge). Other item fields patch-merge: absent keeps the stored value. To change one `cfg_data` key: `get`, change the key in `cfgData`, send the whole object back as `cfg_data`. Confirm via Review card first.
+
+| args key | Type | Required | Notes |
+|---|---|---|---|
+| `id` | string (UUID) | yes | From `get_by_slug` / `list`. |
+| `data` | object | yes | Item fields; see table below for update behaviour. |
+| `parameters` | object | no | `{ id? }`: if sent, must equal `args.id`. Normally omit. |
+
+Output: like create, `meta.action` `update`, `version` +1 (no optimistic lock: last writer wins). The change reaches `execute` only after the next publish.
+
+Errors → next action: `INVALID` (as create; also `REQUIRED` on `$.name` for a blank name, and after a publication `IMMUTABLE_SLUG_DENORM`, `IMMUTABLE_IMPLEMENTATION`); 400 `22023` `Slug mismatch for id <id> …` → the slug must stay as stored (send the current slug; a new slug means a new data view); 400 `22023` `Item type conflict …` → wrong id; 400 `ID mismatch between URL and body.` → align ids; `FA_NOT_PUBLISHED` → the resulting area list (sent, or stored when not sent) holds an unpublished area: ask whether to send `area` without it; 403 message ending `Code: ACCESS_DENIED` or `Code: ACL_MANAGE_GRANT_REQUIRED` → changing `acl_required` needs access-control manage rights the user lacks: report, offer to keep the stored value; 409 `23502` `null value in column "enabled" …` / `"full_path"` → don't send `enabled: null` or a blank `full_path`; 500 `Internal server error` → `id` is not a UUID.
+
+## ⚠️ soft_delete (§8.6)
+
+**Only disables**: saves the item with `enabled: false`. The item is not removed, stays readable and listed (`isDeleted: false`), its slug stays taken, and **its publication keeps running**: `get_definition` and `execute` keep working. To stop runs, unpublish. To re-enable, `update` with `enabled: true`. Confirm via Review card first; the card's warning line says it stays published.
+
+| args key | Type | Required | Notes |
+|---|---|---|---|
+| `id` | string (UUID) | yes | |
+| `data` | object | no | Normally omit. If sent: `slug` must equal the current slug; `cfg_data` replaces the stored one; `name`, `description`, `parent_item_id`, `full_path`, `area`, `acl_required` are saved with it; `item_type`, `enabled`, `version`, `id` ignored. |
+
+Output: storage-form item with `enabled: false`, `version` +1, `meta.action` `update`. Re-disabling succeeds again. Errors: 404 `Config item not found`; 409 `Config item '<id>' is already deleted`; `FA_NOT_PUBLISHED` (the stored area list holds an unpublished area: ask whether to send `data.area` without it); `INVALID` (the stored `cfg_data` no longer passes, e.g. `implementation: "view"` after a publication: fix it with `update` first).
+
+Example: `{ "operation": "soft_delete", "args": { "id": "3f2b8c1e-6d4a-4f7e-9b2c-1a5e7d9c0b42" } }`.
+
+## ⚠️ publish (§9.1)
+
+Stage crossing: compiles the **stored** item into the function `usdf.dvw_<name>` and records a publication. Callable as soon as it returns. Re-publishing replaces the function and adds another record. All-or-nothing: on failure the previous function and publication stay. A disabled item can still be published. Confirm via Review card first; the card shows the **saved** item (from `get_by_slug`: version, mode, query, parameters) and the derived function name, not an earlier create payload.
+
+Args: `slug` (required). Nothing else is sent.
+
+**Function name (§7.3):** drop a leading `dvw-` or `dvw_` (any case), replace `-` with `_`, prefix `usdf.dvw_`: `dvw-open-orders` → `usdf.dvw_open_orders`. Slugs mapping to the same name share one function. Before the card, run `list_published` with `filterModel` `{"items":[{"field":"db_object_name","operator":"equals","value":"<derived name>"}]}`; if a **different** `view_slug` already owns that name, stop and tell the user, because publishing would replace that data view's function.
+
+Output: `data` `{}`, `meta` `{ slug, db_object_name, pub_id }`, `message` `Data view "<slug>" published as function <db_object_name>.`
+
+**Verify before reporting:** `list_publications` (slug) → the first row's `id` equals `meta.pub_id`; then `get_definition` (slug) and show its parameters and columns. Report that, not just the 200.
+
+Errors (500 with `error_code` unless noted) → next action:
+| `error_code` | Meaning | Next |
+|---|---|---|
+| `MISSING_PARAM` (400) | empty slug | supply the slug |
+| `NOT_FOUND` (404) | no `data_view` with this slug | check the slug with `list` |
+| `INVALID_CFG_DATA` | empty or invalid `authoring_mode` / `implementation`, empty `direct_sql`, missing `builder.sources`, a parameter without a name, an invalid or `""` parameter `type` | fix with `update`, then publish again (new gate) |
+| `INVALID_PARAMETER_NAME_PREFIX` | a parameter name not matching `^p_[a-z][a-z0-9_]*$` | rename (ask), update, republish |
+| `INVALID_SQL_DDL_KEYWORD`, `INVALID_SQL_BASE_TABLE_REFERENCE` | forbidden keyword / `usdf.<domain>_b`/`_c` reference | edit the SQL (ask), update |
+| `INVALID_FILTER_OP` | builder filter `op` not in the list (or `""`) | fix the filter |
+| `PUBLISH_FAILED` | the query doesn't run or the function can't be created: SQL syntax error, trailing `;`, unknown domain or column, duplicate result column names, builder `in` filter, dotted filter column, incomplete `join_type`, primary source without `domain`, a required parameter after one with a default, a non-boolean `required`, a `default` that doesn't convert | show the message, propose the fix, update, publish again (each its own gate) |
+
+## ⚠️ unpublish (§9.2)
+
+Removes **one** publication record per call: the latest one, dropping the function it names. Older records stay, and then `execute` finds an older record whose function is gone and fails. The item itself is untouched. Args: `slug` (required).
+
+Output: `data` `{}`; either `message` `Data view "<slug>" unpublished.` with `meta.dropped` (the function name), or `message` `Data view "<slug>" has no active publication.` with no `dropped` (nothing left; also for unknown slugs). Branch on `meta.dropped`.
+
+**Fully unpublishing** (the usual intent of "unpublish it"): first `list_publications` (slug, `pageSize` 500) to count the records N. The card says "N publication records · N unpublish calls" and the warning "Runs stop as soon as the first call succeeds; this cannot be undone except by publishing again". That one yes covers exactly those N identical calls; stop at the first error or as soon as the message reads `… has no active publication.` Afterwards confirm with `list_publications` (→ `[]`) and `get_definition` (→ 404). Error: 500 `UNPUBLISH_FAILED` → nothing changed; report and stop.
+
+## execute (§10.2, read-only)
+
+Runs the function of the **latest publication**. The item is not read: its `enabled` flag and unpublished edits have no effect. Returns **every** row (no paging or limit).
+
+| args key | Type | Required | Notes |
+|---|---|---|---|
+| `slug` | string | yes | |
+| `parameters` | object | when the view has parameters without a default | `{ "<p_name>": value }`; keys must match `^[a-z][a-z0-9_]*$` and be parameters of the published view (from `get_definition`). |
+
+Value rules: `text` → a string; `integer`/`numeric`/`uuid` → a string or number valid for the type; `boolean` → JSON `true`/`false` (only JSON `true` is true; `"true"` or `1` silently become false); `date`/`timestamptz` → a string (`"2026-01-01"`, `"2026-01-01T09:00:00Z"`); `null` = no value. Scalars only, no arrays or objects.
+
+Output: `data` array of row objects keyed by result column; `message` `Data view executed`. Date/time columns come back as database text (e.g. `2026-10-20 14:02:11+00`), not ISO 8601 with `T`. For many rows, summarize and show a sample.
+
+Errors: 404 `No published function data view found for slug "<slug>". Publish the data view first. not found` → offer to publish (its own gate); 400 `Invalid parameter name: "<key>"`; 500 `Failed to execute data view "<slug>"` → unknown or missing parameter, a value the type rejects, a partially unpublished view, or the query fails against a changed domain (republish).
+
+Example: `{ "operation": "execute", "args": { "slug": "dvw-open-orders", "parameters": { "p_status": "open", "p_since": "2026-01-01" } } }`.
+
+## Item fields (`args.data`, §6.1)
+
+| Key | Type | create | update | Notes |
 |---|---|---|---|---|
-| `slug` | string 1–255 | **required**; effective `^[a-z][a-z0-9_-]{0,127}$`, not `sys_` / `dtm_` / `dtm-` / `dtv_` / `dtv-`, unique across all config items | **required** = current slug (cannot be renamed) | optional, must equal stored slug |
-| `item_type` | string | **required** `"data_view"` | **required** `"data_view"` | ignored |
-| `cfg_data` | object | **required**, complete definition | **required**, complete; replaces the stored one wholesale | optional; if sent, replaces it (even `{}`) |
-| `name` | string ≤ 255 | omitted or `""` → the slug | omitted → kept; `""` → fails `REQUIRED` | as update |
-| `description` | string ≤ 1000 or null | stored as sent | omitted → kept; null / `""` → cleared | as update |
-| `parent_item_id` | UUID | existence not checked | omitted → kept; cannot be cleared | as update |
-| `full_path` | string ≤ 500 | omitted or `""` → the slug | omitted → kept; `""` → 500 `23502` | as update |
-| `enabled` | boolean or null | null/omitted → `true` | boolean; null → 500 `23502` | ignored (forced `false`) |
-| `version` | integer > 0 | ignored, not sent by the tool (server-managed) | same | same |
-| `id` | UUID | **forbidden** | optional, must equal `args.id` | ignored |
+| `slug` | string | required | required, = current | `^[a-z][a-z0-9_-]{0,127}$` (1–128 chars); not starting `sys_`, `dtm_`, `dtm-`, `dtv_`, `dtv-`; unique across **all** config items. Immutable. e.g. `dvw-open-orders`. |
+| `item_type` | string | required | required | exactly `data_view` |
+| `cfg_data` | object | required | required, complete | see below; replaced wholesale |
+| `name` | string | default = slug | absent keeps; blank rejected | ≤ 255; `null` rejected |
+| `description` | string \| null | default null | absent keeps; `null`/`""` clears | ≤ 1000 |
+| `parent_item_id` | string (UUID) | optional | absent keeps | `null` rejected; reads back as `null` in `get`/`list` (never copy `parentItemId` back) |
+| `full_path` | string | default = slug | absent keeps; blank rejected | ≤ 500 |
+| `enabled` | boolean \| null | default `true` | absent keeps; `null` rejected | forced `false` by soft_delete |
+| `area` | string[] | default `[]` | absent keeps; `[]` clears | published, active functional area slugs (`fa-…`); blanks dropped, de-duplicated, sorted; re-checked on every save |
+| `acl_required` | boolean | `false` or absent only | absent keeps | changing it needs access-control manage rights |
+| `version`, `id` | | don't send | don't send | `version` ignored; `id` forbidden on create |
 
-Output: **no `outputSchema` in the tool listing.** The tool returns the raw API response (envelope in Shared mechanics). Not documented: whether the tool flags failures as an MCP `isError` result. Always read `error`, `status`, `error_code` and `details` in the result before chaining or reporting success.
+## `cfg_data` (§6.2–§6.4)
 
-### get_by_slug (§8.1) · read-only
-- `args.slug`. Returns `data` = one record in the **camelCase read shape** (`id`, `itemType`, `version`, `enabled`, `name`, `slug`, `fullPath`, `cfgData`, `createdAt`, …). Use `data.id` for update/soft_delete and `data.cfgData` as the base for an update. Disabled items are returned.
-- 404 `data_view with slug "<slug>" not found` → check the spelling with `list` (`slugContains`), or offer to create.
-- Example: `{"operation":"get_by_slug","args":{"slug":"dvw-open-orders"}}`
+| Key | Rule |
+|---|---|
+| `authoring_mode` | `direct_sql` \| `builder`. Always send it (`""` passes save, fails publish). |
+| `implementation` | omit or `function` (`view` never produces a view; after a publication only `function` is accepted). |
+| `direct_sql` | required in `direct_sql` mode; see "Writing direct_sql". |
+| `builder` | required in `builder` mode: `{ sources (non-empty), columns?, filters? }`. |
+| `parameters` | array, default `[]`; elements below. |
+| `columns` | optional output metadata `[{ name, source, type, … }]`; `name` unique. Prefer omitting it: publish then stores the discovered columns and `get_definition` reports real names. |
+| `slug` | optional; if set, must equal `data.slug` (`SLUG_DENORM_MATCH`). Simplest: omit. |
+| `area` | **legacy**: omit; use item-level `data.area`. |
+| `description` | free text, stored only. |
 
-### get (§8.2) · read-only
-- `args.id`. Same read shape. 404 `Config item not found` or `Config item type mismatch: expected data_view, got <type> not found` → the id is wrong or belongs to another item type; look the view up by slug.
+**`parameters[]`**: `name` (required at publish, `^p_[a-z][a-z0-9_]*$`, `p_` mandatory, unique, case-sensitive) · `type` (`text` default, `integer`, `uuid`, `boolean`, `numeric`, `date`, `timestamptz`) · `required` (boolean, default `false`; `true` = must be supplied on every execute) · `default` (any; when set and not null, the parameter is optional with that default) · `description` · `data_type` (read only when `type` is absent; prefer `type`). **Order rule:** every parameter without a default must come before every parameter with one, or publish fails.
 
-### list (§8.3) · read-only
-- Paging/sort/filter args. Returns `data` = array of read-shape records plus `pagination { page, page_size, total_records }`. Disabled items are **included**; filter `enabled` `equals` `true` to hide them. Default order `createdAt` desc.
-- 500 `Failed to fetch config items` → usually a filter value that can't be compared with its field; fix the filter.
-- Example: `{"operation":"list","args":{"search":"orders","filterModel":{"items":[{"field":"enabled","operator":"equals","value":true}]}}}`
+**`builder`**: `sources[]` {`role` `primary`|`joined` (the last primary is the FROM source), `domain` (exact published domain name; required for publish), `view_slug`/`data_view_slug` (satisfy save only), `alias`, `join_type` (a complete phrase: `INNER JOIN`, `LEFT JOIN`, `RIGHT JOIN`, `FULL JOIN`; default `LEFT JOIN`), `join_on` (e.g. `o.customer_id = c.id`)} · `columns[]` {`attribute` (required), `source` (alias), `alias`, `included` (`false` excludes)}; absent → all columns · `filters[]` {`column` (a bare name like `status`, never `o.status`), `op` (`equals` default, `not equals`, `greater than`, `less than`, `is null`, `is not null`; `in` fails publish), `value` (a fixed text value, not a parameter), `logic` (`AND` default \| `OR`)} · `sort`, `limit` are stored and ignored. Builder filters cannot take execute-time parameters: use `direct_sql` for parameterized views.
 
-### create (§8.4) · ⚠️ writes (confirm with the Review card first)
-- `args.data` with `slug`, `item_type: "data_view"`, `cfg_data`; optional `name`, `description`, `parent_item_id`, `full_path`, `enabled`. `args.parameters`, if sent, must not hold `id`.
-- Returns 201, `data` = stored row in the **snake_case write shape** (`id`, `version` = 1, `cfg_data`, `full_path`, …), `meta { action: "insert", id, slug, version, item_type }`. Saving does not publish.
-- Errors: 500 `INVALID` + `details[]` → fix each listed `path` (table in Shared mechanics), re-confirm, retry. 500 `23505` `Slug "<slug>" already exists…` → the view exists: offer an update of it instead. 500 `22023` `…already exists with item_type…` → another item type owns the slug; pick a new slug. 400 `ID should not be provided for creation…` → drop `id`.
-- Example `args`: `{"data":{"slug":"dvw-open-orders","item_type":"data_view","name":"Open orders","description":"Open orders since a date","cfg_data":{"authoring_mode":"direct_sql","implementation":"function","direct_sql":"SELECT id, status, amount, created_at FROM usdf.orders WHERE status = p_status AND created_at >= p_since","parameters":[{"name":"p_status","type":"text","required":true},{"name":"p_since","type":"date","required":false,"default":"2026-01-01"}]}}}`
-
-### update (§8.5) · ⚠️ writes (confirm with the Review card first)
-- `args.id` + `args.data` with the **current** `slug`, `item_type: "data_view"` and the **complete** `cfg_data`. A partial `cfg_data` replaces the whole definition and loses the rest. Omitted outer fields are kept.
-- Build it from a fresh read: take `data.cfgData` from `get` / `get_by_slug`, apply the change, send it as `cfg_data`. Don't copy `parentItemId` (reads always show `null`; omitting keeps the stored parent).
-- Returns 200 write shape, `meta.action` = `update`, `version` + 1. **If `meta.action` is `insert`, the id was unknown and a new view was created**: tell the user at once.
-- Errors: `INVALID` → fix `details[]`; `IMMUTABLE_IMPLEMENTATION` / `IMMUTABLE_SLUG_DENORM` (remediation `drop_and_recreate`) → a published view can't change `implementation` or `cfg_data.slug`; send the published values (or omit them). 500 `22023` `Slug mismatch for id…` → send the stored slug. 400 `ID mismatch between URL and body.` → make `parameters.id` / `data.id` equal `args.id` or drop them.
-
-### soft_delete (§8.6) · ⚠️ writes (confirm with the Review card first)
-- `args.id`; `args.data` optional (normally omit it). Sets `enabled` = `false`, increments `version`. `is_deleted` stays `false`; the view stays readable, listable, updatable (set `enabled: true` to restore) and publishable, and its slug can't be reused. **It does not unpublish**: the published function stays callable.
-- Errors: 404 as `get`. 500 `INVALID` → the stored definition no longer passes current save rules; fix it with an update first.
-
-### publish (§9.1) · ⚠️ makes it live (separate gate, after the saved result is shown)
-- `args.slug`. Compiles the **currently stored** definition (`enabled` and soft-delete don't block it). Synchronous: returns `data` `{}`, `meta { slug, db_object_name, pub_id }`, `message` `Data view "<slug>" published as function <db_object_name>.`
-- Each call drops and recreates the function and adds a new publication record. Domains that read through this view are re-bound to it. Slugs that map to the same function name replace each other's function (§6.7).
-- On failure nothing changes. Errors (all 500 except `NOT_FOUND` 404): `NOT_FOUND` → wrong slug; `INVALID_CFG_DATA` → fix the named problem (empty `direct_sql`, blank parameter name, `type` `""` or invalid); `INVALID_SQL_DDL_KEYWORD` (`meta.keyword`) / `INVALID_SQL_BASE_TABLE_REFERENCE` → rewrite as a plain SELECT on `usdf.<domain>`; `INVALID_FILTER_OP` → builder filter `op` `""`; `PUBLISH_FAILED` → read the database text (bad SQL, unknown domain/column, parameter ordering, unconvertible `default`, builder pitfalls). Fix with an update (own gate), then a new publish gate.
-- Verify: `list_publications` (newest row `id` = `pub_id`, `status` `complete`) or `get_definition`.
-
-### unpublish (§9.2) · ⚠️ takes the live version down (separate gate)
-- `args.slug`. Removes **only the most recent** complete publication and normally drops the function. Two 200 outcomes: `Data view "<slug>" unpublished.` with `meta.dropped`, or `Data view "<slug>" has no active publication.`
-- Earlier publications remain: the view stays in `list_published`, `get_definition` returns the earlier definition, `execute` fails, and the immutability rules still apply. To unpublish completely, repeat (one card per call) until the message says there is no active publication. Does not change the config item.
-- Errors: 500 `UNPUBLISH_FAILED` → report the database text; ask before retrying.
-
-### list_published (§9.3) · read-only
-- Paging/sort/filter args, `slugContains`, `search`. One row per slug, the latest complete `function` publication: `view_slug`, `name`, `description`, `parameter_signature` (e.g. `p_status text, p_since date`), `db_object_name`, `published_at`, `published_by`. Default order `view_slug` asc. Disabled views with a remaining publication appear.
-
-### list_publications (§9.4) · read-only
-- `args.slug` + paging/sort/filter. Rows: `id` (= `pub_id`), `view_slug`, `status` (`not_started` \| `publishing` \| `complete`), `implementation`, `parameter_signature`, `db_object_name`, `published_at`, `published_by`. Unknown slug → `[]`. Default `published_at` desc. Use `total_records` to tell how many unpublish rounds remain.
-- 500 `Failed to fetch paginated publication history` → pattern operators, or a value other than `not_started` / `publishing` / `complete`, on `status` fail; use quick filter instead.
-
-### get_definition (§10.1) · read-only
-- `args.slug`. From the latest complete publication (not the saved item): `data.parameters[]` (`name`, `type`, `required`, `default` when present) and `data.columns[]` (`name`, `type`). `type` `""` means the function uses `text`. `required` shows `true` for any non-empty string, and a parameter with a `default` is optional anyway.
-- 404 `No published function data view found for slug "<slug>". not found` → not published; offer the publish workflow.
-
-### execute (§10.2) · read-only query (no confirmation)
-- `args.slug`, `args.parameters` `{ p_name: value }`. Keys must match `^[a-z][a-z0-9_]*$` and be published parameter names; values string, number, boolean or null. Booleans only match `boolean` parameters: send strings for every other type. Send every parameter that is `required` with no `default` (check `get_definition` first).
-- Returns `data` = array of row objects keyed by output column, `[]` when nothing matches. `numeric` / `bigint` come back as strings, dates and timestamps as ISO-8601 strings. **No pagination and no row limit.**
-- Errors: 404 `…Publish the data view first. not found` → publish first. 400 `Invalid parameter name: "<key>"` → fix the key. 500 `Failed to execute data view "<slug>"` → unknown or missing parameter, unconvertible value, function dropped by a partial unpublish, or a query error: compare with `get_definition`.
-- Example: `{"operation":"execute","args":{"slug":"dvw-open-orders","parameters":{"p_status":"open","p_since":"2026-09-01"}}}`
+**Writing `direct_sql` (§6.4, §7.6):**
+- One `SELECT` over `usdf.<domain>`; never `usdf.<domain>_b` or `usdf.<domain>_c`. **No trailing `;`.**
+- None of these words anywhere, as whole words in any case, even in literals, comments or column names: `CREATE`, `DROP`, `ALTER`, `TRUNCATE`, `GRANT`, `REVOKE`, `COMMENT`, `COPY`, `REINDEX`, `VACUUM`, `ANALYZE`, `CLUSTER`, `LOCK`, `INSERT`, `UPDATE`, `DELETE`, `MERGE` (`created_at`, `last_update` are fine; a column named `comment` is not).
+- Reference parameters by bare name (`p_status`) or position (`$1` = first parameter). Don't give a column, alias or literal the same name as a parameter. Optional filters: `(p_since IS NULL OR created_at >= p_since)`.
+- Distinct result column names; prefer an explicit column list over `*`.
+- Never put `${…}` text in the query or a default to pass values: such text is resolved once at publish, not per run.
 
 ## Shared mechanics
 
-**Key styles are mixed; copy them as shown.** `args` list options are camelCase (`fetchType`, `pageSize`, `slugContains`, `sortModel`, `filterModel`). `data` and `cfg_data` are snake_case. Read results (get_by_slug, get, list) are camelCase records (`cfgData`, `fullPath`, `itemType`); write results are snake_case rows (`cfg_data`, `full_path`, `item_type`); publication rows are snake_case (`view_slug`, `db_object_name`).
+- **Response envelope:** `{ data, meta, status, error, message?, pagination? }`; errors `{ data: null, meta, status, error: true, message, details?, error_code? }`. Exception: the 403 permission denial is `{"error":"…"}`.
+- **Two key styles, kept as the API spells them:** reads return camelCase (`cfgData`, `fullPath`, `aclRequired`); saves take and return snake_case (`cfg_data`, `full_path`, `acl_required`); `list_published`/`list_publications` rows are snake_case (`view_slug`, `db_object_name`); list query args are camelCase (`pageSize`, `sortModel`).
+- **Status meaning:** save rejections are 4xx; publish/unpublish rejections other than not-found and empty slug are **500 with an `error_code`**. Branch on `error_code` and on a `Code: …` suffix in `message`, not on the status. For save errors whose `error_code` is a five-character code (`22023`, `23505`, `23502`, `42501`), `details` is diagnostic text: don't parse or show it.
+- **Request-validation 400:** `details[]` `{ field, message, code }` with `code` in `invalid_type`, `too_small`, `too_big`, `invalid_format`, `invalid_value`; `message` `Schema validation error` when several.
+- **Paging:** `page` 0-based; `pagination` `{ page, page_size, total_records }`.
+- **`sortModel`** (structured array; the tool JSON-encodes it, never pass a string): `[{ "field": "name", "sort": "asc" }]`. **`filterModel`** (structured object or bare array of items): `{ "items": [{ "field", "operator", "value"? }], "logicOperator"?: "and"|"or", "quickFilterValues"?: [..], "quickFilterLogicOperator"? }`. An invalid model is ignored silently (default order / no filter), so check results.
+- **Fields per list** (§5.5; the tool's enum merges all three, so pick from the right row): `list` → read-shape fields (`name`, `slug`, `createdAt`, `enabled`, `area`, …); quick filter on `name`, `slug`, `description`, `fullPath`. `list_published` → `view_slug`, `name`, `published_at`, `published_by`, `db_object_name`. `list_publications` → `status`, `implementation`, `published_at`, `published_by`, `parameter_signature`, `db_object_name`.
+- **Operators:** `contains`, `doesNotContain`, `startsWith`, `endsWith` (string value); `equals`/`is`/`=`, `doesNotEqual`/`not`/`!=`, `>`/`after`, `>=`/`onOrAfter`, `<`/`before`, `<=`/`onOrBefore` (non-null value); `isAnyOf` (non-empty array); `isEmpty`, `isNotEmpty` (no value). `%` and `_` act as wildcards in text matches.
+- **Filtering on `area` (list):** use `contains` with the slug (`{"field":"area","operator":"contains","value":"fa-sales"}`); `equals` needs the list text form `{fa-sales}` and a plain slug fails with 500.
 
-**Envelope (§4).** Success: `data`, `meta`, `status`, `error: false`, optional `message`, `pagination { page, page_size, total_records }` on lists. Error: `data: null`, `meta` (may hold `traceId`, `slug`, `keyword`), `status`, `error: true`, `message`, `details` (request or save validation), `error_code`. A 403 permission denial is `{"error":"Authorization failed. You don't have access to perform this action."}` with no envelope. **Branch on `error_code` and `details[].code`, not on status**: save validation, slug conflicts and publish rejections all return 500.
+## Save-validation codes (`INVALID` → `details[].code`, §11.2)
 
-**Lists (§5).** Sort/filter fields: list → any camelCase record field (`id`, `name`, `slug`, `enabled`, `version`, `createdAt`, `modifiedAt`, …), quick filter on `name`, `slug`, `description`, `fullPath`; list_published → `view_slug`, `name`, `published_at`, `published_by`, `db_object_name` (quick: `view_slug`, `name`); list_publications → `status`, `implementation`, `published_at`, `published_by`, `parameter_signature`, `db_object_name` (quick: `status`, `implementation`, `db_object_name`, `parameter_signature`). Operators: `contains`, `doesNotContain`, `startsWith`, `endsWith` (case-insensitive, string value), `equals` / `is` / `=`, `doesNotEqual` / `not` / `!=`, `>` `>=` `<` `<=` (= `after`, `onOrAfter`, `before`, `onOrBefore`), `isEmpty`, `isNotEmpty` (no value), `isAnyOf` (non-empty array). Items combine with `logicOperator` (default `and`). Unknown fields, and items whose value doesn't fit the operator, are skipped silently; a value the database can't compare (text against a date or `version`) gives 500.
-
-**`cfg_data` (§6.2).** Unknown keys are stored as sent.
-| Key | Rule |
+| Code | Fix |
 |---|---|
-| `authoring_mode` | `builder` \| `direct_sql`. **Always send it** (when absent, publish still demands `direct_sql` and skips the keyword rules). |
-| `implementation` | `function` \| `view`; publish always creates a function; can't change once published. Send `function` or omit. |
-| `direct_sql` | Required non-empty in `direct_sql` mode. A SELECT reading `usdf.<domain>`; parameters by bare name (`p_status`; `:p_status` fails at publish). Must not contain, as whole words, `CREATE` `DROP` `ALTER` `TRUNCATE` `GRANT` `REVOKE` `COMMENT` `COPY` `REINDEX` `VACUUM` `ANALYZE` `CLUSTER` `LOCK` `INSERT` `UPDATE` `DELETE` `MERGE` (`created_at` is fine), nor `usdf.<domain>_b` / `_c`. `${env:key}`, `${settings:key}`, `${template:key}` are replaced at publish; other `${…}` become `''`. |
-| `builder` | Required in `builder` mode: `{ sources: [{ domain, alias?, role?: "primary"\|"joined", join_type?, join_on? }], columns?: [{ source?, attribute, alias?, included? }], filters?: [{ column, op?, value?, logic? }] }`. |
-| `parameters` | Array, in function order. Item: `name` `^p_[a-z][a-z0-9_]*$` (unique; required at publish), `type` (`text` `integer` `uuid` `boolean` `numeric` `date` `timestamptz`; absent → `data_type` or `text`; `""` fails publish), `required` (boolean; `true` + no `default` = must be sent), `default` (makes it optional even with `required: true`; text containing `${` → NULL), `description`. **Once one parameter has a default, every later one must too.** |
-| `columns` | Descriptive only: `[{ name, type?, description?, source?, source_attr?, alias? }]`, unique names. `get_definition` derives a column's name from `source`. |
-| `slug` | Optional; if set, must equal the outer slug. |
-| `description` | Not validated. |
-| `area` | Non-blank string or non-empty array of non-blank strings. |
-| `_runtime` | Never author it. |
-
-**Builder rules (§6.5).** Publish uses the last `role: "primary"` source as FROM (no primary → one `?column?` column, no rows) and `joined` sources as joins. `join_type` is emitted verbatim: use `INNER JOIN`, `LEFT JOIN` (default), `RIGHT JOIN` or `FULL JOIN`, never `INNER` / `""`. `join_on` absent → `true`. Filter `op`: `equals`, `not equals`, `greater than`, `less than`, `is null`, `is not null` (`in` passes save but fails publish). Filter `column` must be unqualified (`status`, not `o.status`); `value` is always a literal. No included columns → `SELECT *`.
-
-**Function name (§6.7).** `usdf.dvw_` + slug without a leading `dvw-`/`dvw_`, `-` → `_`: `dvw-orders-by-q3` → `usdf.dvw_orders_by_q3`, `clients` → `usdf.dvw_clients`. `dvw-clients`, `dvw_clients` and `clients` share one name.
-
-**Save errors (`error_code` `INVALID`, §6.10, §11.2).** `details[]` lists every violation: `{ path, code, detail, severity: "error", remediation, current?, proposed? }`. Codes: `REQUIRED` (`$.name`), `VALUE` (slug pattern, `authoring_mode`, `implementation`), `RESERVED_PREFIX_SYS`, `RESERVED_PREFIX_DTM_DTV`, `AUTHORING_MODE_REQUIRES_BODY`, `INVALID_SQL_DDL_KEYWORD`, `INVALID_SQL_BASE_TABLE_REFERENCE`, `INVALID_SOURCE_DOMAIN`, `INVALID_FILTER_OP`, `TYPE`, `INVALID_PARAMETER_NAME_PREFIX`, `INVALID_PARAMETER_TYPE`, `DUPLICATE_PARAMETER_NAME`, `DUPLICATE_COLUMN_NAME`, `SLUG_DENORM_MATCH`, `IMMUTABLE_SLUG_DENORM`, `IMMUTABLE_IMPLEMENTATION`, `INVALID_DATA_VIEW_AREA`. `remediation` `rename_and_retry` → change the named value; `drop_and_recreate` → a published value can't change. Explain each `detail` in plain words, propose the fix, and confirm again before retrying.
+| `VALUE` (`$.slug`) | slug must match `^[a-z][a-z0-9_-]{0,127}$` (ask for a new slug) |
+| `RESERVED_PREFIX_SYS`, `RESERVED_PREFIX_DTM_DTV` | slug uses a reserved prefix (ask) |
+| `VALUE` (`$.cfg_data.authoring_mode` / `implementation`) | use `direct_sql`/`builder`; `function` |
+| `REQUIRED` (`$.name`) | name blank on update: omit `name` or give one |
+| `TYPE` | `parameters` must be an array |
+| `INVALID_DATA_VIEW_AREA` | remove legacy `cfg_data.area`; use `data.area` (ask if it held values) |
+| `SLUG_DENORM_MATCH`, `IMMUTABLE_SLUG_DENORM` | `cfg_data.slug` must equal `slug`: remove it or set it to `slug` |
+| `AUTHORING_MODE_REQUIRES_BODY` | add `direct_sql` or a non-empty `builder.sources` |
+| `INVALID_SQL_DDL_KEYWORD` (one per word) | remove/rename the word (ask) |
+| `INVALID_SQL_BASE_TABLE_REFERENCE` | read `usdf.<domain>`, not `_b`/`_c` |
+| `INVALID_SOURCE_DOMAIN` | each source needs a `domain` |
+| `INVALID_FILTER_OP` | use one of the 7 `op` values (not `in`) |
+| `INVALID_PARAMETER_NAME_PREFIX` | name must be `p_…` lowercase (ask; update the SQL too) |
+| `INVALID_PARAMETER_TYPE` | use one of the 7 types |
+| `DUPLICATE_PARAMETER_NAME`, `DUPLICATE_COLUMN_NAME` | make names unique (ask) |
+| `IMMUTABLE_IMPLEMENTATION` | send `function` or omit |
 
 ## Workflows
 
-**Find / inspect** (no gates): `list_published` to see what is live; `get_by_slug` for the saved definition; `get_definition` for the live parameters and columns; `list_publications` for history. Saved vs live can differ: compare `cfgData.parameters` with `get_definition`.
+**A. Create a data view**
+1. Gather: what it should return, the domain(s), parameters, a slug (`dvw-…`), a name, functional areas (ask for `fa-…` slugs). Check the slug is free: `get_by_slug` → 404 expected.
+2. Build `args`, e.g.:
+   ```json
+   { "data": { "slug": "dvw-open-orders", "item_type": "data_view", "name": "Open orders",
+     "description": "Orders in a given status, optionally since a date.", "area": ["fa-sales"],
+     "cfg_data": { "authoring_mode": "direct_sql",
+       "direct_sql": "SELECT id, status, amount, created_at FROM usdf.orders WHERE status = p_status AND (p_since IS NULL OR created_at >= p_since)",
+       "parameters": [ { "name": "p_status", "type": "text", "required": true }, { "name": "p_since", "type": "date", "required": false } ] } } }
+   ```
+3. Validate, only if the live tool lists `validate_schema` (otherwise go to step 4): `validate_schema` with `validate_schema_as: "create"` and exactly these args. Rejected → fix mechanical issues yourself; a fix that changes a value the user gave: show it and ask first; values you can't know: ask. Validate again; after 3 rounds, stop and report. Passed → step 4.
+4. ⚠️ Preview the same args → Review card (render, then wait). The user requests a change → back to step 3.
+5. Call `create` with exactly those args. On error: report, propose a fix, back to step 3. Never retry unasked.
+6. Report `meta.id`, `slug`, `version`. **Stop.** Offer: "Publish it so it can be run?" (Workflow C).
 
-**Create a data view**
-1. Gather slug (suggest the conventional `dvw-` prefix), name, mode, SQL or builder parts, parameters (name with `p_`, type, required/default). Before showing it, check the SQL is a plain SELECT on `usdf.<domain>` and that every parameter with a `default` comes after those without.
-2. ⚠️ `create` → Review card (render, then wait).
-3. Report `id`, slug, `version`. Stop. Offer: Publish a data view.
+**B. Change a data view**
+1. `get_by_slug` (or `get`) → `id`, `slug`, `cfgData`, `version`.
+2. Build `update` args: `id`; `data.slug` (current), `data.item_type` `data_view`, `data.cfg_data` = the full `cfgData` with the change applied; add only the item fields being changed (`name`, `description`, `area`, `enabled`, …). Never copy `parentItemId`, `version` or `id` into `data`.
+3. Validate, only if the live tool lists `validate_schema` (otherwise go to step 4): `validate_schema_as: "update"` with exactly these args; same fix rules and 3-round limit as A.3.
+4. ⚠️ Preview → Review card (render, then wait); show what changed versus the stored version in the subtitle. Change requested → back to step 3.
+5. Call `update` with exactly those args. On error: report, propose a fix, back to step 3. Never retry unasked.
+6. Report the new `version`. If the view is published (`list_publications` non-empty), say runs still use the old version until republished. **Stop.** Offer: Workflow C.
 
-**Update a data view**
-1. `get_by_slug` (or `get`) for the current `id`, `slug`, `version`, `cfgData`.
-2. Apply the change to the complete `cfgData`; keep `implementation` and `cfg_data.slug` unchanged if published.
-3. ⚠️ `update` with `args.id`, current `slug`, full `cfg_data` → Review card (render, then wait).
-4. Check `meta.action` = `update`; report the new `version`. Stop. If a publication exists (`list_published` / `get_definition`), say callers still see the old version and offer: Publish a data view.
+**C. Publish a data view** (always its own request or its own yes)
+1. `get_by_slug` → show the saved state; derive the function name; check `list_published` for a different slug owning that name (stop if so); `list_publications` for the current state.
+2. ⚠️ Review card with the saved item (version, mode, query, parameters, function name; "Publish · replaces the current function" when already published) → render, then wait.
+3. Call `publish` (`slug`). On error: table in "publish"; fix via Workflow B, then a new publish gate. Never retry unasked.
+4. Verify: `list_publications` first row `id` = `meta.pub_id`; `get_definition` → report parameters and columns. Offer: run it (Workflow E).
 
-**Publish a data view**
-1. `get_by_slug` to show what is saved; `list_published` (`slugContains`) to show what is live and spot a function-name collision.
-2. ⚠️ `publish` → Review card with the saved record (render, then wait).
-3. Verify with `list_publications` (newest `complete` row, `id` = `pub_id`) or `get_definition`; report `db_object_name` and the parameter signature. On failure, explain, offer an Update (its own gate), then a new Publish gate.
+**D. Unpublish or disable**
+- "Stop it running" / "unpublish" → `list_publications` count N → ⚠️ Review card (N calls) → render, then wait → `unpublish` repeatedly as described → verify `get_definition` 404.
+- "Disable / delete" → explain that `soft_delete` only disables and the view keeps running while published; ask whether to unpublish too (a separate gate). ⚠️ Review card for `soft_delete` → render, then wait → call → `get` shows `enabled: false`.
 
-**Run a data view** (no gate)
-1. `get_definition` for parameters; ask for any required value the user hasn't given.
-2. `execute`; show the rows as a table (all rows if few; otherwise the first rows plus the count).
+**E. Run a data view**
+1. `get_definition` (slug) → parameters (which are `required`, which have a `default`) and columns. 404 → not published: offer Workflow C.
+2. Ask for every required parameter value; convert per the value rules.
+3. `execute`; show rows (count + a table; summarize large results).
 
-**Disable a data view**
-1. `get_by_slug` for `id`; `list_published` to see if it is live.
-2. ⚠️ `soft_delete` → Review card (render, then wait). Report `enabled: false`. If it is published, say it is still callable and offer: Unpublish a data view.
-
-**Unpublish a data view**
-1. `list_publications` for the slug: the newest row is what the next call removes; `total_records` is how many calls a full unpublish needs.
-2. ⚠️ `unpublish` → Review card (render, then wait).
-3. Report the message. If the user wants it fully gone and publications remain, show the next one and repeat step 2 with a new card. Stop when the message is `Data view "<slug>" has no active publication.`
+**F. Inspect**: "what's published" → `list_published`; "history" → `list_publications`; "what parameters" → `get_definition`; "is it live" → `get_definition` (200 = published) plus the latest `published_at`; "find" → `list` with `search` or `slugContains`.
 
 ## User phrasing → call
 
 | User says | Call |
 |---|---|
-| "show me the open orders view", "what's in dvw-open-orders" | `get_by_slug` `{slug}` |
-| "which data views do we have", "find views about orders" | `list` `{search}` (add `enabled` `equals` `true` to hide disabled) |
-| "which views are live / published" | `list_published` |
-| "is it live?", "when was it last published?" | `list_publications` `{slug}` |
-| "what parameters does it take", "what columns does it return" | `get_definition` `{slug}` |
-| "run it for status open", "give me the results" | `get_definition` then `execute` `{slug, parameters}` |
-| "make a view that lists …" | Create workflow → `create` |
-| "add a p_since parameter", "change the query" | Update workflow → `update` (full `cfg_data`) |
-| "publish it", "make it live", "push the change" | Publish workflow → `publish` |
-| "turn it off", "delete the view" | Disable workflow → `soft_delete` (explain it only disables) |
-| "unpublish it", "take it down completely" | Unpublish workflow → `unpublish`, repeated |
-| "why did save fail?", "INVALID_SQL_DDL_KEYWORD" | Read `error_code` / `details[]`; explain with Shared mechanics |
+| "show me the open orders view", "what does dvw-x do" | `get_by_slug` `{slug}` |
+| "list my data views", "views in sales" | `list` (`search`, or `filterModel` area `contains` `fa-sales`) |
+| "which views are published / live" | `list_published` |
+| "publish history of X", "when was X published" | `list_publications` `{slug}` |
+| "what parameters does X take", "is X live" | `get_definition` `{slug}` |
+| "run X for status open", "query X" | `get_definition` then `execute` `{slug, parameters}` |
+| "make a view that …", "save this query as a data view" | Workflow A (`validate_schema` as `create` → `create`) |
+| "is this data view valid", "check this before saving" | `validate_schema` with `validate_schema_as` `create` (new) or `update` (existing) |
+| "add p_since to X", "change the SQL of X", "rename X" (name only) | Workflow B |
+| "publish X", "make it live", "republish after the domain change" | Workflow C |
+| "unpublish X", "stop X running" | Workflow D (`unpublish`, repeated) |
+| "delete / disable / turn off X" | Workflow D (`soft_delete`, explain it keeps running) |
+| "why did my save fail", "INVALID_SQL_DDL_KEYWORD" | read the error; "Save-validation codes" |
+| "PUBLISH_FAILED" | publish error table |
 
 ## Pitfalls
 
-- **Writes return 500 for validation.** Don't treat 500 as an outage; read `error_code`.
-- **Update is a full resubmission** of `cfg_data`; the read result spells it `cfgData`, the update sends `cfg_data`. Inner keys are unchanged.
-- **Unknown id on update creates a view.** Always take `id` from a fresh read.
-- **Soft-delete ≠ unpublish**, and one unpublish ≠ fully unpublished.
-- **`parentItemId` is always `null` in reads**; the stored parent is only visible in write results.
-- **Builder can't use parameters**; filters compare literals. Use `direct_sql` when the view needs inputs.
-- **Function-name collisions** replace another view's function on publish.
-- **No concurrency control**: last write wins; `version` is informational.
-- **`execute` has no row limit**; prefer selective parameters.
-- **Tool vs doc layer:** list sort/filter args are JSON arrays/objects in the tool (the tool JSON-encodes them for the API, which takes JSON strings). The tool accepts only lowercase UUIDs for `id`. `data.version` is never forwarded. The tool names the tenant header `x-tenant-id` (doc: `X-Tenant-Id`); neither is a tool input.
-- **Not documented:** parameter names longer than 63 characters (§6.3); object or array values in `execute` parameters (send strings); how `usdf.<domain>` views scope rows for the caller (§10.2); the tool's result shape beyond "raw API response" (no `outputSchema`) and whether failures set `isError`; tool annotations (side effects above come from the doc).
+- **Saving ≠ publishing.** `execute` and `get_definition` use the latest publication snapshot; edits need a republish.
+- **soft_delete doesn't stop runs**; only unpublish does. Unpublish removes one record per call; a partial unpublish leaves `execute` failing with 500.
+- **Republish after domain changes** (§14): the function is compiled once; a removed, renamed or retyped column (or any new column with `*`) makes `execute` fail until republished.
+- **Update needs the complete `cfg_data`**; a partial `cfg_data` erases the rest. `slug` can never change (create a new data view instead).
+- **Checks that pass save but fail publish:** empty `authoring_mode`, `implementation`, parameter `name` or `type`; empty filter `op`; `in` filter; trailing `;`; parameter order; bad `default`. Review these before the publish gate.
+- **Functional areas re-checked on every save**, even when `area` is not sent: an item filed under an area that was later unpublished cannot be updated or disabled until `area` drops it.
+- **`get_definition` column names** come from `cfg_data.columns[].source` when authored columns exist (`""` without `source`); omit `columns` to get the real result names.
+- **Boolean parameters:** only JSON `true` is true.
+- **`list` `pageSize` max is 100** (the tool schema allows up to 500 for all lists; the API rejects >100 for `list` with 400 `Too big: expected number to be <=100`).
+- **Timestamps:** `list_published.published_at` and `execute` date columns are database text; `list_publications.published_at` is ISO 8601.
+- **Not documented:** the exact result shape of `validate_schema` beyond "passed" / an error listing issues; how to list published functional areas with this tool (ask the user for `fa-…` slugs); tool annotations (side effects here come from the API behaviour above).
