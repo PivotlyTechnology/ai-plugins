@@ -1,6 +1,6 @@
 ---
 name: manage-rule-set
-description: Find, read, list, create, update, disable (soft_delete) and publish Pivotly rule sets (rule_set config items holding the rules for one domain, either transaction policies that set field state, related records and derived values, or topic rules such as form_selection and action_selection) through the MCP tool config-item_rule-set, checking every save with validate_schema first, and help author the rules themselves (topics, conditions, mode, priority, enforced_on). Use it whenever someone mentions a rule set, business rules, field rules or form selection rules in Pivotly, even without naming Pivotly, e.g. make po_number required for orders over 10000, show the large order form when the total is above 10000, add a condition to this rule, why does my rule never fire, which rule wins, publish the order rule set, disable that rule set, RULE_SET_SCOPE_CONFLICT, RULE_SET_VALIDATION_FAILED.
+description: Find, read, list, create, update, disable (soft_delete) and publish Pivotly rule sets (rule_set config items holding the rules for one domain, such as field rules, action, form and template selection, derived values and related records) through the MCP tool config-item_rule-set, checking every save with validate_schema first. Builds a rule set the way the Portal editor does, choosing or creating the domain first, then topic by topic with one review card per topic, and links each saved rule set to the Portal. Use it whenever someone mentions a rule set, business rules, field rules or form selection rules in Pivotly, even without naming Pivotly, e.g. make a rule set for the order domain, make po_number required for orders over 10000, show the large order form for big orders, add a Forms rule to rs-order, which tabs does this rule set use, open it in the Portal, make it live, why does my rule never fire, RULE_SET_SCOPE_CONFLICT.
 category: core
 ---
 
@@ -10,14 +10,15 @@ category: core
 
 # Manage Pivotly rule sets
 
-Source: the internal rule set API reference (revision 2026-11-04). That doc is **not shipped** with this skill; `§` numbers below are citations only. Everything needed is in this file.
+Source: the internal rule set API reference (revision 2026-11-04). That doc is **not shipped** with this skill; `§` numbers below are citations only. `P1`–`P12` are this skill's own policies (decided rules, not platform facts), defined under Workflows. Everything needed is in this file.
 
 ## Safety / confirmation policy
 
-- **Reads run freely:** `get_by_slug`, `get`, `list`, `validate_schema`.
-- **Every write needs the user's explicit yes to that exact call:** `create`, `update`, `soft_delete`, `publish` ⚠️. One yes covers one call with the exact `args` shown, never a chain.
-- **Validate first, show the result, then ask.** Before every write card, run `validate_schema` (only if the live tool lists it, see its section) and put its result on the card. `create` → `validate_schema_as: "create"`; `update` → `"update"`; `soft_delete` and `publish` → `"update"` on the stored definition (the workflows say how).
-- **One stage, one gate.** Saving (`create`, `update`) never publishes (§8.4, §8.5); `publish` is a separate stage. "Create and publish X" is two gates: create, report the saved result, then offer publish and show a new card built from what was saved. Never advance a stage unasked.
+- **Reads run freely:** `get_by_slug`, `get`, `list`, `validate_schema`, and the reads in other tools this skill makes: `config-item_domain` (`list`, `list_published`, `get_by_slug`), `config-item_functional-area` (`list_published`), `list` (`search`) and `get_by_slug` on `config-item_action`, `config-item_data-extension`, `config-item_data-view`, `config-item_form`, `config-item_template`, `config-item_picklist` (P12), `operation_core-data` (`read`) and `pivotly_server_info`.
+- **Every write needs the user's explicit yes to that exact card:** `create`, `update`, `soft_delete`, `publish` ⚠️. One yes covers one call with the exact `args` shown, never a chain (P9).
+- **Validate first, check names, then ask.** Before every `create` or `update` card, run `validate_schema` (only if the live tool lists it, see its section) and put its result on the card. Before every topic `update` card, also find every name the user gave in words (P12) and run P6's checks on every name its rules use; show each as "found" or **NOT FOUND**. `soft_delete` and `publish` → `validate_schema_as: "update"` on the stored definition (their workflows say how).
+- **One stage, one gate.** Saving (`create`, `update`) never publishes (§8.4, §8.5); `publish` is a separate stage. "Create and publish X" is several gates: create, each topic, then publish, each with its own card built from what was saved. Never advance a stage unasked.
+- **Not from this skill's cards:** creating or publishing a domain (`manage-domain`), publishing a process (`manage-action`), writing a record (`transact-core-data`). Hand over; each has its own card.
 - **Every ⚠️ step renders the Review card with `show_widget`**; Markdown only when that tool is unavailable or the call fails. End the turn after the card.
 - **Never retry a failed write unasked.** Report it, propose a fix, re-validate, show a new card.
 
@@ -28,25 +29,48 @@ Every ⚠️ step shows this card and waits. Never call the write before the rep
 **Render procedure (required, in this order):**
 1. If `mcp__visualize__read_me` / `mcp__visualize__show_widget` are deferred, load both in one call: `ToolSearch` → `select:mcp__visualize__read_me,mcp__visualize__show_widget`.
 2. Once per conversation, call `read_me` with modules `["elicitation"]` (silently).
-3. Call `show_widget` with the HTML card below and a specific `title`, e.g. `review_create_rs_order_approval`, `review_publish_rs_order_forms`.
+3. Call `show_widget` with the HTML card below and a specific `title`, e.g. `review_create_rs_order`, `review_update_rs_order_forms`, `review_publish_rs_order`.
 4. End the turn. Don't restate the card in prose. Call the tool only after a button click or a reply.
 5. Only if those tools are neither loaded nor deferred, or `show_widget` fails, use the Markdown fallback. Never put `<details>` or HTML in the fallback.
 
-**Layout.** Icon `ti-list-check` (rule set). Title = item `name` (else slug). Subtitle `{New rule set | Update | Disable | Publish} · {domain} · {Domain-wide | Stage: <stage_attribute>}`. Summary header "Rule" | "Kind · options", one row per rule: `rules[].slug` → plain kind and options. Settings line: validation result, then enabled state. Warning line when the doc says something is lasting (see each workflow). Buttons: "{Create|Update|Disable|Publish} rule set ↗" and "Request changes ↗".
+**Gate table (P9)**, one row per gate. Settings line on every card: the validation result ("Checked before saving · passed"), then the enabled state. The second button is always "Request changes ↗".
 
-**Plain words** (summary and All settings only; Markdown preview and JSON keep exact names)
+| Gate | Icon · title · subtitle | Summary rows | Warning line | Proceed button |
+|---|---|---|---|---|
+| `create` (Properties, P3) | `ti-list-check` · name · "New rule set · {domain} · {Domain-wide \| Stage: s}" | Name, Slug, Description, Area (always, "Unassigned" included), Domain (the match, e.g. "orders → `order`"; published or not), Scope, "Same scope: {none \| slug, may be current}" | P2's 409 warning when "create anyway" was chosen | "Create rule set ↗" |
+| `update` per topic (P5) | `ti-adjustments` · name · "{Topic label} · version {n} → {n+1}" | one row per rule of the topic in plain words (when · gives · mode · priority; for a rule enforced on save, which saves it applies on and what happens, in P12's words); P12's matches ("PO number → `po_number`"); P6's checks ("found" or **NOT FOUND** per name; the button confirms saving one anyway); P7's pre-test table | "Not live until the rule set is published" | "Save {topic label} ↗" |
+| `update`, any other edit (P11) | `ti-adjustments` · name · "Update · version {n} → {n+1}" | only what changes, "old → new", grouped under "Properties tab" or the topic sub-tab | "Not live until the rule set is published" | "Update rule set ↗" |
+| `soft_delete` | `ti-list-check` · name · "Disable · {domain} · {scope}" | one row per rule | the Disable workflow's line | "Disable rule set ↗" |
+| `publish` (P8) | `ti-world-upload` · slug · "Publish rule set · {domain} · {scope}" | Domain published (always yes: Publish step 1 stops otherwise), Topics with rule counts as the Portal shows them ("Fields × 2, Forms × 1"), Same scope | the Publish workflow's line | "Publish rule set ↗" |
+| Process publish (Actions only) | `ti-rocket`: not this skill's card; handed to `manage-action` | — | — | — |
+
+**Lifecycle bar (P9)** on every card: one segment per step, built from the choices made: Domain · Properties · one segment per chosen topic (P4's order) · Publish · Publish process (only when Actions is chosen). Done segments `--text-secondary`, the current one `--text-accent`, the rest `--border`. Caption "Step {n} of {total} · {step}" left and "Live: {no | after this | v{n}}" right: `no` before any publish in this conversation, `after this` on the publish card, `v{n}` once a publish returned version n. A later edit of one topic shows that topic's step as current. For a rule set this conversation did not create or publish, its publication can't be read (§14.1): write `Live: unknown`.
+- Create card (before P4): topics already described are their own segments; otherwise one "Topics" segment until P4.
+- A rule set this conversation didn't build (P11, a later Publish, Disable): Domain · Properties · its stored topics plus any being added · Publish · Publish process (only if it has Actions rules); Domain and Properties are done. Disable has no current segment, the caption "Disable", and the Live value above.
+
+**Portal link (P10)** on every card after the create: "Open in Portal ↗" plus the tab to open (see P10).
+
+**Full JSON on every `update` (P9):** the JSON panel holds the complete `cfg_data` that will be stored, never shortened ("as before" is not allowed). The save replaces the stored object whole, so this is where the user checks that earlier topics survive.
+
+**Plain words** (summary and All settings only; exact values appear only in the Markdown preview and JSON panels)
 | Source value | Say |
 |---|---|
-| rule with `outputs.field_state` | Field rules |
-| rule with `topic` | Topic `<topic>` (keep the topic name) |
-| `mode: merge` / `replace` | adds to other rules / replaces lower-ranked rules |
+| rule with `topic` | the topic's label (Fields, Actions, Data Extensions, Derived Values, Related Records, Forms, Templates); a Fields rule (`topic: field_rules`) is one rule, "Fields", plus "checked on save" when it carries `outputs.field_state.enforcement` |
+| rule with `outputs` and no `topic` | counted under the topic its key names (`field_state` → Fields, `derived_values` → Derived Values, `related_records` → Related Records), checked on save |
+| `mode: merge` | adds to the other matching rules |
+| `mode: replace`, Actions | only the best-ranked matching Actions rule offers its buttons; lower-ranked Actions rules are ignored |
+| `mode: replace`, Data Extensions or Templates | only the best-ranked matching rule of this topic applies; its other rules, other slots included, are ignored (§6.13) |
+| `mode: replace`, Fields, Derived Values, Related Records | replaces lower-ranked rules of the topic; with `outputs`, replaces everything collected so far |
+| Forms rule (any `mode`) | mode doesn't apply; the highest priority wins |
 | `priority: n` / absent | priority n / no priority |
 | `criteria` absent or zero conditions | always applies |
 | `logic: all` / `any` / `expression` | all of n conditions / any of n conditions / expression `<text>` |
-| `operations: [...]` absent or `[]` | every operation |
+| `operations` on a rule enforced on save: `["insert", "update"]` / absent, `[]` or `["insert", "update", "delete"]` | "Any save" / "Any save, deletes included" (absent = every operation, §6.13); a display rule shows no operations line (P5, P9) |
+| `operations` `insert` / `update` / `delete` | "When it's created" / "When it's changed" / "When it's deleted"; several, joined |
+| `enforcement_mode` `block` / `warn` / `report` | "Stop the save" / "Warn but allow it" / "Only log it" |
+| `enforced_on` | stage-specific rule set: "Whatever the stage" / "When the stage changes" / "When it moves to a later stage" / "When it moves back a stage" (P12); domain-wide: not shown (always `all_transactions`) |
 | `stage_attribute: null`, absent or blank | Domain-wide |
 | `enabled: false` | Disabled |
-| `enforced_on` values | shown as the doc's term (`all_transactions`, …) |
 
 **HTML card** (the `widget_code`; keep `<style>` and `<script>` exactly; fill only `{…}`):
 ```html
@@ -66,22 +90,29 @@ Every ⚠️ step shows this card and waits. Never call the write before the rep
 <h2 class="sr-only">Review card for {operation} {target}.</h2>
 <div style="border:0.5px solid var(--border);border-radius:12px;padding:1rem 1.25rem">
   <div style="display:flex;gap:12px;align-items:flex-start">
-    <i class="ti ti-list-check" style="font-size:20px;margin-top:2px;color:var(--text-secondary)" aria-hidden="true"></i>
+    <i class="ti ti-{icon from the gate table}" style="font-size:20px;margin-top:2px;color:var(--text-secondary)" aria-hidden="true"></i>
     <div>
       <p style="margin:0;font-weight:500">{Target display name}</p>
-      <p style="margin:0;font-size:13px;color:var(--text-secondary)">{What happens} · {domain} · {scope}</p>
+      <p style="margin:0;font-size:13px;color:var(--text-secondary)">{subtitle from the gate table}</p>
     </div>
   </div>
+  <div style="display:flex;gap:4px;margin-top:12px">{one per step:}<span style="flex:1;height:4px;border-radius:2px;background:var({--text-secondary | --text-accent | --border})"></span></div>
+  <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-muted);margin-top:4px"><span>Step {n} of {total} · {step}</span><span>Live: {no | after this | v{n} | unknown}</span></div>
   <div style="border-top:0.5px solid var(--border);margin:14px 0 12px"></div>
   <div style="display:grid;grid-template-columns:1fr 1fr;row-gap:8px;font-size:13px">
-    <span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">Rule</span><span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">Kind · options</span>
-    <span style="color:var(--text-secondary)">{rule slug}</span><span style="font-weight:500">{kind} · {mode} · {priority} · {conditions}</span>
+    <span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">{Setting | Rule}</span><span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">{Value | Kind · options}</span>
+    <span style="color:var(--text-secondary)">{label}</span><span style="font-weight:500">{plain value, or: when · gives · mode · priority}</span>
   </div>
+  {topic cards only: P6 checks, then P7's table:}
+  <table class="rc-md"><thead><tr><th>Record</th><th>{rule slug}</th><th>Topic gives</th></tr></thead><tbody><tr><td>{title · key value}</td><td>{matches | doesn't}</td><td>{result}</td></tr></tbody></table>
+  <p style="font-size:12px;color:var(--text-muted);margin:4px 0 0">Preview by Claude, not the platform</p>
   <p style="font-size:13px;color:var(--text-secondary);margin:14px 0 0">{Checked before saving · result} · {Enabled|Disabled}</p>
-  {only when the workflow names a warning:}
+  {only when the gate table names a warning:}
   <p style="font-size:13px;color:var(--text-warning);margin:6px 0 0">{warning, one line}</p>
+  {every card after the create (P10); no portal_url → only the tab hint, never {portal_url} literally:}
+  <p style="font-size:13px;margin:10px 0 0"><a href="{portal_url}/config-editor?cfg_type=rule_set&id={id}&mode=gui" target="_blank">Open in Portal ↗</a> · {Rules tab → {topic label} | Properties tab}</p>
   <div style="display:flex;gap:8px;margin-top:14px">
-    <button onclick="sendPrompt('Yes, {operation} {target}')">{Verb} rule set ↗</button>
+    <button onclick="sendPrompt('Yes, {operation} {target}')">{proceed button from the gate table}</button>
     <button onclick="sendPrompt('I want to change something in {target}')">Request changes ↗</button>
   </div>
 </div>
@@ -94,7 +125,7 @@ Every ⚠️ step shows this card and waits. Never call the write before the rep
   {one table of rules: slug | topic | mode | priority | enforced_on | operations | logic | conditions, "—" when unset; one table of conditions per rule: id | left | op | right; then a key | value table for the remaining scalar keys}
   <table class="rc-md"><thead><tr><th>{exact key}</th></tr></thead><tbody><tr><td><code>{exact value}</code></td></tr></tbody></table>
 </details>
-<details class="rc-panel"><summary>JSON</summary><pre class="rc-json">{exact operation + args, pretty-printed, 2-space indent, < and & escaped}</pre></details>
+<details class="rc-panel"><summary>JSON</summary><pre class="rc-json">{exact operation + args, pretty-printed, 2-space indent, < and & escaped; every update: the complete cfg_data}</pre></details>
 <script>
 document.querySelectorAll('.rc-json').forEach(function(el){
   var e=el.textContent.replace(/&/g,'&amp;').replace(/</g,'&lt;');
@@ -110,15 +141,17 @@ document.querySelectorAll('.rc-json').forEach(function(el){
 
 **Markdown fallback (only when the render procedure can't run):**
 > **{Target display name}**
-> {What happens} · {domain} · {scope}
+> {subtitle from the gate table}
+> Step {n} of {total} · {step} — Live: {no | after this | v{n} | unknown}
 >
 > | Rule | Kind · options |
 > |---|---|
-> | {rule slug} | **{kind} · {mode} · {priority} · {conditions}** |
+> | {rule slug or setting} | **{when · gives · mode · priority, or value}** |
 >
-> {Checked before saving · result} · {Enabled|Disabled} · {warning, if any}
+> {P6 checks and P7 table, topic cards only} · {Checked before saving · result} · {Enabled|Disabled} · {warning, if any}
+> Open in Portal ↗ {link, after the create; left out without a portal_url} · {tab}
 >
-> Reply **yes** to {verb} the rule set, or **show settings** / **show markdown** / **show JSON** to see more.
+> Reply **yes** to {proceed button's verb}, or **show settings** / **show markdown** / **show JSON** to see more.
 
 On request: settings as a Setting | Value table, markdown as real tables with exact names in backticks, JSON in a fenced `json` block.
 
@@ -126,15 +159,16 @@ On request: settings as a Setting | Value table, markdown as real tables with ex
 
 - A **rule set** is a config item of type `rule_set`. Its `cfg_data` holds `slug` (= the item slug), `domain`, optional `stage_attribute`, and an ordered `rules` array (§6.3).
 - **Lifecycle:** author the stored definition (`create`, `update`, `soft_delete`), then **publish** it: the stored definition becomes the *current published version* for its `domain` + `stage_attribute`. Only current publications are applied at runtime, never the stored definition (§1, §6.13).
-- **Two shapes** (§6.1): **canonical** (some rule has `enforced_on`, `operations` or `outputs`, or `cfg_data` has a `stage_attribute` key, `null` included) and **legacy topic** (rules with `topic` + `output` only). Canonical definitions get the structural checks at save; legacy ones only at publish.
-- **Two runtime mechanisms** (§6.13): rules with `outputs` (field-state enforcement, related records, derived values on record saves) and **topic rules** (`topic` + `output`, picking forms, actions, field rules … when a record is resolved).
+- **The Portal editor's shape:** a Properties tab (name, slug, description, area, domain, scope), a Rules tab with seven topic sub-tabs (P4's list), and an API tab. This skill builds in that order: domain (P1), scope check (P2), Properties (P3), the chosen topics (P4, P5 with P6 and P7), publish (P8).
+- **Two shapes** (§6.1): **canonical** (some rule has `enforced_on`, `operations` or `outputs`, or `cfg_data` has a `stage_attribute` key, `null` included) and **legacy topic** (rules with `topic` + `output` only). Canonical definitions get the structural checks at save; legacy ones only at publish. This skill always writes canonical ones.
+- **Two runtime mechanisms** (§6.13): **rules enforced on save** (rules with `outputs`: field-state enforcement, related records, derived values on record saves) and **display rules** (topic rules, `topic` + `output`, picking forms, actions, field rules … when a record is resolved).
 - **Identity:** item `slug` (immutable, unique across all config-item types, soft-deleted included) and item `id` (UUID, needed for `update` / `soft_delete`; get it from `get_by_slug`).
 
 ## Prerequisites
 
-- The Pivotly MCP server is connected and exposes `config-item_rule-set` (exact name, no prefix). The tenant comes from the MCP request headers; headers are not tool inputs.
+- The Pivotly MCP server is connected and exposes `config-item_rule-set` (exact name, no prefix), plus the read tools named in the Safety section. The tenant comes from the MCP request headers; headers are not tool inputs. `portal_url` comes from `pivotly_server_info` (P10).
 - A `403` with `{"error":"Authorization failed. …"}` means the user's role does not allow that action on rule sets: stop and tell them.
-- Domains, stage attributes, attribute names, forms, actions, templates and picklists named in rules are **not checked** at save or publish (§6.3, §6.5, §6.13). Confirm names with the user; a typo saves and publishes fine and simply never matches.
+- Domains, stage attributes, attribute names, forms, actions, templates and picklists named in rules are **not checked** at save or publish (§6.3, §6.5, §6.13), so P1 and P6 check them by reading.
 
 ## Tool: `config-item_rule-set`
 
@@ -162,7 +196,7 @@ Input `{ operation!, validate_schema_as?, args? }` (`args` omitted = `{}`). `arg
 | `description` | string ≤1000 or null | ? | update: `null`/blank clears it. |
 | `full_path` | string ≤500 | ? | create: defaults to the slug. update: must not be blank (`409`). |
 | `enabled` | boolean or null | ? | create: default `true`. update: `null` fails `409`. soft_delete: forced `false`, not sent. |
-| `area` | string[] | ? | published, active functional area codes (`FA_NOT_PUBLISHED`). update: absent keeps, `[]` clears. |
+| `area` | string[] | ? | published, active functional area codes, never `fa-` slugs (`FA_NOT_PUBLISHED`). update: absent keeps, `[]` clears. |
 | `acl_required` | boolean | ? | leave it out. `true` on create fails (`ACL_MANAGE_GRANT_REQUIRED`); changing it on update needs extra rights. |
 | `parent_item_id` | UUID string | ? | existence not checked; cannot be cleared; reads back as `null`. |
 | `id` | UUID string | ? | create: forbidden. update: must equal `args.id`. |
@@ -185,10 +219,10 @@ Input `{ operation!, validate_schema_as?, args? }` (`args` omitted = `{}`). `arg
 | `404` `rule_set with slug "<slug>" not found` / `Config item not found` | get_by_slug / get, soft_delete | check the slug or id with `list` (`search`). |
 | `400` `Validation failed`, `error_code` `INVALID`, `details[]` `{path, code, detail, …}` | create, update, soft_delete | fix each entry (codes below), re-validate, new card. |
 | `400` `rule_set criteria are not canonical — <path>: <message>; …` | create, update, soft_delete | condition shape wrong (see Conditions). |
-| `409` `Slug "<slug>" already exists. Provide _parameters.id …` (`23505`) | create | the slug is taken; offer `update` on that id, or a new slug. |
+| `409` `Slug "<slug>" already exists. Provide _parameters.id …` (`23505`) | create | the slug is taken; offer P11 on that rule set, or a new slug. |
 | `400` `Slug "<slug>" already exists with item_type "<type>" …` | create | the slug belongs to another item type; pick another. |
 | `400` `Slug mismatch for id …` | update, soft_delete | send the current slug; slugs can't be renamed. |
-| `400` `… Code: FA_NOT_PUBLISHED` | create, update, soft_delete | an `area` code is unknown or unpublished; ask the user. |
+| `400` `… Code: FA_NOT_PUBLISHED` | create, update, soft_delete | an `area` code is unknown or unpublished; re-check with `list_published` (P3), ask the user. |
 | `409` `23502` not-null violation | update | `enabled: null` or blank `full_path`; fix the value. |
 | `400` `RULE_SET_VALIDATION_FAILED`, `details[]` `{path, reason, rule_set_slug, rule_slug?}` | publish | the stored definition fails a structural rule; fix with `update`, then publish again. |
 | `400` `RULE_SET_SLUG_MISMATCH: …` | publish | stored `cfg_data.slug` ≠ item slug; fix with `update`. |
@@ -210,20 +244,20 @@ Common save codes (`details[].code`, §11.2): `RULE_SET_SLUG_REQUIRED` / `RULE_S
 
 ## Authoring rules that behave as expected
 
-Use these when writing or reviewing `cfg_data`. Items marked **convention** are this skill's choices, not platform requirements; apply them and say so when you do.
+Use these when writing or reviewing `cfg_data`; the user's words become these names through P12. Items marked **convention** are this skill's choices, not platform requirements; apply them and say so when you do.
 
-**Shape.** **Convention:** author canonical definitions. Put `"stage_attribute": null` (or the stage attribute name) in `cfg_data` and `enforced_on` on every rule. Canonical definitions are checked structurally at save, so mistakes surface at save rather than at publish (§6.1), and conditions only work in canonical rules (§6.5). Never send root `mode`, `rule_set_slug`, `rule_slug` or `resolution_mode` (retired or rejected, §6.3, §6.4).
+**Shape.** **Convention:** author canonical definitions. Put `"stage_attribute": null` (or the stage attribute name) in `cfg_data` and `enforced_on` on every rule this skill writes; rules of other topics are copied unchanged (P11). Canonical definitions are checked structurally at save, so mistakes surface at save rather than at publish (§6.1), and conditions only work in canonical rules (§6.5). Never send root `mode`, `rule_set_slug`, `rule_slug` or `resolution_mode` (retired or rejected, §6.3, §6.4).
 
-**`enforced_on` on topic rules (gate a topic rule on conditions).** A topic rule (`topic` + `output`) with no `enforced_on` (and no `operations` / `outputs`) is a legacy-topic rule, and its `criteria.conditions` must be empty: any condition fails at save (`CONDITION_ATTRIBUTE_REQUIRED` in a legacy definition, `INVALID` "canonical {left, op, right} condition shape is unsupported on legacy-topic rules…" in a canonical one) and at publish (§6.5, §6.9). Adding `enforced_on` (domain-wide: `all_transactions`) makes it a canonical rule: its `{left, op, right}` conditions pass save and publish, and topic selection evaluates them (§6.1, §6.7, §14.8). The platform's own editor writes `"enforced_on": "all_transactions"` on every rule it creates. `enforced_on` and `operations` play no part in topic selection itself (§6.13). Don't add `outputs` to a topic rule. In a canonical definition `topic` and `output` are **not checked** at save or publish (§6.4), so check them yourself against the topic table below.
+**`enforced_on` on display rules (gate a topic rule on conditions).** A topic rule (`topic` + `output`) with no `enforced_on` (and no `operations` / `outputs`) is a legacy-topic rule, and its `criteria.conditions` must be empty: any condition fails at save (`CONDITION_ATTRIBUTE_REQUIRED` in a legacy definition, `INVALID` "canonical {left, op, right} condition shape is unsupported on legacy-topic rules…" in a canonical one) and at publish (§6.5, §6.9). Adding `enforced_on` (domain-wide: `all_transactions`) makes it a canonical rule: its `{left, op, right}` conditions pass save and publish, and topic selection evaluates them (§6.1, §6.7, §14.8). `enforced_on` and `operations` play no part in topic selection itself, and a rule with `operations` but no `output` leaves the pool (§6.13). So on display rules don't ask Enforced On or operations: send `"enforced_on": "all_transactions"` and no `operations` (P5). In a canonical definition `topic` and `output` are **not checked** at save or publish (§6.4), so check them yourself against P5's output table.
 
 **`enforced_on` values** (§6.4): `all_transactions` (default), `stage_transitions`, `forward_stage_transitions`, `backward_stage_transitions`. A domain-wide definition (`stage_attribute` null, absent or blank) allows only `all_transactions`. **`operations`**: array of `insert`, `update`, `upsert`, `delete`; absent or `[]` = every operation; `upsert` also matches a rule listing `insert` or `update` (§6.13).
 
-**`mode`: always set it explicitly** (**convention**; platform default `merge`, §6.4). What it does when several current publications hit the same thing (§6.13):
-- **Topic rules**, every topic except `form_selection`: `merge` adds the rule's contribution. A `replace` rule is **skipped** when a higher-ranked rule has already contributed to the topic; otherwise it applies and **every lower-ranked rule of that topic is ignored**. So `replace` takes effect only when no higher-ranked matching rule has contributed yet: to make it override, give it the highest `priority`. `form_selection` ignores `mode`.
+**`mode`: always sent on every rule this skill writes (rules of other topics are copied unchanged, P11), default per topic from P5** (platform default when absent: `merge`, §6.4). What it does when several current publications hit the same thing (§6.13):
+- **Display rules**, every topic except `form_selection`: `merge` adds the rule's contribution. A `replace` rule is **skipped** when a higher-ranked rule has already contributed to the topic; otherwise it applies and **every lower-ranked rule of that topic is ignored**. So `replace` takes effect only when no higher-ranked matching rule has contributed yet: to make it override, give it the highest `priority`. `form_selection` ignores `mode`.
 - **Rules with `outputs`** (field state): `merge` overwrites earlier `fields` values property by property, and its `enforcement` entry for an attribute replaces the earlier one. `replace` replaces **everything** collected so far (`fields` and `enforcement`).
 - The topic pool is every rule with that `topic` from **every** current publication for the domain, whatever its stage attribute (§6.13).
 
-**`priority`** (§6.4, §6.13, §14.10). **Convention:** set a plain integer on every rule.
+**`priority`** (§6.4, §6.13, §14.10). **Convention:** set a plain integer on every rule this skill writes; rules of other topics are copied unchanged (P11).
 - Topic selection ranks **higher first**: `priority` descending (absent counts as `0`), then number of conditions descending, then rule set slug, then position in `rules`.
 - Rules with `outputs` apply in **ascending** `priority` (rules without one come after every rule that has one, `0` included), then by rule `slug`. Later rules overwrite earlier ones under `merge`, so a higher number wins there too.
 - `form_selection`: a single winner (highest `priority`, then most conditions); a rule with `priority` below `-1` never wins.
@@ -241,88 +275,242 @@ Use these when writing or reviewing `cfg_data`. Items marked **convention** are 
 - `true` / `false` are constants (`c1 or true` always matches); `&&`, `C1` and other text are unsupported.
 No endpoint evaluates an expression before it is live, so check it yourself: balanced parentheses, only known ids, no dangling operator. Prefer `all` / `any` when they express the same thing (**convention**).
 
-**Topics and their `output`** (§6.4, §6.8, §6.13):
-| `topic` | `output` | Combining |
-|---|---|---|
-| `field_rules` | array of `{attribute, visible?, required?, enabled?, picklist?}` | per attribute the best-ranked rule wins; lower ones only fill unset properties |
-| `action_selection` | array of action slugs or `{slug, override_field_state?}` | union, de-duplicated by slug |
-| `data_extension_selection` | object or array of `{dex_slug, ordinal?, required?, active?, visible?, enabled?}` | one entry per `dex_slug`, best-ranked |
-| `derived_values` | object or array of `{attribute, source_type?, value?, source?}` | one value per attribute, best-ranked |
-| `related_records` | object | every matching rule adds an entry |
-| `form_selection` | object with `form_slug` | single winner; `null` when none |
-| `template_selection` | object or array of `{slot_name or name, ordinal?, template_slug?, …}` | grouped by slot, best-ranked per ordinal |
-`picklist_selection` is retired. An `output` of another shape is skipped for that rule.
-
-**`outputs`** (canonical, §6.6): `field_state` `{ fields: { <attr>: {visible?, required?, enabled?, picklist?} }, enforcement: { <attr>: { required|enabled|picklist: {enforcement_mode: "block"|"warn"|"report", message?} } } }` (no `visible` under `enforcement`); `related_records` (array of `{steps:[…]}`); `derived_values` (array of `{attribute, value: <operand>}`).
+**`outputs`** (canonical, §6.6): `field_state` `{ fields: { <attr>: {visible?, required?, enabled?, picklist?} }, enforcement: { <attr>: { required|enabled|picklist: {enforcement_mode: "block"|"warn"|"report", message?} } } }` (no `visible` under `enforcement`); `related_records` (array of `{steps:[…]}`); `derived_values` (array of `{attribute, value: <operand>}`). `picklist_selection` is retired; an `output` of another shape than P5's table is skipped for that rule (§6.13).
 
 ## Shared mechanics
 
 - **Success envelope:** `{data, meta, status, error:false, message?, pagination?}`. **Error envelope:** `{data:null, meta, status, error:true, message, details?, error_code?}`. `details` is an entry list, request issues `[{field, message, code}]`, or a diagnostic string (don't parse it).
 - **Mixed spelling, kept as is:** reads return camelCase (`cfgData`, `fullPath`, `aclRequired`); writes take and return snake_case (`cfg_data`, `full_path`, `acl_required`); list arguments are camelCase (`pageSize`, `slugContains`, `sortModel`). When you turn a read into an update, copy `cfgData` into `data.cfg_data`.
-- **update is a full resubmission:** send `id`, current `slug`, `item_type`, and the **complete** `cfg_data`; other `data` keys are patched (absent keeps). An `update` on an id that does not exist **creates** a new rule set with that id (§8.5): always take `id` from `get_by_slug`.
+- **update is a full resubmission:** send `id`, current `slug`, `item_type`, and the **complete** `cfg_data`; other `data` keys are patched (absent keeps). An `update` on an id that does not exist **creates** a new rule set with that id (§8.5): always take `id` from `get_by_slug` or the `create` result.
 - **Publish scope** (§9.1): the publication is keyed by `domain` (used exactly as stored, **not trimmed**: `" order"` ≠ `"order"`) and `stage_attribute` (trimmed; blank = domain-wide). Only one rule set can be current per scope; all domain-wide rule sets of a domain share one scope. Publishing archives this rule set's current publication first; on `RULE_SET_SCOPE_CONFLICT` the new one is not created, so the rule set is left with **no current publication** until a later publish succeeds. Publish has no idempotency: every success creates the next version.
 
 ## Workflows
 
 ### Find and read a rule set
 1. Slug known → `get_by_slug`. Id known → `get`. Otherwise `list` with `search` (and `filterModel` on `enabled` if they want active ones only).
-2. Summarize `cfgData` in plain words: domain, scope, each rule's kind, mode, priority, conditions. Say that reads cannot show whether or which version is published (§1).
+2. Summarize `cfgData` in plain words: domain, scope, the topics it uses with rule counts ("Fields × 2, Forms × 1"), each rule's when · gives · mode · priority. Say that reads cannot show whether or which version is published (§1, §14.1). Offer the Portal link (P10).
 
-### Create a rule set
-1. Gather: slug, name, domain, scope (domain-wide or a stage attribute), each rule's intent. Ask for anything only the user knows (attribute names, form or action slugs) before building.
-2. Build `args.data`: `slug`, `item_type: "rule_set"`, `name`, `cfg_data` with `slug` = `data.slug`. Apply the Authoring rules (explicit `mode`, `priority`, `enforced_on`). Review expressions and topic outputs yourself.
-3. Validate, only if the live tool lists `validate_schema` (otherwise step 4): `validate_schema_as: "create"` with the exact `create` args. Rejected → fix mechanical issues; ask before changing user values; validate again; after 3 rounds stop and report. Passed → step 4.
-4. ⚠️ Card "New rule set", with the validation result → Review card (render, then wait). Change requested → back to step 2.
-5. `create` with exactly those args. On error: report, propose a fix, back to step 3. Never retry unasked.
-6. Report `id`, `slug`, `version` from the result. Say it is saved, **not published**. Offer: Publish a rule set.
+### Build a rule set (topic-guided)
+The Portal editor's order: P1 → P2 → P3 → P4 → P5 (with P6, P7) per chosen topic → P8. Each step is one segment of the lifecycle bar; each ⚠️ card is its own gate. Nothing is created before P1 and P2.
 
-### Update a rule set
-1. `get_by_slug` → take `id`, current `slug`, `cfgData`, `enabled`.
-2. Apply the change to a copy of `cfgData`; build `{ id, data: { slug, item_type: "rule_set", cfg_data: <complete> } }` plus any item fields being changed.
-3. Validate, only if the live tool lists `validate_schema` (otherwise step 4): `validate_schema_as: "update"` with the exact `update` args. Same fix rules as Create step 3.
-4. ⚠️ Card "Update", rows show the rules after the change, and the settings line says which rules changed → Review card (render, then wait).
-5. `update`. On error: report, propose a fix, back to step 3.
-6. Report the new `version`. Say the published version is unchanged until it is published again (§8.5). Offer: Publish a rule set.
+#### P1 · Domain first (step: Domain)
+- Ask only this first, in plain words, unless the user's words already say existing or new (P12: volunteered answers are not asked again): is this for a kind of record you already have (e.g. "Orders"), or a new one? Preselect the existing choice only when a domain's slug or name equals the user's words (P12's search terms); otherwise offer their words and show the candidates after the answer. Ask nothing about the rule set itself (name, slug, topics) until P1 and P2 are done.
+- **Existing:** find it from the user's own words ("orders", "Sales Order"; P12): `config-item_domain` `list` with `search` built from P12's search terms (a substring of name or slug); `list_published` matches the slug only, and tells which are published. A domain whose slug or name equals the words is taken. Otherwise show the closest ones (name · slug · published or not) and let the user pick, even when there is only one; never guess between candidates. Then `get_by_slug`. The create card's Domain row shows the match ("orders → `order`"). Keep its attribute names (each `name` in `cfg_data.schema`) and its `cfg_data.area`, a free-form tag (a string or an array, checked against no list), not a functional-area field. Say whether it is published (it appears in `list_published`): an unpublished domain is fine for authoring, but its rules apply only to records, so it must be published before the rule set goes live. Not found → say so and offer the list, or a new domain.
+- **New:** hand over to `manage-domain` (create, then publish, each with that skill's own card). Come back with its slug, `get_by_slug` it as above for its attribute names, and continue at P2. Never create a domain from this skill's cards.
+- Why: `domain` and `stage_attribute` are never checked against real domains (§6.3), so a typo saves, publishes and never applies.
+
+#### P2 · Check the scope before creating
+Only one rule set is current per domain and stage attribute (§9.1, `RULE_SET_SCOPE_CONFLICT`).
+- `list` rule sets with `fetchType: "list"` (every match, no paging) and `filterModel` `[{"field":"cfgData","operator":"contains","value":"<domain>"}]`, then keep those whose stored `cfgData.domain` equals the domain exactly. Compare their `stage_attribute` (absent, `null` or blank all mean domain-wide).
+- **One or more with the same scope exist** → show each (name, slug, enabled, the topics it uses) and offer:
+  - **add to it** (recommended): go to P11 with that rule set; with several, ask which one, never pick;
+  - **a different scope:** continue and pick a stage attribute;
+  - **create anyway:** allowed, with the warning that publishing it fails with 409 while the other one is current, and that the failure removes this rule set's own publication.
+- Reads can't tell whether that rule set is the current one (§14.1): say it "may be current", never "is current".
+
+#### P3 · Properties (step: Properties) ⚠️
+One question round, then one `create` card. The round asks only what the user decides (P12): name, slug and scope are suggested on the card, and changed only if the user wants.
+- **Name** (suggest "{domain name} rules"), **description** (from what the user described, or empty).
+- **Slug:** suggest `rs-<domain>` (or `rs-<domain>-<stage attribute>`), lowercased: a convention of this skill, not of the platform. Pattern `^[a-z][a-z0-9_-]{0,127}$`; the `sys_` prefix is reserved (§7). A slug the user gives is kept as given (it fails `validate_schema` if it breaks the pattern). It can't be changed later.
+- **Area:** functional-area **codes**, never `fa-` slugs (§6.2 `area`, `FA_NOT_PUBLISHED`). Suggest the values of the domain's `cfg_data.area` (P1) that `config-item_functional-area` `list_published` confirms as codes of published areas; a value it doesn't confirm is not suggested. One → preselect it and say why; several → ask which, by name (one, several or none); none → "Unassigned", or the published areas matching the user's words (`list_published` takes no `search`: read them all and filter yourself). Never assign silently: the card always shows Area, "Unassigned" included.
+- **Scope:** domain-wide (the default, `stage_attribute: null`), or a stage attribute chosen from the domain's attributes. Domain-wide unless the user's words tie the rules to stages ("once it's approved"); then ask in plain words which field holds the stage (P12's attribute matching). Say what the scope limits (§6.13): **rules enforced on save** in a stage-specific rule set apply only when the domain's published process declares that stage attribute, which no tool can confirm (gap); **display rules** are not limited by it: the display rules of every current publication for the domain apply at every stage, so to limit one to a stage, give it a condition on the stage attribute.
+- **Payload:** `cfg_data` with `slug`, `domain`, `stage_attribute` (always sent, `null` for domain-wide, so the definition is canonical and fully checked at save, §6.1) and `rules: []` (accepted, §6.3):
+
+```json
+{
+  "operation": "create",
+  "args": {
+    "data": {
+      "slug": "rs-order", "item_type": "rule_set", "name": "Order rules",
+      "description": "Field and form rules for orders", "area": ["<functional-area code>"],
+      "cfg_data": { "slug": "rs-order", "domain": "order", "stage_attribute": null, "rules": [] }
+    }
+  }
+}
+```
+
+1. Validate, only if the live tool lists `validate_schema` (otherwise step 2): `validate_schema_as: "create"` with the exact `create` args. Rejected → fix mechanical issues; ask before changing user values; validate again; after 3 rounds stop and report. Passed → step 2.
+2. ⚠️ `create` card (gate table) → Review card (render, then wait). Change requested → rebuild, back to step 1.
+3. `create` with exactly those args. On error: report, propose a fix, back to step 1. Never retry unasked.
+4. Report `id`, `slug`, `version`, saved and **not published**, with the Portal link (P10, "Properties tab"). Go straight on to P4 (a question, not a write).
+
+#### P4 · Pick the topics
+Right after the create, one multi-select of the seven topics, in the Portal's order, with the Portal's labels:
+1. **Fields** (`field_rules`): show, hide, require, lock fields; set a field's picklist.
+2. **Actions** (`action_selection`): which action buttons a record offers.
+3. **Data Extensions** (`data_extension_selection`): which data extensions a record shows, in which order.
+4. **Derived Values** (`derived_values`): values filled in for fields.
+5. **Related Records** (`related_records`): records that must exist, or be created, alongside this one.
+6. **Forms** (`form_selection`): which form a record opens with.
+7. **Templates** (`template_selection`): which template fills a named slot.
+
+Show each label with its plain line; the `topic` value is for the payload only. Preselect the topics the user already described. Unticked topics get no step and no line. Nothing ticked → report the empty rule set and stop, without offering publish; topics can be added later (P11).
+
+#### P5 · One round per chosen topic (step: that topic) ⚠️
+In P4's order. Each topic is one question round (an elicitation form, prefilled from what the user already described), one card and one `update` that stores the complete `cfg_data`. Two topics described in one message are still two rounds, two cards, two `update`s.
+- **Per rule:** the Portal's rule panel holds slug, priority, conditions, output, mode, Enforced On and operations. The round **asks** only what the user decides, in plain words (P12): the conditions, the output, and for rules enforced on save, when they apply. It **suggests** slug, priority and mode, shows them on the card, and asks only when the user wants to change one.
+  - **Display rules** (`topic` + `output`): don't ask Enforced On or operations; they play no part in topic selection (§6.13). Send `"enforced_on": "all_transactions"` (it keeps the definition canonical, so the conditions are checked at save, §6.1) and no `operations`. A Fields rule that enforces nothing counts as one.
+  - **Rules enforced on save** (`outputs` that act on save: `field_state.enforcement`, `derived_values`, `related_records`): ask operations in P12's words (absent means every operation, §6.13). Ask Enforced On, in P12's words, only in a stage-specific rule set, which also offers `stage_transitions`, `forward_stage_transitions`, `backward_stage_transitions`; a domain-wide rule set allows only `all_transactions` (§6.3), so send it without asking.
+  - **Conditions:** on the domain's attributes (P1, matched by P12), asked in plain words, written in the canonical shape (§6.1, §6.5). A vague condition ("big orders") is asked for its value ("over how much?"); never invent a threshold.
+  - **Priority:** display rules, higher wins; rules enforced on save apply in ascending priority and the later one overwrites (§6.13). Suggest it (P12) and say on the card which rule wins.
+- **Mode** (always sent; `form_selection` ignores it, §6.13). Suggested (P12), never asked unless the user wants to change it, from the Portal editor's default: `replace` for Actions, Data Extensions, Forms and Templates; `merge` for Fields, Derived Values and Related Records. The card says what the mode does for that topic (Plain words table).
+- **Output per topic** (§6.13; "best-ranked" = the ranking under `priority`):
+
+| Topic | `output` | Combining |
+|---|---|---|
+| Fields `field_rules` | array of `{attribute, visible?, required?, enabled?, picklist?}` | per attribute the best-ranked rule wins; lower ones only fill unset properties |
+| Actions `action_selection` | array of action slugs or `{slug, override_field_state?}` | union, de-duplicated by slug |
+| Data Extensions `data_extension_selection` | object or array of `{dex_slug, ordinal?, required?, active?, visible?, enabled?}` | one entry per `dex_slug`, best-ranked |
+| Derived Values `derived_values` | object or array of `{attribute, source_type?, value?, source?}` | one value per attribute, best-ranked |
+| Related Records `related_records` | one object with the target domain (`domain`) | every matching rule adds an entry |
+| Forms `form_selection` | object with `form_slug` | single winner; `null` when none |
+| Templates `template_selection` | object or array of `{slot_name, ordinal?, template_slug?, label?}` | grouped by slot, best-ranked per ordinal |
+
+- **Fields:** written as the Portal writes them: one rule with `topic: field_rules` and its `output` rows, plus the same states in `outputs.field_state.fields` (§6.6). Then ask: **enforce on save?** In P12's words ("No", "Stop the save", "Warn but allow it", "Only log it"), with a message for the user. A mode adds `outputs.field_state.enforcement` entries for `required: true` and `enabled: false` (`enforcement_mode` `block` / `warn` / `report`, §6.6), and the rule then also gets the operations question (and Enforced On, in a stage-specific rule set only). Visible never enforces.
+- **Derived Values, Related Records:** the Portal lists two kinds of rule under these tabs. Ask in plain words whether the rule applies **when a record is shown** (a display rule) or **when a record is saved** (`outputs` `derived_values` / `related_records`, §6.6). Both → two rules; never one rule carrying both (the Portal refuses to publish a Related Records rule that does).
+
+Steps per topic:
+1. Ask the round. `get_by_slug` again: if `version` moved (e.g. a save in the Portal), say so and build on the fresh definition, since a save replaces the whole object and there is no lock (§6.2). Build this topic's rules; copy every other rule unchanged into the complete `cfg_data` (P11).
+2. P6 name checks, then P7 pre-test.
+3. Validate, only if the live tool lists `validate_schema` (otherwise step 4): `validate_schema_as: "update"` with the exact `update` args. Same fix rules as P3 step 1.
+4. ⚠️ Topic `update` card (gate table, full `cfg_data` in JSON) → Review card (render, then wait). Change requested → back to step 1.
+5. `update`. On error: report, propose a fix, back to step 3. Never retry unasked.
+6. Report the new `version` and the Portal link ("Rules tab → {topic label}"). Next topic.
+
+Example: the Forms round after a Fields round (Fields enforced on save, Forms a display rule):
+
+```json
+{
+  "operation": "update",
+  "args": {
+    "id": "<id from the create result>",
+    "data": {
+      "slug": "rs-order", "item_type": "rule_set",
+      "cfg_data": {
+        "slug": "rs-order", "domain": "order", "stage_attribute": null,
+        "rules": [
+          {
+            "slug": "large-order-fields", "topic": "field_rules", "mode": "merge", "priority": 10,
+            "enforced_on": "all_transactions", "operations": ["insert", "update"],
+            "criteria": { "logic": "all", "conditions": [{ "id": "c1", "left": { "source": "record", "attribute": "total_amount" }, "op": "gt", "right": { "source": "literal", "value": 10000 } }] },
+            "output": [{ "attribute": "po_number", "visible": true, "required": true }],
+            "outputs": { "field_state": {
+              "fields": { "po_number": { "visible": true, "required": true } },
+              "enforcement": { "po_number": { "required": { "enforcement_mode": "block", "message": "PO number is required above 10000" } } } } }
+          },
+          {
+            "slug": "large-order-form", "topic": "form_selection", "mode": "replace", "priority": 10,
+            "enforced_on": "all_transactions",
+            "criteria": { "logic": "all", "conditions": [{ "id": "c1", "left": { "source": "record", "attribute": "total_amount" }, "op": "gt", "right": { "source": "literal", "value": 10000 } }] },
+            "output": { "form_slug": "frm-large-order" }
+          }
+        ]
+      }
+    }
+  }
+}
+```
+
+#### P6 · Check every name a rule uses, before its card
+Read each one; the card shows "found" or **NOT FOUND** per name (§6.13: nothing is checked). A name the user gave in words ("the VIP form", "the approve button") is first found by P12's search, then read as below; words that match nothing are asked about (P12), never saved. **NOT FOUND** is only for an exact slug the user typed: it is listed on the card, and the proceed button is the user's confirmation to save it anyway; for those slugs, ask no extra question before the card.
+- Attributes in conditions and outputs → the domain's attribute names (P1). Related Records → the target domain's (found from the user's words as in P1, then `config-item_domain` `get_by_slug`).
+- Fields `picklist` → `config-item_picklist` `get_by_slug`.
+- Actions → `config-item_action` `get_by_slug`. Also say that a slug that isn't an action of the domain's published process is dropped at runtime (§6.13), which no tool can confirm (gap).
+- Data Extensions → `config-item_data-extension` `get_by_slug`; its `target_domain` should be the domain.
+- Derived Values with a `data_view` source → `config-item_data-view` `get_by_slug`; `workflow` and `script` sources give no value (§6.13): say so.
+- Forms → `config-item_form` `get_by_slug`; its `target_domain` should be the domain.
+- Templates → `config-item_template` `get_by_slug`.
+
+#### P7 · Pre-test the conditions
+For a topic round with conditions:
+- Read up to 5 records of the domain: `operation_core-data` `read` with `args.parameters` `{ "domain": "<domain>", "system": "core", "limit": 5 }`, no `select_cols`. With a stage attribute, prefer records at the stages the rule names.
+- Evaluate each rule's conditions and logic yourself per record (§6.5; operators in §7, case-insensitive), and put a table on the card: record (title · key value) · each rule matches / doesn't · what the topic would give.
+- Label it **"Preview by Claude, not the platform"**. No tool resolves a record (gap).
+- Domain not published → skip the read; the card says "Nothing to pre-test on: the domain isn't published yet" and offers no test record. Read fails otherwise → "Nothing to pre-test on" with the reason. No records → "Nothing to pre-test on"; offer a test record through `transact-core-data` (its own card). Never invent rows.
+
+#### P8 · Go live (step: Publish)
+**STOP** after the last topic: report the saved result; continue only on a separate yes. Then run "Publish a rule set" below, with these additions:
+- The domain must be published (P1, Publish step 1): if it isn't, no Publish card; offer `manage-domain`'s publish and stop.
+- If P2 found another rule set with the same scope, repeat the 409 warning on the card.
+- Keep `pub_id` and `version` from the result; no endpoint reads them back (§14.1).
+- **Actions chosen** (P4) → one more step: hand over to `manage-action` "Publish the process" (`manage-action` asks which process; this skill doesn't). Actions offered by a rule set reach records only through the process publication.
+- Then give the Portal link (P10) and say where to see the effect: open a record of the domain in the Portal.
+
+### P9 · Review cards and P10 · Portal link
+- **P9:** the gate table, lifecycle bar and full-JSON rule in "Review card" above.
+- **P10:** on every card after the create, and in the report after each save, add "Open in Portal ↗": `<portal_url>/config-editor?cfg_type=rule_set&id=<id>&mode=gui`.
+  - `portal_url` comes from `pivotly_server_info`, called once per conversation, silently. Absent or failing → ask the user once for the Portal address; no answer → leave the link out, keep the tab hint, and never render `{portal_url}` literally. Never invent a host and never use a sample host.
+  - The URL doesn't select a tab (the editor keeps its tab per browser session), so name it: "Rules tab → {topic label}", or "Properties tab".
+
+### P11 · Update a rule set by topic
+1. `get_by_slug` → `id`, current `slug`, `cfgData`, `enabled`; `config-item_domain` `get_by_slug` its domain for the attribute names (P5, P6). Show its scope and its topics with rule counts (a rule with only `outputs` counts under its key's topic, Plain words table).
+2. Ask which topic to change, or which to add (P4's list, unused ones first), unless the user's words already name or describe one topic. A rule set named in words is found by P12's search (`list` with `search`). Run that topic's P5 round (with P6, P7) on the complete stored `cfg_data`, and a topic `update` card.
+3. Other edits (name, description, area, scope) go through the "any other edit" card, with the same validate → card → `update` steps. A change of scope repeats P2.
+4. **Only the edited topic's rules change.** Every other rule is copied unchanged: no `mode`, `enforced_on` or `outputs` added (unlike the Portal's editor, which rewrites every rule on save). If rules of other topics lack `mode`, the card says in plain words that they add to the other matching rules (they run as `merge`, §6.13). It asks nothing; the user can change them as a separate edit.
+5. Report the new `version` and the Portal link. Say the published version is unchanged until it is published again (§8.5). Offer: Publish a rule set.
+
+### P12 · Plain language in, exact names out
+The user is a business user: they name things in their own words and never need a slug, an attribute name or a setting's term. Exact names and settings the user does give (a slug, a priority, "block", "override") are used as given, prefilled, and not asked again.
+- **Search terms** (P1 and every search here): the distinctive word, singular, without "the" or the kind of item ("orders" → `order`, "the VIP form" → `vip`). In `search`, `_` stands for any one character, so spaces are written as `_` ("Sales Order" → `sales_order`). Try each key word before deciding nothing matches.
+- **Attributes** ("PO number", "order total"): match the words against the domain's attribute `name` (case-insensitive, spaces read as `_`) and its `description` (domain doc §6.3), from P1's read. One match → use it; several → ask which, showing name and description; none → ask, offering the closest names. Never invent an attribute.
+- **Forms, actions, templates, data extensions, data views, picklists, rule sets** ("the VIP form"): `list` with `search` (a substring of name or slug) on the matching tool: `config-item_form`, `config-item_action`, `config-item_template`, `config-item_data-extension`, `config-item_data-view`, `config-item_picklist`, `config-item_rule-set`. One hit, or a slug or name equal to the words → use it, shown on the card (the card is the confirmation); several → ask which (name · slug); none → say nothing matched and ask for another name; never save the words as a slug. **NOT FOUND** (P6) is only for an exact slug the user typed.
+- **Values** in conditions ("Europe", "submitted", "50k"): numbers in words become numbers ("50k" → `50000`). A word value is checked against the data when the domain is published: `operation_core-data` `read` with `args.parameters` `{ "domain": "<domain>", "system": "core", "filters": { "<attribute>": "<value>" }, "limit": 1 }` (P7's arguments). Found → use it. None → read up to 50 records with `limit: 50` and `select_cols` `["<attribute>"]`, offer the values seen, and ask. Never write a value the data doesn't show without the user's yes. The card shows it as "Europe → `EU`". Unpublished domain or no records → say the value couldn't be checked.
+- **Other choices** (a template's slot, the order of data extensions, a field's picklist): asked in plain words, shown exact on the card.
+- **Every match is shown on the card** as "{the user's words} → `{name}`", e.g. "PO number → `po_number`", "the VIP form → `frm-customer-vip`", so the user sees what was understood.
+- **Suggested, not asked** (shown on the card; changed only when the user asks): the rule slug, from what the rule does, lowercased with hyphens (`large-order-po`), unique in the rule set; the priority, `0` for a topic's only rule, and when rules compete, ranked as the user implies (the "otherwise" rule lowest), with the card saying which one wins; the mode, P5's default for the topic.
+- **Asked in plain words**, with the exact value only in the card's Markdown preview and JSON panels; the summary rows use the same words:
+  - enforce on save: "No", "Stop the save" (`block`), "Warn but allow it" (`warn`), "Only log it" (`report`);
+  - operations, for a rule enforced on save, one multi-select: "Any save" (`["insert", "update"]`: creates and changes, `upsert` included, §6.13; a delete is not a save), "When it's created" (`insert`), "When it's changed" (`update`), "When it's deleted" (`delete`); several picks send their union;
+  - Enforced On only where there is a choice, in a stage-specific rule set (P5): "Whatever the stage" (`all_transactions`), "When the stage changes" (`stage_transitions`), "When it moves to a later stage" (`forward_stage_transitions`), "When it moves back a stage" (`backward_stage_transitions`). A domain-wide rule set's `all_transactions` isn't shown in the summary.
 
 ### Disable a rule set (soft_delete)
 1. `get_by_slug` → `id`, `slug`, `cfgData`.
 2. Validate, only if the live tool lists `validate_schema` (otherwise step 3): `validate_schema_as: "update"` with `{ id, data: { slug, item_type: "rule_set", cfg_data: <stored cfgData> } }`, because `soft_delete` re-validates the stored definition and fails if it no longer passes (§8.6). If rejected, explain that disabling needs a valid `cfg_data` in the body and offer to fix it.
-3. ⚠️ Card "Disable", warning line: "Only disables the item. A current publication stays current and keeps applying; nothing here unpublishes it." → Review card (render, then wait).
+3. ⚠️ `soft_delete` card (gate table, lifecycle bar with no current segment and the caption "Disable", Portal link), warning line: "Only disables the item. A current publication stays current and keeps applying; nothing here unpublishes it." → Review card (render, then wait).
 4. `soft_delete` with `{ id }` (plus `data.cfg_data` only if step 2 required a fix the user approved).
 5. Report `enabled: false` and the new `version`. Say: it is still readable and listed, its slug stays taken, it can still be published, and its current publication (if any) **stays current** (§8.6, §14.3). To re-enable: `update` with `enabled: true`.
 
 ### Publish a rule set
-1. `get_by_slug` → the **stored** definition (publish sends nothing else; §9.1). If the user just saved, use the saved result.
-2. Pre-check the stored definition: validate, only if the live tool lists `validate_schema`, with `validate_schema_as: "update"` and `{ id, data: { slug, item_type: "rule_set", cfg_data: <stored cfgData> } }`. Also check by reading what publish requires and validate_schema doesn't: `cfg_data.slug` = item slug, nonblank `domain`, `rules` array, no root `mode`, every rule has a nonblank `slug`, domain-wide → `enforced_on` only `all_transactions` (§6.9). A legacy definition that saved cleanly can still fail here. Found a problem → offer Update first.
-3. ⚠️ Card "Publish" built from the stored definition: `version`, `domain`, scope, rules. Warning line: "Becomes the current version for {domain} · {scope}. If another rule set is already current for this scope, publish fails and this rule set is left with no current publication." → Review card (render, then wait).
+1. `get_by_slug` → the **stored** definition (publish sends nothing else; §9.1); a rule set named in words → `list` with `search` (P12), several hits → ask which. If the user just saved, use the saved result. Repeat P2's scope check. Check the domain is published (`config-item_domain` `list_published`, exact slug): if it isn't, show no Publish card; say the rules can't apply until the domain is published, offer `manage-domain`'s publish (its own card), and stop. Continue only once it is published; if the user declines, nothing is published.
+2. Pre-check the stored definition: validate, only if the live tool lists `validate_schema`, with `validate_schema_as: "update"` and `{ id, data: { slug, item_type: "rule_set", cfg_data: <stored cfgData> } }`. Also check by reading what publish requires and validate_schema doesn't: `cfg_data.slug` = item slug, nonblank `domain`, `rules` array, no root `mode`, every rule has a nonblank `slug`, domain-wide → `enforced_on` only `all_transactions` (§6.9). A legacy definition that saved cleanly can still fail here. Found a problem → offer P11 first.
+3. ⚠️ `publish` card built from the stored definition (gate table: domain and scope in the subtitle; rows Domain published, Topics with rule counts, Same scope). Warning line: "Becomes the current version for {domain} · {scope}. If another rule set is already current for this scope, publish fails and this rule set is left with no current publication." → Review card (render, then wait).
 4. `publish` with `{ slug }`.
-5. Success → report `pub_id`, `version`, `domain`, `stage_attribute`; tell the user to keep them, since no endpoint reads publication state back (§14.1). `RULE_SET_SCOPE_CONFLICT` → say plainly that this rule set now has **no current publication**, name the domain and stage attribute from the message, and ask how to proceed (the other rule set holds the scope; nothing in this tool unpublishes it). `RULE_SET_VALIDATION_FAILED` → list each `path` + `reason`, offer Update. Never retry unasked.
+5. Success → report `pub_id`, `version`, `domain`, `stage_attribute`; tell the user to keep them, since no endpoint reads publication state back (§14.1). Then P8's remaining steps (process publish if Actions is used, Portal link). `RULE_SET_SCOPE_CONFLICT` → say plainly that this rule set now has **no current publication**, name the domain and stage attribute from the message, and ask how to proceed (the other rule set holds the scope; nothing in this tool unpublishes it). `RULE_SET_VALIDATION_FAILED` → list each `path` + `reason`, offer P11. Never retry unasked.
 
 ## User phrasing → call
 
 | User says | Call |
 |---|---|
-| "show / open the order rules", "what's in rs-order-approval" | `get_by_slug` `{slug}` |
-| "which rule sets do we have for orders", "find the approval rules" | `list` `{search: "order"}` |
-| "only active ones" | `list` + `filterModel` `[{"field":"enabled","operator":"equals","value":true}]` |
+| "make a rule set for the order domain" | Build a rule set: P1 (`config-item_domain` `list` `{search: "order"}`; existing preselected only when a slug or name equals it → `get_by_slug` `order`) → P2 → P3 |
+| "use the new customer domain" | P1 "New": hand over to `manage-domain`, then P2 with its slug |
+| "add a Forms rule to rs-order" | P11: `get_by_slug` `rs-order` → P5 round for Forms (`form_selection`) |
+| "which tabs does this rule set use" | `get_by_slug` → its topics with rule counts (P11 step 1) |
+| "open it in the Portal" | P10 link from `pivotly_server_info` `portal_url` + the tab to open |
+| "make it live", "publish the order rules" | Publish a rule set (P8) |
+| "show / open the order rules", "which rule sets do we have for orders" | `get_by_slug` `{slug}`, or `list` `{search: "order"}` |
 | "is this valid?", "check before saving" | `validate_schema` `validate_schema_as: "create"` or `"update"` |
-| "make po_number required when total > 10000" | create/update: rule with `outputs.field_state`, condition `gt` on `record.total_amount` |
-| "show the large order form for big orders" | topic rule `form_selection` + `enforced_on: "all_transactions"` + condition |
+| "big orders need a PO number", "make po_number required when total > 10000" | Build: P1 → P2's offer; on "add to it" → P11 → P4 with Fields preselected → Fields round (P5): ask the threshold ("over how much?") unless given; P12 matches "PO number → `po_number`", "order total → `total_amount`"; `output` + `outputs.field_state`, condition `gt`; ask enforce on save ("required" suggests "Stop the save"; the user decides) |
+| "VIP customers should get the VIP form" | Forms round (P5): P12 finds the form with `config-item_form` `list` `{search: "VIP"}` and the customer attribute behind "VIP"; the card shows "the VIP form → `{form_slug}`" |
 | "this rule should override the others" | `mode: "replace"` + highest `priority` |
 | "turn off / delete that rule set" | `soft_delete` (explain it only disables) |
-| "make it live", "publish the order rules" | Publish workflow |
 | "is it published?", "which version is live?" | not readable here (§14.1); only the publish response says |
 
 ## Pitfalls
 
-- Save ≠ live: `create` / `update` never change the current publication; publish after every change you want applied (§8.5).
-- Publish uses the **stored** definition, not what is on screen. Save first.
+- **Nothing a rule names is checked** at save or publish (§6.13): domain, attributes, actions, forms, data extensions, templates, picklists. A typo saves, publishes and silently never matches; hence P1 and P6.
+- **One current rule set per scope:** publishing a second one for the same domain and stage attribute fails with 409 and removes its own publication (§9.1, §14.4); hence P2. Domain-wide rule sets of one domain all share a scope.
+- **Topic rules and rules with `outputs` rank in opposite directions:** topics by `priority` descending, `outputs` rules ascending (§6.13).
+- Save ≠ live: `create` / `update` never change the current publication; publish after every change you want applied (§8.5). Publish uses the **stored** definition, not what is on screen: save first.
 - `soft_delete` does not stop the rules applying, and disabled rule sets can still be published (§9.1 rule 2).
-- `RULE_SET_SCOPE_CONFLICT` is not harmless: this rule set loses its current publication (§9.1, §14.4).
-- Domain-wide rule sets of one domain all share a scope: two can't be current at once.
-- Unknown `op`, unknown attribute, unknown condition id, typo in a form or action slug: all save and publish, then silently never match.
-- A malformed `expression` or a non-integer `priority` passes every check and breaks the domain at runtime (§14.10, §14.11).
-- Legacy definitions: conditions are impossible; `cfg_data.slug` and `domain` are optional at save but required at publish (§6.1).
-- `update` with an unknown `id` creates a new rule set; the `version` you send is ignored.
+- Unknown `op` or unknown condition id: saves and publishes, then never matches. A malformed `expression` or a non-integer `priority` passes every check and breaks the domain at runtime (§14.10, §14.11).
+- Legacy definitions: conditions are impossible; `cfg_data.slug` and `domain` are optional at save but required at publish (§6.1). `update` with an unknown `id` creates a new rule set; the `version` you send is ignored.
 - `preconditions` are checked for shape only; their runtime effect is not documented (§14.7). Don't promise what they do.
 - Layer differences: the doc's error text says `_parameters.id`; the tool's key is `args.parameters.id`. `sortModel` / `filterModel` are structures in the tool, JSON strings on the wire. The tool rejects unknown `args` / `data` keys that the REST layer would drop.
+
+## Gaps (not documented, or no tool for it)
+
+- **No tool reads a domain's process:** whether a stage attribute is declared (P3) and which actions the process publishes (P6) can't be confirmed. Say so on the card.
+- **No tool resolves a record:** a rule's runtime effect is checked in the Portal on a record of the domain (P7, P8); P7's table is only Claude's preview.
+- **No read of publication state** (§14.1): only the publish response says what is live.
+- **The tool listing has no output schema and no annotations:** read each result raw before chaining; every write is treated as mutating.
+- **`validate_schema`'s result shape** is not documented: a non-error result means passed.
