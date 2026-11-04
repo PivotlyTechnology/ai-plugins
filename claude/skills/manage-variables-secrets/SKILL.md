@@ -1,6 +1,6 @@
 ---
 name: manage-variables-secrets
-description: Explain Pivotly variables (env values and secrets) and allowed secrets, and draft step-by-step Pivotly Portal instructions, with a direct link to the Variables screen, to create or edit a variable and to add or change an allowed secret that lets a script, workflow, app or prompt use a secret. Use it whenever someone works with Pivotly environment variables, secrets, API keys or secret access, even without naming Pivotly, e.g. add an environment variable, store an API key as a secret, let a script use a secret, allow workflow X to use secret Y, revoke a secret's access, deactivate a variable, where do I set variables in the Portal, what's the difference between env and secret, why can't my script read the secret.
+description: Explain Pivotly variables (env values and secrets) and allowed secrets, and draft step-by-step Pivotly Portal instructions, with a direct link to the Variables screen, to create or edit a variable and to add or change an allowed secret that lets a script, workflow, app or prompt use a secret, and turn a draft into a fillable PDF request for someone with Portal access. Use it whenever someone works with Pivotly environment variables, secrets, API keys or secret access, even without naming Pivotly, e.g. add an environment variable, store an API key as a secret, let a script use a secret, allow workflow X to use secret Y, revoke a secret's access, deactivate a variable, where do I set variables in the Portal, what's the difference between env and secret, why can't my script read the secret, send this to my admin as a PDF.
 category: core
 ---
 
@@ -20,7 +20,7 @@ It changes nothing. There is no MCP tool for variables or allowed secrets. The o
 
 - **Draft and explain only.** Never say you created, changed, approved, revoked or removed anything. Write "Here's what to enter", never "I've created the secret".
 - **The Portal is the only route.** Never offer API calls, curl, endpoints, request bodies or scripts to make a change, even when the Portal can't do what the user wants. Say plainly that the Portal doesn't offer it.
-- **Never handle a secret's value.** Never ask for it, repeat it, store it or put it in a draft. In a draft's **Value** row for a secret write: "Type the secret yourself in the Portal." If the user pastes a secret value: don't echo it, don't quote it, tell them to enter it only in the Portal's **Value** field, and to rotate it (issue a new one at its source) if it was shared somewhere it shouldn't be, this chat included.
+- **Never handle a secret's value.** Never ask for it, repeat it, store it or put it in a draft. In a draft's **Value** row for a secret write: "Type the secret yourself in the Portal." If the user pastes a secret value: don't echo it, don't quote it, tell them to enter it only in the Portal's **Value** field, and to rotate it (issue a new one at its source) if it was shared somewhere it shouldn't be, this chat included. The same goes for a PDF or Markdown handoff and its spec (P5): there the secret's **Value** row reads "Not in this document. Get it through your team's usual channel for secrets and type it yourself."
 - **Nothing invented.** No Portal address, field, button, option or message that this file doesn't give. Where this file says "not documented", say so to the user instead of guessing.
 - **No checkbox lists** (`- [ ]`). They can't be ticked in chat and print as raw text in tables. Use numbered steps.
 - **Writes take effect on save.** There is no draft or publish stage for variables or allowed secrets (§8, §9). Don't promise a review step.
@@ -198,6 +198,7 @@ Send everything in **one complete message**, in this order:
 4. **Numbered steps** for the clicks, buttons named exactly and in bold.
 5. **Expect**: the success message, the failure messages that matter for this draft (duplicate, secret store, 403).
 6. **Permission needed** for each action.
+7. **Closing line**, as written (P2): "Can't make this change yourself? Ask me for a PDF to send to someone who can." "Not available" answers are not drafts and get no closing line.
 
 Formatting rules for the draft:
 - Backticks only for literal values the user types or sees verbatim (a slug, a scope slug, a message). Inline code renders red in some clients, so never use it for emphasis or labels; field labels and buttons are **bold**.
@@ -226,6 +227,33 @@ Example (secret for a script, plus its allowed secret; values are illustrative):
 > **Part 2: the allowed secret.** Open the **Allowed Secrets** tab, press **Add New Allowed Secret**, fill in **Consumer Type** **Script**, **Consumer Slug** `daily-sales-sync`, **Variable Slug** `crm-api-key`, press **Save**. Expect `Allowed secret created successfully!`, then check the new row's **Status** is approved.
 >
 > **If it fails:** `Request failed with status code 403` means a missing permission (`variable` / `create`); a duplicate-key message means it already exists.
+>
+> Can't make this change yourself? Ask me for a PDF to send to someone who can.
+
+## Share as PDF
+
+Read `references/share-as-pdf.md` before making a PDF or a Markdown handoff of a draft, and when the user says the Portal refused a step. It runs `scripts/handoff_pdf.py`.
+
+- **When** (P1): only when the user asks ("share this", "make it a PDF", "send this to my admin"). When the user reports the Portal refused a step, answer it, then offer the PDF in one line, once. Never check the user's permissions first.
+- **Same values** (P3): the spec is built from the draft in the conversation. Asked before there is a draft → the draft and the PDF in one reply.
+- **Requester** (P4): what the user said; otherwise the PDF keeps an empty **Requested by** field. Never ask just for the PDF.
+- **The skill's rules still apply** (P6): every item of "What the Portal can't do" goes in **Not in the Portal**, never as a step; no secret value (P5); no API routes; no invented host.
+- **Where, fallbacks, one script** (P7–P9): in `references/share-as-pdf.md`. The script and that file are the same in `manage-roles-permissions` and `manage-data-access-control`.
+
+What fills the spec here:
+
+| Spec part | From this skill |
+| --- | --- |
+| `area` | "Variables & secrets" |
+| `ref` | The variable's slug; for a draft of allowed secrets only, the Variable Slug |
+| `title`, `subtitle` | The change in a few words, e.g. "Store the CRM API key and let daily-sales-sync use it"; facts: the slug, the type, the scope and scope slug, the allowed secrets |
+| `who_can` | "Someone who can create variables in the Portal", or "edit variables" for an edit |
+| At a glance | Intro: the draft's summary; for a secret, add that its value is in the secret store only and nobody can read it back in the Portal (§1.1). Table **Record** · **Details**, one row per variable or allowed secret |
+| You'll need | The draft's permission line: `variable` / `create` or `variable` / `change` for a variable, `variable` / `create` for an allowed secret, from a platform-scope role or given directly; the Portal shows the buttons even without them (§1.4, §3.3) |
+| Not in the Portal | The rows of "What the Portal can't do" the request touches: deactivate or delete a variable; approve, reject, revoke or remove an allowed secret; approve a `pending` allowed secret (§1.4, §6.6) |
+| Steps | One per draft part, in order. `link` `/variables?tab=variables` or `/variables?tab=allowed_secrets`; `menu` "**System → Admin → Variables**", plus "then the **Allowed Secrets** tab" for allowed secrets.<br>`fields` from the dialog table: Slug, Scope Slug, Consumer Slug and Variable Slug `code`; Type, Scope and Consumer Type `choice`; an env **Value** as drafted; a secret's **Value** as `{"field": "Value", "enter_style": "secret"}`. Each field's Portal check message as its `note`; "not checked against existing items" as a `warning` on Consumer Slug and Variable Slug (§6.4).<br>`expect` the success message. `watch_out`: the store is written before the record is saved (§10.3); for an edited secret, the full value is typed again on every save (§1.4); **Approve**, **Reject** and **Revoke** are always disabled; check the new row's **Status** |
+| If something fails | The rows of "Messages the user can meet" the draft's actions can meet: always `Request failed with status code 403` and the duplicate-key message; for a secret, the `Failed to save secret to vault…` rows; for an env variable, `Missing required field: value (for env variable insert)`; for a system variable, `System variables cannot change …`; and `Please fix the form errors before submitting` |
+| `changes_example` | "a different scope slug" |
 
 ## Troubleshooting: "my script can't read it"
 
@@ -251,6 +279,8 @@ Fixing the script's code belongs to the **write-script** skill.
 | revoke a secret's access / remove access | Explain: not available in the Portal; a Pivotly platform administrator has to do it, this skill can't; deactivation doesn't stop release; if it may have leaked, rotate it and draft "Edit a variable" for the new value |
 | deactivate / delete a variable | Explain: not available in the Portal (no delete exists); a Pivotly platform administrator has to deactivate it, this skill can't |
 | where do I set variables in the Portal | Link + navigation path |
+| share this / make it a PDF / send this to my admin / I can't create variables myself | "Share as PDF"; with no draft yet, the draft and the PDF in one reply (P1, P3) |
+| the Portal says `Request failed with status code 403` | Explain it from "Messages the user can meet", then one line offering the PDF, once (P1) |
 | what's the difference between env and secret | Explain from "What they are" |
 | why can't my script read the secret | "Troubleshooting" |
 | approve a pending secret | Explain: no documented way; the Portal's buttons are disabled; a Pivotly platform administrator has to do it, this skill can't |

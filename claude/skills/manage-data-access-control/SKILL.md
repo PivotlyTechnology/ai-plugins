@@ -1,6 +1,6 @@
 ---
 name: manage-data-access-control
-description: "Answer Pivotly data access control (DAC) questions with the read-only MCP tool config-item_data-access-control and draft Portal steps for every DAC change: data groups, their grants and attribute exceptions, the data groups a role carries, a data group's effective access and your own, and how DAC relates to roles, user groups, data sets, functional areas, tenants, the access cache and permission claims. Use it whenever someone asks what data a group, a role or they themselves can read or change, even without saying DAC, e.g. what can finance-readers access, why can't I see the bank_account column, which data groups does this role carry, give the finance team read access to the vendor data set, hide or unmask an attribute, create or delete a data group, add a global grant, assign a data group to a role, my access change hasn't applied yet, clear the DAC cache."
+description: "Answer Pivotly data access control (DAC) questions with the read-only MCP tool config-item_data-access-control and draft Portal steps for every DAC change, as a fillable PDF request too: data groups, their grants and attribute exceptions, the data groups a role carries, a data group's effective access and your own, and how DAC relates to roles, user groups, data sets, functional areas, tenants, the access cache and permission claims. Use it whenever someone asks what data a group, a role or they themselves can read or change, even without saying DAC, e.g. what can finance-readers access, why can't I see the bank_account column, which data groups does this role carry, give the finance team read access to the vendor data set, hide or unmask an attribute, create or delete a data group, add a global grant, assign a data group to a role, my access change hasn't applied yet, clear the DAC cache, make this a PDF for my admin."
 category: core
 ---
 
@@ -24,6 +24,7 @@ This skill answers questions about Pivotly data access control with the MCP tool
 6. **Narrowest grant.** Draft the narrowest target that does what was asked (Data Set before Area before Global) and only the operations asked for. Never draft a Global grant with every operation, or the elevated rights Override or Suppress Events, unless the user asked for exactly that; when they do, put the warning at that field.
 7. **Never invent a Portal host.** Screen links come only from `portal_url` (see "Screen links").
 8. **Reads need no confirmation.** All seven operations are reads with no side effects (§10); retrying is safe. There are no writes here, so there is no review card.
+9. **A PDF follows the same rules** (P6). A PDF or Markdown handoff of a draft (see "Share as PDF") carries the draft's values and this policy: Draft 8 is never a step, the narrowest grant, no API routes, no invented host.
 
 ## Mental model (§1.1, §1.2, §3.3)
 
@@ -217,6 +218,7 @@ Every change is ONE complete message, in this order:
 5. Warnings placed at the exact field or step they concern.
 6. The success message to expect, and the failure message.
 7. The permission the user needs, in plain words.
+8. The closing line, as written (P2): "Can't make this change yourself? Ask me for a PDF to send to someone who can." Draft 8 is not a draft and gets no closing line.
 
 No `- [ ]` checklists. Use backticks only for literal values the user types (code, data set slug); labels go in bold, messages in quotes. Resolve what you can with reads before drafting (the data group's code, its grants, the grant's default access); ask once only if the target is ambiguous.
 
@@ -235,6 +237,8 @@ No `- [ ]` checklists. Use backticks only for literal values the user types (cod
 > 3. Click **Save Data Group**. You should see "Created successfully!". If it fails you'll see the server's message, or "Failed to create data group".
 >
 > You need the data-group.create permission.
+>
+> Can't make this change yourself? Ask me for a PDF to send to someone who can.
 
 PORTAL_URL stands for the real `portal_url` value. In a draft, write the link as plain text or a Markdown link, never in backticks.
 
@@ -297,6 +301,32 @@ Note in the draft: this clears the whole enforcement cache for everyone; the dat
 ### Draft 8: assign a data group to a role, or remove it (§1.4.7)
 Not a draft. Say: this is not available in the current Portal. The Roles screen has no data group tab, and the data group's **Roles** tab is read-only (it shows "Assigned from the Role screen. To assign this data group to a role." with a **Roles** link, "{n} role(s) carry this data group", columns Role, Code, Assigned). Ask a platform administrator to make the change. Offer no API route. You can still show which data groups a role carries (`list_role_data_groups`).
 
+## Share as PDF
+
+Read `references/share-as-pdf.md` before making a PDF or a Markdown handoff of a draft, and when the user says the Portal refused a step. It runs `scripts/handoff_pdf.py`.
+
+- **When** (P1): only when the user asks ("share this", "make it a PDF", "send this to my admin"). When the user reports the Portal refused a step, answer it, then offer the PDF in one line, once. Never check the user's permissions first.
+- **Same values** (P3): the spec is built from the draft in the conversation. Asked before there is a draft → the draft and the PDF in one reply.
+- **Requester** (P4): what the user said; otherwise the PDF keeps an empty **Requested by** field. Never ask just for the PDF.
+- **Where, fallbacks, one script** (P7–P9): in `references/share-as-pdf.md`. The script and that file are the same in `manage-roles-permissions` and `manage-variables-secrets`.
+
+What fills the spec here:
+
+| Spec part | From this skill |
+| --- | --- |
+| `area` | "Data access control" |
+| `ref` | The data group's code (§1.4.2) |
+| `title`, `subtitle` | The change in a few words, e.g. "Give finance-readers read access to vendor"; facts: the data group, the grant's level and target, the operations, the exceptions |
+| `who_can` | "Someone who can … in the Portal", naming what the draft does: create or edit data groups, delete one, add or remove grants, set attribute exceptions, clear the access cache |
+| At a glance | Intro: the draft's summary of what the change does and who it affects. Table **Setting** · **Value**: Draft 1 Code, Name, Description; Draft 2 the data group, and that its grants, exceptions and role assignments go with it; Draft 3 Target, Operations, Attribute default access, Elevated rights; Draft 4 the grant by level, target and operations; Draft 5 one row per attribute and its resulting access; Draft 7 what is cleared |
+| You'll need | The draft's permission line, plus `data-group.list` for the Data Groups screen (§1.4.1) |
+| Not in the Portal | Draft 8, when the change needs a data group given to or taken from a role (Policy 5, P6); deleting a seeded data group (Draft 2) |
+| Steps | **Open the data group:** `link` `/admin/data-groups`, `menu` "**Admin → Data Groups**", `lead` "find the row in the grid and click it": the screen has no deep link. Draft 7 instead opens `link` `/tools/classic`, `menu` **Tools** → **Maintenance** card.<br>Then one step per draft step that changes something: `fields` from its `Field \| Enter \| Note` table (Code and Data Set `code`; Target Level, Attribute default access and Operations `choice`), with the Global, Delete, Purge and Elevated rights warnings as `warning`; `expect` its success message.<br>Exceptions (Draft 5): a `table` **Attribute** (`code`) · **Read** · **Write** · **Unmask**; the shared-settings warning, "saves at once" and the 15-minute lag in `watch_out`; **Add exception** as `small_print` |
+| If something fails | Each draft step's failure message, each "or the server's message": "Failed to create data group", "Failed to update data group", "Failed to delete data group", "Failed to remove grant", "Failed to save attribute state", "Failed to save exception", "Failed to reset attribute", "Failed to clear DAC cache"; and "Error fetching data groups" when the grid can't load (§1.4.1). Saving a grant has no documented failure message (§1.4.4): write the row as "Any message instead of “Grant created successfully”" and say the Portal's exact message is not documented |
+| `changes_example` | e.g. "a different data set" |
+
+A secret, a token or a password never goes in the spec (P5).
+
 ## Workflows (reads)
 
 **What can data group X access?** `list_data_groups` (filter `code` `equals`) → `id` → `get_data_group_effective_access` with `data_group_id`; page with `limit`/`offset` while `paging.has_more`. Explain `global`, `areas[]` and `data_sets[]` separately. For the grants behind it: `list_data_group_grants` (live only).
@@ -334,6 +364,8 @@ Not a draft. Say: this is not available in the current Portal. The Roles screen 
 | "hide / mask / unmask salary for X" | Draft 5 |
 | "assign this data group to a role" | Draft 8 (not available) |
 | "my change hasn't applied", "clear the DAC cache" | Explain lag; Draft 7 |
+| "share this", "make it a PDF", "send this to my admin", "I can't change data groups myself" | Share as PDF; with no draft yet, the draft and the PDF in one reply (P1, P3) |
+| "the Portal says "Failed to create data group"", "it says I don't have access" | Explain the message from the draft, then one line offering the PDF, once (P1) |
 | "how does DAC relate to roles / permissions / ACLs?" | Mental model |
 
 ## Pitfalls

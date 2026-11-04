@@ -1,6 +1,6 @@
 ---
 name: manage-roles-permissions
-description: Draft Pivotly roles and the permissions (claims) under them with ready-to-follow Portal steps in one message, explain how roles relate to permissions, users, groups, tenants, ACL grants and included roles, and read your own roles and permissions or one role's permissions through the read-only MCP tool config-item_roles-permissions. Use it whenever someone talks about Pivotly roles, permissions, claims or access, even without naming Pivotly, e.g. draft a role for invoice approvers, what permissions should a support agent role have, how do I create a role in the Portal, what roles do I have, what am I allowed to do, what does this role grant, what is an included role, allow vs deny.
+description: Draft Pivotly roles and the permissions (claims) under them with ready-to-follow Portal steps in one message, turn a draft into a fillable PDF request for someone with Portal access, explain how roles relate to permissions, users, groups, tenants, ACL grants and included roles, and read your own roles and permissions or one role's permissions through the read-only MCP tool config-item_roles-permissions. Use it whenever someone talks about Pivotly roles, permissions, claims or access, even without naming Pivotly, e.g. draft a role for invoice approvers, what permissions should a support agent role have, how do I create a role in the Portal, send this role to my admin as a PDF, what roles do I have, what am I allowed to do, what does this role grant, what is an included role, allow vs deny.
 category: core
 ---
 
@@ -25,6 +25,7 @@ This skill does three things:
 - **A draft is one message, sent straight away.** No approval round-trip before the steps, no "before you start" permission pre-check, no verify step with the read-only tool afterwards, and no user or group assignment steps in the draft.
 - **No `- [ ]` checklists** anywhere in replies: they can't be ticked in chat and print as raw text inside tables. Use numbered steps and tables.
 - **Never invent a Portal host.** Screen links are built only from `portal_url` (see "Portal address") or from an address the user gives.
+- **A PDF follows the same rules** (P6). A PDF or Markdown handoff of a draft (see "Share as PDF") carries the draft's values and this policy: no assignment steps, no pre-check, no verify step, no API routes, no invented host.
 - No confirmation gates or review cards apply: nothing this skill calls changes data.
 
 ## Mental model (§1, §1.1, §6)
@@ -103,6 +104,10 @@ Role Administration links (§1.1; use exactly these paths and parameters):
 > {Fallback paragraph (Assign Permission dialog), then any permission warnings that apply to the whole step.}
 >
 > {Step 4 only when the draft includes included roles: see "Optional steps".}
+>
+> Can't make this change yourself? Ask me for a PDF to send to someone who can.
+
+End every draft with that last line, as written (P2).
 
 **Role form rows (§1.1 Role form, §6.2).** One row per field, in this order. Put each warning in the Note of the field it concerns.
 
@@ -146,6 +151,32 @@ Fallback paragraph (Assign Permission dialog), always included, short: "If the c
 | ACL grants | **Access Control** tab (`tab=access_control`) → **Add ACL Grant**: **Target Type** **Configuration Item**, **Area** or **File / Folder**, press **Add Grant** | "Added folder ACL grant", or "Saved {n} configuration item ACL grant(s)" / "Saved {n} Functional Area ACL grant(s)" | Needs `acl` / `manage`. **Configuration Item** / **Area**: **Action effects** for view, execute, edit, publish, delete, manage start at Allow (view, execute) or Unset; at least one must be Allow or Deny ("Set at least one Allow or Deny effect."). **File / Folder**: **Target UUID** and **Permission Level** (default read). If **Add Grant** is disabled for **Configuration Item** and **Area**, this server doesn't offer those grants yet. |
 | Edit the role later | Pencil button next to the role's name (`Edit {code}`) → **Edit Role** → **Save Role** | "Saved successfully!" | Needs `role` / `delete` (the server checks delete for an edit, §3.2). Code, scope, app and tenant can't change. |
 | Disable or enable a role | Not available in the Portal | — | Ask a platform administrator. |
+
+## Share as PDF
+
+Read `references/share-as-pdf.md` before making a PDF or a Markdown handoff of a draft, and when the user says the Portal refused a step. It runs `scripts/handoff_pdf.py`.
+
+- **When** (P1): only when the user asks ("share this", "make it a PDF", "send this to my admin"). When the user reports the Portal refused a step, answer it, then offer the PDF in one line, once. Never check the user's permissions first.
+- **Same values** (P3): the spec is built from the draft in the conversation. Asked before there is a draft → the draft and the PDF in one reply.
+- **Requester** (P4): what the user said; otherwise the PDF keeps an empty **Requested by** field. Never ask just for the PDF.
+- **Where, fallbacks, one script** (P7–P9): in `references/share-as-pdf.md`. The script and that file are the same in `manage-data-access-control` and `manage-variables-secrets`.
+
+What fills the spec here:
+
+| Spec part | From this skill |
+| --- | --- |
+| `area` | "Roles & permissions" |
+| `ref` | The Role Code |
+| `title`, `subtitle` | "Create the {Role Name} role"; facts: the role code, the scope in words (platform role; app role in {app}; tenant role in {app} for {tenant}), the tenants, the number of permissions |
+| `who_can` | "Someone who can create roles in the Portal" |
+| At a glance | Intro: what the role is for, and "Giving the role to users or groups is not part of this request." Table **Permission** (`code`) · **Effect** (`effect`) · **What it lets them do**: one row per permission, then one per included role or ACL grant drafted (§1.1, §6.3) |
+| You'll need | `role` / `create` and `role-permission` / `create`, from a `platform` role assigned with no app and no tenant (app and tenant roles don't count on the admin screens); `role-permission` / `view` and `role_permission` / `view` to see the catalogue; `role` / `manage` for included roles and `acl` / `manage` for ACL grants, when drafted ("Permission reference", §1.1, §3.2) |
+| Not in the Portal | Only what the draft says the Portal can't do: disable or enable a role, erase a group's role, delete a group (§1.1). Never a user or group assignment (P6) |
+| Steps | **Open Role Administration:** `link` the Role Administration path (no host), `menu` the fallback path.<br>**Create the role:** `fields` the Role form rows (Role Code and App slug `code`; Scope and Tenant `choice`), each ⚠️ as that row's `warning`; the save-button warnings in `watch_out`; `expect` "Created successfully!".<br>**Add the permissions:** `table` **#** (`num`) · **Object Type** (`code`) · **Action** (`code`) · **Effect** (`effect`) · **What it lets them do**; `expect` the "Added {code} ({effect}) to {role code}" message filled in for row 1, e.g. `{"when": "After each press, e.g. row 1", "message": "Added invoice.view (allow) to invoice.approver"}`, the effect in lower case as the Portal sends it (`allow` or `deny`, §10.27), never a `{placeholder}`; the step-wide warnings in `watch_out`; the Assign Permission fallback paragraph, with its Effect warning, as `small_print`.<br>Then each optional step drafted, from "Optional steps" |
+| If something fails | "Failed to create Role" or "Failed to create role" (missing `role` / `create`, or a used code); "Please fix the form errors before submitting"; "Failed to create permission", or the server's message; "An error occurred" (Assign Permission); the messages of each optional step drafted (§1.1, §6.2) |
+| `changes_example` | "a different role code" |
+
+In the spec, codes use the `code` style: the draft's backtick rule is about chat and doesn't apply to the PDF. A secret, a token or a password never goes in it (P5).
 
 ## Tool: `config-item_roles-permissions`
 
@@ -251,6 +282,8 @@ Platform administration pairs, for permission tables and for "who can do what" w
 | --- | --- |
 | "draft a role for approvers", "set up a role that can …", "what should a support role have" | Draft workflow (one message) |
 | "how do I create a role / add a permission in the Portal" | Draft workflow, or the matching row of the Portal steps |
+| "share this", "make it a PDF", "send this to my admin", "I can't create roles myself" | Share as PDF; with no draft yet, the draft and the PDF in one reply (P1, P3) |
+| "the Portal says "Failed to create Role"", "I got a 403" | Explain the message from the draft's warnings, then one line offering the PDF, once (P1) |
 | "what is a role / claim / included role", "allow vs deny", "how do groups get roles" | Explain from the Mental model; no tool call |
 | "what roles do I have", "am I an admin" | `list_my_roles` |
 | "what can I do", "my permissions", "my claims" | `list_my_claims` |
