@@ -1,6 +1,6 @@
 ---
 name: manage-form
-description: Find, read, list, create, update, disable, publish and resolve Pivotly forms (config items of item_type form that lay out how one domain record renders) through the Pivotly MCP tool config-item_form. Use it whenever someone mentions a Pivotly form, a form layout, form sections or fields, a Form App form, or says things like create a form for service requests, add a status field to frm-service-request, make the client field a dropdown from pkl-clients, hide the notes section unless status is closed, place the checklist data extension on the form, which forms do we have, find the form with slug ..., publish the form, is the form published, what is live for this form, why does my Form App page show the old form, what will the user see on this form, resolve frm-service-request, disable that form, Validation failed INVALID, VALIDATION_FAILED, LEGACY_DEX_CONTROL, DUPLICATE_LAYOUT_ID, has no active publication - even when Pivotly isn't named.
+description: Find, read, list, create, update, disable, publish and resolve Pivotly forms (config items of item_type form that lay out how one domain record renders) through the Pivotly MCP tool config-item_form, with functional-area codes in area, a 12-column grid by default, the form editor control types, and a check of the target domain attributes before every save. Use it whenever someone mentions a Pivotly form, a form layout, form sections, fields or controls, or a Form App form, even without naming Pivotly, e.g. create a form for service requests, add a status field to frm-service-request, make the status a dropdown, make it two columns, put this form in the Sales area, the domain changed so fix the form, hide notes unless status is closed, which forms do we have, publish the form, is the form live, why does my Form App page show the old form, what will the user see, disable that form, why did my save fail, INVALID, VALIDATION_FAILED, FA_NOT_PUBLISHED, DUPLICATE_LAYOUT_ID.
 category: core
 ---
 
@@ -10,19 +10,20 @@ category: core
 
 # Manage Pivotly forms
 
-Section numbers (§) cite the internal Form REST API reference (revision 2026-10-21). That document is not shipped with this skill; everything needed to act is below.
+Section numbers (§) cite the internal Form REST API reference (revision 2026-11-04). `P1`–`P5` are this skill's own policies (rules, not platform facts). The reference is not shipped with this skill; everything needed to act is below.
 
 ## Safety / confirmation policy
 
-- **Only the MCP tool.** Every action goes through `config-item_form`. Never call the REST API directly, build URLs or use curl; REST paths below are citations only.
-- **Never handle credentials.** Never ask for, accept or send tokens, hosts, tenant ids or keys. The tenant comes from the MCP connection (`x-tenant-id` request header); request headers are not tool inputs.
+- **Only the MCP tools.** Forms are read and written only through `config-item_form`. P1 and P3 also read (never write) through `config-item_functional-area`, `config-item_domain` and `config-item_data-extension`. Never call the REST API, build URLs or use curl; REST paths below are citations only. Never ask for or send tokens, keys or hosts.
 - **Confirm every write.** `create`, `update`, `soft_delete` and `publish` each get their own ⚠️ Review card, and the call happens only after the user approves that card. One approval covers one call, never a chain.
 - **One stage, one gate; never advance a stage unasked.** Saving (`create`, `update`) and going live (`publish`) are separate stages. "Create a form" ends at the saved result: report it and *offer* publish. Even "create and publish it" said in one breath is two cards: the publish card comes after the save result is on screen and shows what was saved.
-- **Saving is not publishing.** A save changes only the stored definition. Pages and resolve read the **published copy**, which changes only when `publish` runs (§1, §9.1). Say so whenever you report a save.
-- **Never guess ids or slugs.** Use an `id` only when a tool result in this conversation returned it, and a slug only when the user stated it or a result returned it. If a name matches several forms, or none, ask; never pick one.
-- **Read before update.** Call `get` on the id in this conversation before any `update`: an `update` to an id that does not exist **creates** a new form with that id (§8.6).
-- **Resolve gaps before the card.** Ask for any missing value (slug, domain, attribute, section) first; the card shows the final payload, never a placeholder.
-- **Never retry a failed save unchanged.** Save failures are HTTP 500 but not transient (§4.4); fix the payload, show a new card, then call.
+- **Saving is not publishing.** A save changes only the draft. Pages and resolve read the **publication**, which changes only when `publish` runs (§1, §9.1). Say so whenever you report a save.
+- **Check the domain before the card (P3).** Before every `create` or `update` approval, and whenever the user changes `target_domain`, compare the form with the target domain's attributes and data extensions. **Never drop a field, slot, condition or output without the user's choice.**
+- **Validate before the card.** Only if the live tool lists `validate_schema`: run it on the exact `create` / `update` args, after P3 and before the card (see "validate_schema").
+- **Never guess ids, slugs or area codes.** Use an `id` only when a tool result in this conversation returned it, a slug only when the user stated it or a result returned it, and an `area` code only from `list_published` (P1). If a name matches several forms, or none, ask; never pick one.
+- **Read before update.** `get` the id in this conversation before any `update`: an update to an unknown id **creates** a new form with that id (§8.6).
+- **Resolve gaps before the card.** Ask for any missing value (slug, domain, attribute, section, picklist, area) first; the card shows the final payload, never a placeholder.
+- **Never retry a failed write unasked** (P5). Fix the payload, validate again, show a new card.
 - Every ⚠️ step renders the Review card with `show_widget`; Markdown only when that tool is unavailable or the call fails.
 
 ## Review card
@@ -40,47 +41,49 @@ Every ⚠️ step shows this card and waits for the reply. Never call the tool b
 
 | Source value | Say |
 |---|---|
-| entity `type` `field` | field `<label or attribute>` |
+| entity `type` `field` | field `<label, else attribute>` |
+| field `control` | the value as written, e.g. "`select` input" (P4) |
 | `pivotly:dex` | data-extension slot `<dex_slug>` |
 | `action` / `action_group` | action `<action_slug>` / action group |
 | `pivotly:record_header`, `pivotly:action_bar`, other `pivotly:` widgets | the widget name in words (record header, action bar, …) |
 | `layout:divider` / `layout:spacer` | divider / spacer |
-| section `cols`, layout `default_columns` | `<n>` columns |
+| section `cols`, layout `default_columns` | `<n>` columns (§6.4) |
 | field `required: true` | required |
-| field `visible: false` | hidden by default |
-| field `enabled: false` | locked |
-| field `picklist.slug` | picks from `<slug>` |
-| field `source_locked: true` | display-only |
-| field `source_attribute` | shows column `<source_attribute>` |
-| field `format` | display hints (stored, not applied) |
-| field `constraints` | value rules (stored, not enforced) |
-| `form_type` `entry` / `edit` / `detail` | the doc's term: entry / edit / detail form |
-| `data_source.source_type` `domain` / `data_view` | reads records from domain `<slug>` / from data view `<slug>` |
-| rule `logic` `all` / `any` / `expression` | when all conditions match / when any condition matches / when the expression matches |
-| output `visible` / `required` / `enabled` | show or hide / make required / unlock or lock |
-| output `clear_value: true` | clears the value |
-| output `picklist` | switches the picklist to `<slug>` |
-| `enabled: false` on the item | disabled |
+| field `visible: false` | hidden |
+| field `enabled: false` | read-only (`enabled` replaces the retired `read_only`, opposite value, §6.5.2) |
+| field `picklist.slug` | options from `<slug>` |
+| field `default_value` | default `<value>` (stored only) |
+| field `source_attribute` | value read from `<source_attribute>` |
+| field `format` / `constraints` | display hints / value rules (stored, read by nothing, §6.6) |
+| `form_type` `entry` | entry form · opens as a new record |
+| `form_type` `edit` / `detail` | edit / detail form · edits the record |
+| `data_source.source_type` `domain` / `data_view` | record source: domain `<slug>` / data view `<slug>` |
+| `area` | areas `<code>, …` |
+| rule `logic` `all` / `any` / `expression` | when all conditions match / when any matches / when the expression matches |
+| output `visible` / `required` / `enabled` | show or hide / require / editable or read-only |
+| item `enabled: false` | disabled |
 
-`control`, condition `op` (`eq`, `in`, `is_null`, …), action `variant` and `ineligible_behavior`, and action group `source` are shown as the doc's term.
+`source_locked`, output `clear_value` and output `picklist`, condition `op`, action `variant`, `color` and `ineligible_behavior`, and action group `source` are shown as the doc's term and value: the doc doesn't explain them in plain words.
 
 **Icon:** form → `ti-forms` (Tabler outline).
 
 **Summary column headers:**
-- `create` and `update` → "Section · field" | "Type · options". **One row per section and one row per entity, in layout order**: a section row first (left: section `title`, else `name`; right: "Section · `<cols>` columns · `<n>` entities"), then one row for each of its entities (left: the entity `label`, else `attribute`, else `name`; right: the plain type and flags, e.g. "Field `status` · required · picks from pkl-status", "Data-extension slot dex-completion-checklist", "Action act-close-request"). Client rules follow as rows "Rule `<slug>`" | "When status `eq` closed → section Notes: show".
-- On `update`, add ` · new`, ` · changed` or ` · removed` to each row that differs from the stored definition, and list removed sections and entities too.
+- `create` and `update` → "Section · field" | "Type · options". **One row per section and one per entity, in layout order**: a section row first (left: section `title`, else `name`; right: "Section · `<cols>` columns · `<n>` entities"), then one row per entity (left: `label`, else `attribute`, else `name`; right: plain type and flags, e.g. "Field `status` · `select` input · required · options from pkl-request-status", "Data-extension slot dex-completion-checklist", "Action submit_for_approval"). Client rules follow as rows "Rule `<slug>`" | "When status `eq` closed → section Checklist: show".
+- On `update`, add ` · new`, ` · changed` or ` · removed` to each row that differs from the stored draft, and list removed sections and entities too.
 - `soft_delete` and `publish` → "Setting" | "Value".
 
 **Visible part per operation:**
 
 | Operation | Title · subtitle | Settings line | Warning line | Proceed button |
 |---|---|---|---|---|
-| `create` | `name` · "New form · {description or slug}" | "{form_type} form · for {target_domain} · {n} sections · {n} client rules" | "Not published yet. The slug {slug} is permanent: it cannot change and stays taken even after disable." | Create form ↗ |
-| `update` | `name` · "Update · version {v} → {v+1}" | as create | "Replaces the whole stored definition. The published copy does not change until you publish again." | Update form ↗ |
-| `soft_delete` | `name` · "Disable · version {v} → {v+1}" | — | "Only disables the saved form. Its published copy stays live, and there is no unpublish." | Disable form ↗ |
-| `publish` | `name` · "Publish · version {v}" | "Replaces the published copy{, published version {p}} with version {v}" | "Pages and resolve use this copy at once. There is no unpublish." | Publish form ↗ |
+| `create` | `name` · "New form · {description or slug}" | "{form_type} form · for {target_domain} · {default_columns} columns · {n} sections · {n} client rules{ · areas {codes}}" | "Not published yet. The slug {slug} is permanent: it can't change and stays taken after disable." | Create form ↗ |
+| `update` | `name` · "Update · version {v} → {v+1}" | as create | "Replaces the whole saved draft. The publication doesn't change until you publish again." | Update form ↗ |
+| `soft_delete` | `name` · "Disable · version {v} → {v+1}" | — | "Only disables the draft. Its publication stays and still resolves; there is no unpublish." | Disable form ↗ |
+| `publish` | `name` · "Publish · version {v}" | "Replaces the publication{, now version {p}} with saved version {v}" | "Pages and resolve use this copy at once. There is no unpublish." | Publish form ↗ |
 
-`soft_delete` rows: Slug, Current version, Enabled now → after (Yes → No). `publish` rows: Slug, Saved version, Currently published version (from `get_publication`, or "never published"), Enabled.
+When the user chose to keep references the domain doesn't have (P3), add to the `create` / `update` warning line: "{fields} aren't attributes of {target_domain}: they show no value." When `validate_schema` passed, add one muted line from its `not_checked`, e.g. "Checked before saving · area codes, slug uniqueness and references are checked when it saves".
+
+`soft_delete` rows: Slug, Current version, Enabled now → after (Yes → No). `publish` rows: Slug, Saved version, Published version now (from `get_publication`, or "never published"), Enabled.
 
 **HTML card** (the `widget_code` for `show_widget`; theme colors only through CSS variables, font weights 400/500 only; one header pair, then one summary row pair per section, entity and rule). Keep the `<style>` block and the closing `<script>` exactly as written; fill only the `{…}` parts:
 ```html
@@ -119,7 +122,7 @@ Every ⚠️ step shows this card and waits for the reply. Never call the tool b
   </div>
 </div>
 <details class="rc-panel"><summary>All settings</summary>
-  <p class="rc-group">{Group: Identity, Record source, Layout, Client rules}</p>
+  <p class="rc-group">{Group: Identity, Record source, Layout, Client rules, Domain check}</p>
   <div class="rc-kv"><span class="k">{Label}</span><span>{plain value, or <code>exact_id</code>}</span></div>
 </details>
 <details class="rc-panel"><summary>Markdown preview</summary>
@@ -138,7 +141,7 @@ document.querySelectorAll('.rc-json').forEach(function(el){
 });
 </script>
 ```
-- **All settings:** every other value, nothing left out, one label | value row each, grouped: Identity (slug, name, description, full_path, parent_item_id, enabled, form_type, process_slug), Record source (`target_domain`, `data_source`), Layout (`layout_type`, `default_columns`, `action_bar_position`, then each section and its entities in order with every key they set: control, default, picklist slug, parameters and `record_label_attribute`, grid position, `format` and `constraints` sub-keys, `source_attribute`, `source_locked`, action keys), Client rules (one row per rule and output, `clear_value` and output `picklist` included).
+- **All settings:** every other value, nothing left out, one label | value row each, grouped: Identity (slug, name, description, full_path, parent_item_id, enabled, area, acl_required, form_type, process_slug), Record source (`target_domain`, `data_source`), Layout (`layout_type`, `default_columns`, `action_bar_position`, then each section and its entities in order with every key they set: control, default, picklist slug, parameters and `record_label_attribute`, grid position, `format` and `constraints` sub-keys, `source_attribute`, `source_locked`, action keys), Client rules (one row per rule and output, `clear_value` and output `picklist` included), Domain check (P3: "every field is an attribute of {domain}", or the references the user chose to keep).
 - **Markdown preview:** rendered tables with exact names in `<code>`: one for layout entities (section `id`, then every key any entity in the payload sets, in this order: `id`, `name`, `type`, `attribute`, `dex_slug`, `label`, `control`, `required`, `visible`, `enabled`, `default_value`, `picklist`, `format`, `constraints`, `source_attribute`, `source_locked`, `action_slug`, `variant`, `color`, `ineligible_behavior`, `source`, `col`, `row`, `col_span`, `row_span`, then any other key), one for sections (`id`, `name`, `title`, `cols`), one for `client_rules` (`slug`, `logic`, `expression`, conditions, output with `target_type`, `target_id`, `visible`, `required`, `enabled`, `clear_value`, `picklist`), one key | value table for the remaining keys. "—" for unset.
 - **JSON:** the exact `{ "operation", "args" }` that will be sent. It stays folded away until the user opens it.
 
@@ -158,227 +161,298 @@ On request: settings as a two-column Markdown table (Setting | Value), markdown 
 
 ## Mental model
 
-- A **form** is a versioned config item (`item_type` `form`) that lays out how one domain record renders: `cfg_data.layout.sections[].fields[]` places fields, widgets and data-extension slots on a grid; `cfg_data.client_rules[]` show, hide, require, lock or clear sections and fields from other values; `cfg_data.data_source` and `cfg_data.target_domain` say where an existing record is read from and which domain the form belongs to.
-- Identity: `id` (UUID, platform-generated) or `slug` (unique across every config item of every type, permanent; convention `frm-`, not enforced).
-- Lifecycle: create (version 1) → update (version +1 each save) → **publish** (validates the saved definition and copies it into the form's single published copy) → resolve (reads only the published copy). Disable (`soft_delete`) sets `enabled` false and nothing else.
-- **There is one published copy per form, no publication history and no unpublish.** Publishing again replaces it. Disabling the form does **not** withdraw its published copy: pages and resolve keep using it (§8.7, §10.1).
-- **Who uses a form.** A Form App page names a form by slug in its render settings, authored with the app page skill (`config-item_app-page`). The form **must be published** before a page uses it: a page whose form is not published fails at resolve with 404. **Publishing an app or an app page neither publishes nor checks the forms it names**; publish each form with this tool (§1, §9.1, §14).
-- **The Portal form editor** writes keys the platform stores without checking: `format`, `constraints`, `source_attribute` and `source_locked` on fields, and `clear_value` and `picklist` on client-rule outputs. They are accepted and stored as sent, and returned by every read (§6.6, §6.7.2, §14).
+- A **form** is a versioned config item (`item_type` `form`) whose `cfg_data` lays out one domain record: `layout.sections[].fields[]` places fields, data-extension slots, widgets and actions on a grid; `client_rules[]` show, hide, require or lock sections and fields from other values; `target_domain` names the domain the form edits and `data_source` an optional record source (§6).
+- **Identity:** `id` (UUID, platform-generated) or `slug` (unique across every config item of every type, disabled ones included; permanent; convention `frm-`, not enforced) (§6.1).
+- **Lifecycle:** create a **draft** (version 1) → update (version +1 on every save) → **publish** (re-validates the last saved draft and writes it as the form's **publication**) → **resolve** (reads only the publication) (§1, §9.1, §10).
+- **One publication per form, no history, no unpublish.** A new publish replaces it. Disabling (`soft_delete`) only sets `enabled` false: the publication stays and still resolves (§8.7, §10.1).
+- **Who uses a form.** A Form App page names a form by slug (authored with the manage-app-page skill). The form **must be published** first: publishing an app or app page neither publishes nor checks the forms it names, and a page whose form has no publication fails when the form is resolved (§9.1 notes, §14).
+- **The platform never checks references** (§6.9): not the target domain, not a field's `attribute`, not picklists, data extensions or actions (format only). P3 does the attribute check before every save.
 - **Not in this tool:**
-  - **Submitting a filled form.** Records are written through the transact-core-data skill, not here (§1, §14).
-  - **Resolving for an existing record id.** Only a new, empty record can be resolved here (`resolve`).
-  - **Process-bound forms** (page bindings of type `pe_selection`, resolved per process stage): out of scope for now. Say so and stop.
+  - **Submitting a filled form.** No forms endpoint accepts record values; records are written through the core-data record write (the transact-core-data skill), which applies none of the form's `required`, `visible` or `enabled` flags (§1, §14).
+  - **Resolving for an existing record** (§10.3). Only a new, empty record can be resolved here (`resolve`).
+  - **Changing the domain itself** (its attributes): the manage-domain skill.
 
 ## Prerequisites
 
-- The Pivotly MCP connection is set up and authorized. The caller needs the `form` permission verb for the call: `list` (filter, list), `view` (get, get_by_slug, get_publication), `create`, `change` (update), `delete` (soft_delete), `publish`, and `resolve` or `view` (resolve). A missing verb returns 403 `{"error":"Authorization failed. You don't have access to perform this action."}` (§3.2).
-- A 401 (`Missing bearer token`, `Token validation failed`, `USER_NOT_IN_IAM`, …) or 500 `Failed to check authorization via …` is a connection problem: tell the user to reconnect or check the connection; don't retry with other inputs.
+- The Pivotly MCP connection is set up and authorized. A 401 (`Missing bearer token`, `Token validation failed`, `USER_NOT_IN_IAM`, …) is a connection problem: tell the user to reconnect; don't retry with other inputs.
+- Each operation needs one permission (action) on object type `form`, given in its tool section (§3.4); `validate_schema` needs none: it makes no call. A 403 with the bare body `{"error":"Authorization failed. You don't have access to perform this action."}` means that permission is missing: tell the user which `form` permission the call needs (e.g. `form` / `publish`); no retry (P5).
 
 ## Tool: `config-item_form` (Pivotly MCP server)
 
-Side effects: `filter`, `get_by_slug`, `get`, `list`, `get_publication` and `resolve` are read-only. `create`, `update` and `soft_delete` save ⚠️ (Review card first); `publish` makes the saved definition live ⚠️ (its own Review card, after the save result). There is no dry-run operation.
+Side effects: `filter`, `get_by_slug`, `get`, `list`, `get_publication`, `resolve` and `validate_schema` are read-only. `create`, `update` and `soft_delete` save ⚠️ (P3, `validate_schema`, then the Review card); `publish` makes the saved draft live ⚠️ (its own Review card, after the save result).
 
 | Input | Type | Required | Notes |
 |---|---|---|---|
-| `operation` | string enum `filter` \| `get_by_slug` \| `get` \| `list` \| `create` \| `update` \| `soft_delete` \| `publish` \| `get_publication` \| `resolve` | yes | |
-| `args` | object | no (omitted = `{}`) | The operation's fields below. Unknown keys are rejected. |
+| `operation` | string enum `filter` \| `get_by_slug` \| `get` \| `list` \| `create` \| `update` \| `soft_delete` \| `publish` \| `get_publication` \| `resolve` \| `validate_schema` | yes | |
+| `validate_schema_as` | string enum `create` \| `update` | with `validate_schema` only | Required for `validate_schema`; not allowed with any other operation. |
+| `args` | object | no (omitted = `{}`) | The operation's keys below. Unknown keys are refused. |
 
-**Result:** the raw API response, prefixed by `upstream_status: <n>`. A failure comes back flagged as an error with the whole body: always read `error`, `status`, `message`, `error_code` and `details`. Input the tool itself refuses comes back as an error starting `invalid input:` with each problem's path and rule (e.g. `args.data.cfg_data.layout.sections.0.fields.0.type: LEGACY_DEX_CONTROL: …`); nothing was sent. Fix it and show a new card.
+**Result:** the raw API response (envelope in Shared mechanics). The listing has no output schema: the shapes below come from the reference. A failure comes back flagged as an error with the whole body: read `status`, `message`, `error_code` and `details`. Input the tool refuses before the call names each problem's path (e.g. `args.data.slug`); nothing was sent. The exact wording of those refusals isn't documented: read the text.
 
-### `filter` — exact column filters (§8.1)
+### `filter` — exact column filters (§8.1, §5.1)
 
 | `args` key | Type | Required | Notes |
 |---|---|---|---|
 | `itemType` | const `"form"` | yes | |
-| `id`, `createdBy`, `modifiedBy`, `parentItemId` | string | no | Exact match; a non-UUID fails 500. |
+| `id`, `parentItemId`, `createdBy`, `modifiedBy` | string (UUID) | no | Exact match; checked as a UUID before the call. |
 | `slug`, `name`, `description`, `fullPath` | string | no | Exact, case-sensitive. |
-| `version`, `depth` | number | no | Exact match. |
-| `enabled`, `isDeleted` | boolean, or `"true"` / `"false"` / `"1"` / `"0"` (any case) | no | |
-| `page` | integer ≥ 1 | no | **1-based**, default `1`. |
-| `limit` | integer ≤ 100 | no | Default `25`; `0` returns `[]`; negative fails 500. |
+| `version`, `depth` | number (whole) | no | Exact match; checked before the call. |
+| `enabled`, `isDeleted` | boolean | no | JSON boolean only; text forms are refused. |
+| `page` | number, integer ≥ 1 | no | **1-based**, default `1`. |
+| `limit` | number, integer 0–100 | no | Default `25`; `0` returns `[]`; negative refused before the call. |
 
-Output: `data` is a bare array of read records (no `pagination`, no ordering). Disabled forms included. Errors: 500 `Failed to fetch config items by columns`.
+Output: `data` is a bare array of read records, no `pagination`, no order guarantee; disabled forms included. Errors: 500 `Failed to fetch config items by columns`. Permission: `form` / `list`.
 
 Example: `{ "operation": "filter", "args": { "itemType": "form", "slug": "frm-service-request" } }`
 
-### `get_by_slug` — read by slug (§8.2)
+### `get_by_slug` — read the draft by slug (§8.2)
 
-`args.slug` (string, required). Output: one read record, `message` `Config item retrieved successfully`. Errors: 404 `form with slug "<slug>" not found`; 500 `Failed to fetch config item by slug`.
+`args.slug` (string, 1–100, exact, required). Output: one read record, `message` `Config item retrieved successfully`. Errors: 404 `form with slug "<slug>" not found`; 500 `Failed to fetch config item by slug`. Permission: `form` / `view`.
 
-### `get` — read by id (§8.3)
+### `get` — read the draft by id (§8.3)
 
-`args.id` (UUID, required). Output: one read record. Errors: 404 `Config item not found`; 404 `Config item type mismatch: expected form, got <type> not found`; 500 `Failed to fetch config item` (not a UUID, or a read failure).
+`args.id` (UUID, required). Output: one read record. Errors: 404 `Config item not found`; 404 `Config item type mismatch: expected form, got <item type> not found`; 500 `Failed to fetch config item`. Permission: `form` / `view`.
 
-### `list` — paginated, sorted, searchable (§8.4)
+### `list` — paginated, sorted, searchable (§8.4, §5.2)
 
 | `args` key | Type | Required | Default | Notes |
 |---|---|---|---|---|
-| `fetchType` | `paginated` \| `list` | no | `paginated` | `list` returns every match; `page` / `pageSize` are then not sent. |
-| `page` | integer ≥ 0 | no | `0` | **0-based** here. |
-| `pageSize` | integer 1–100 | no | `25` | |
-| `slugContains` | string | no | | Case-insensitive substring of `slug`; `%` and `_` are wildcards. |
+| `fetchType` | `paginated` \| `list` | no | `paginated` | `list` returns every match; `pagination.page` and `page_size` come back `null`. |
+| `page` | number, integer ≥ 0 | no | `0` | **0-based** here. |
+| `pageSize` | number, integer 1–100 | no | `25` | |
+| `slugContains` | string | no | | Case-insensitive substring of `slug`; `%` and `_` are wildcards; `""` = no filter. |
 | `search` | string | no | | Case-insensitive substring of `name` or `slug`; same wildcards. |
-| `sortModel` | array of `{ "field", "sort": "asc" \| "desc" }` | no | `createdAt` desc | Structured, not a JSON string; the tool JSON-encodes it. |
-| `filterModel` | array of `{ "field", "operator", "value"? }`, or `{ items?, logicOperator?, quickFilterValues?, quickFilterLogicOperator? }` | no | | Structured, not a JSON string; the tool JSON-encodes it. Grammar in Shared mechanics. |
+| `sortModel` | array of `{ "field", "sort": "asc" \| "desc" }` (both required) | no | `createdAt` desc | Applied in order; structured, the tool JSON-encodes it. `field` is a read-record key (list in Shared mechanics). |
+| `filterModel` | array of items, or `{ items?, logicOperator?, quickFilterValues?, quickFilterLogicOperator? }` | no | | Structured, the tool JSON-encodes it. Grammar in Shared mechanics. |
 
-Output: `data` array of read records plus `pagination` `{ "page", "page_size", "total_records" }`. Errors: 500 `Failed to fetch config items`.
+Output: `data` array of read records plus `pagination` `{ "page", "page_size", "total_records" }`. Errors: 500 `Failed to fetch config items` (also a filter value of the wrong type for its field). Permission: `form` / `list`.
 
 Example: `{ "operation": "list", "args": { "search": "service", "sortModel": [{ "field": "name", "sort": "asc" }] } }`
 
 ### `create` ⚠️ (§8.5)
 
-Side effect: inserts a new form; it is **not published**. Review card first.
-
-| `args.data` key | Type | Required | Notes |
-|---|---|---|---|
-| `slug` | string | yes | `^[a-z][a-z0-9_-]{0,127}$` (≤ 128), not starting with `sys_`, unused by every config item. Convention `frm-`. Permanent. |
-| `item_type` | string | yes | Exactly `"form"`. |
-| `cfg_data` | object | yes | `{}` is valid; every key sent must pass "cfg_data rules". |
-| `name` | string ≤ 255 | no | Absent or `""` → the slug. |
-| `description` | string ≤ 1000 or null | no | |
-| `parent_item_id` | UUID | no | Existence not checked. |
-| `full_path` | string ≤ 500 | no | Absent or `""` → the slug. |
-| `enabled` | boolean or null | no | Absent or `null` → `true`. |
-| `version` | positive integer | no | Ignored (server-set); don't send it. |
-| `id` (and `args.parameters.id`) | | never send | Refused: `ID should not be provided for creation. Use PATCH for updates.` |
-
-Output 201: `data` is the save record (snake_case), `meta` `{ "action": "insert", "id", "slug", "version": 1, "item_type": "form" }`, `message` `success`. Keep `meta.id`. Not idempotent: a repeat fails `23505`.
-
-Example: `{ "operation": "create", "args": { "data": { "slug": "frm-service-request", "item_type": "form", "name": "Service request", "cfg_data": { "target_domain": "service_requests", "form_type": "edit", "layout": { "layout_type": "form", "sections": [ { "id": "s_main", "name": "main_section", "fields": [ { "id": "f_title", "name": "title_field", "type": "field", "attribute": "title", "label": "Title", "required": true } ] } ] } } } } }`
-
-### `update` ⚠️ (§8.6)
-
-Side effect: replaces the stored definition, version +1. The published copy does not change. Review card first.
+Side effect: inserts a new **draft**; it is **not published**. P3, `validate_schema`, then the Review card. Permission: `form` / `create`.
 
 | `args` key | Type | Required | Notes |
 |---|---|---|---|
-| `id` | string (UUID) | yes | From a result in this conversation. |
-| `data.slug` | string | yes | The stored slug (it cannot change). |
-| `data.item_type` | string | yes | `"form"`. |
-| `data.cfg_data` | object | yes | The **complete** definition: it replaces the stored one wholesale. |
-| `data.name` | string ≤ 255 | no | Absent keeps; blank fails `REQUIRED` at `$.name`. |
-| `data.description` | string ≤ 1000 or null | no | Absent keeps; blank or `null` clears. |
-| `data.parent_item_id` | UUID | no | Absent keeps; cannot be cleared. |
-| `data.full_path` | string ≤ 500 | no | Absent keeps; blank fails `23502`. |
-| `data.enabled` | boolean | no | Absent keeps; `true` re-enables; `null` fails `23502`. |
-| `data.version` | positive integer | no | Ignored (no version check); don't send it. |
-| `data.id`, `parameters.id` | UUID | no | Must equal `args.id` exactly (same letter case). |
+| `data.slug` | string, 1–255 | yes | Saved only if it matches `^[a-z][a-z0-9_-]{0,127}$` and doesn't start with `sys_`; unused by every config item. Convention `frm-`; keep it ≤ 100 characters (Pitfalls). Permanent. |
+| `data.item_type` | string | yes | Exactly `"form"`. |
+| `data.cfg_data` | object | yes | `{}` is valid; every key sent must pass "cfg_data rules". New forms carry `layout.default_columns: 12` (P2). |
+| `data.name` | string ≤ 255 | no | Absent or `""` → the slug. |
+| `data.description` | string ≤ 1000, or null | no | |
+| `data.parent_item_id` | string (UUID) | no | Existence not checked. |
+| `data.full_path` | string ≤ 500 | no | Absent or `""` → the slug. |
+| `data.enabled` | boolean or null | no | Absent or `null` → `true`. |
+| `data.area` | array of strings | no | Functional-area **codes** (P1); stored de-duplicated and sorted, blanks dropped. Absent → `[]`. |
+| `data.acl_required` | boolean | no | `false` or absent only: `true` → 400 `ACL_MANAGE_GRANT_REQUIRED`. Leave it out. |
+| `data.version` | integer ≥ 1 | no | Ignored (the server writes 1); don't send it. |
+| `data.id`, `parameters.id` | string (UUID) | never send | Refused: `ID should not be provided for creation. Use PATCH for updates.` |
 
-Output 200: save record; `meta.action` `update`, or `insert` when the id was unknown (a new form was created). Last writer wins; no version check.
+Output 201: `data` is the write record (snake_case), `meta` `{ "id", "slug", "action": "insert", "version": 1, "item_type": "form" }`, `message` `success`. Keep `meta.id`. Not idempotent: a repeat fails 409 `23505`.
+
+Example: `{ "operation": "create", "args": { "data": { "slug": "frm-service-request", "item_type": "form", "name": "Service request", "cfg_data": { "target_domain": "service_request", "form_type": "edit", "layout": { "layout_type": "form", "default_columns": 12, "sections": [ { "id": "s_details", "name": "details", "title": "Details", "cols": 12, "fields": [ { "id": "i_status", "name": "status_field", "type": "field", "attribute": "status", "label": "Status", "control": "select", "required": true, "picklist": { "slug": "pkl-request-status", "parameters": [] } } ] } ] } } } } }`
+
+### `update` ⚠️ (§8.6)
+
+Side effect: replaces the saved draft, version +1. The publication doesn't change. P3, `validate_schema`, then the Review card. Permission: `form` / `change`, plus the `acl_required` rules when that flag changes.
+
+| `args` key | Type | Required | Notes |
+|---|---|---|---|
+| `id` | string (UUID) | yes | From a result in this conversation. An unknown id **creates** a form (`meta.action` `insert`). |
+| `data.slug` | string | yes | The stored slug (it can't change). |
+| `data.item_type` | string | yes | `"form"`. |
+| `data.cfg_data` | object | yes | The **complete** definition: it replaces the stored one whole. |
+| `data.name` | string ≤ 255 | no | Absent keeps; blank fails 400 `INVALID` (`REQUIRED` at `$.name`). |
+| `data.description` | string ≤ 1000, or null | no | Absent keeps; `null` or blank clears. |
+| `data.parent_item_id` | string (UUID) | no | Absent keeps; can't be cleared. |
+| `data.full_path` | string ≤ 500 | no | Absent keeps; blank fails 409 `23502`. |
+| `data.enabled` | boolean or null | no | Absent keeps; `true` re-enables; `null` fails 409 `23502`. |
+| `data.area` | array of strings | no | Codes (P1). An array replaces the stored list, `[]` clears it, absent keeps it. The stored codes are re-checked on every save. |
+| `data.acl_required` | boolean | no | Absent or the stored value changes nothing; a change can be refused with 403. Leave it out unless the user asks. |
+| `data.version` | integer ≥ 1 | no | Ignored (no version check, last write wins); don't send it. |
+| `data.id`, `parameters.id` | string (UUID) | no | Must equal `args.id` exactly (same letter case). |
+
+Output 200: write record; `meta.action` `update` (`insert` with `version` 1 when the id was unknown).
 
 ### `soft_delete` ⚠️ (§8.7)
 
-`args.id` (required); `args.data` optional (`cfg_data`, `slug`, `name`, `description`, `parent_item_id`, `full_path` are merged as in update; `item_type`, `id`, `enabled`, `version` and `parameters.id` are ignored). Side effect: `enabled` false, version +1. The form stays readable and listed, its slug stays taken, and **its published copy stays live**: `publish`, `get_publication` and `resolve` keep working. Without `cfg_data`, the stored definition is validated again and can fail `INVALID`. Errors: 404 `Config item not found`; 409 `Config item '<id>' is already deleted`.
+`args.id` (required); `args.data` optional: `cfg_data` (replaces whole), `slug` (must be the stored one), `name`, `description`, `parent_item_id`, `full_path`, `area` and `acl_required` apply as in update; `enabled`, `item_type`, `version`, `id` and `parameters.id` are ignored. Side effect: `enabled` false, version +1. The form stays readable and listed, its slug stays taken, and **its publication stays**: `publish`, `get_publication` and `resolve` keep working. The save re-validates the stored `cfg_data` and `area`: a form that fails the current rules, or holds an area code no longer published, **can't be disabled** until fixed in the same call (`area: []` or a corrected `cfg_data`). Without `cfg_data`, the call re-saves the copy it read just before, overwriting an update that commits in between. Errors: 404 `Config item not found`; 409 `Config item '<id>' is already deleted`; save errors as in update. Disabling twice succeeds (version +1 each time). Permission: `form` / `delete`, plus the same `acl_required` rules when the body changes the flag.
 
 ### `publish` ⚠️ (§9.1)
 
-`args.slug` (required). Validates the **saved** definition again and replaces the form's single published copy. A disabled form publishes too. Output 200: `data` `{ form_slug, version, domain, data_source_type, data_source_slug, published_at, component_manifest: { domains, data_views, picklists, data_extensions, actions, templates } }`, `message` `Form "<slug>" published.`. Ignore `meta.publisher`. Errors: 404 `NOT_FOUND` `Form "<slug>" not found.`; 400 `VALIDATION_FAILED` `Form validation failed.` with every problem in `details[]` (same sub-codes as save).
+`args.slug` (required). Publishes the **last saved draft**: unsaved edits are not published, and no older version can be chosen. Re-validates the stored draft with the save rules and replaces the form's single publication. A disabled form publishes too. Nothing it names (domain, picklists, data extensions, data views, actions) is checked. Output 200: `data` `{ form_slug, version, domain, data_source_type, data_source_slug, published_at, component_manifest: { actions, domains, picklists, templates, data_views, data_extensions } }`, `message` `Form "<slug>" published.`. Ignore `meta.publisher`. Warnings don't block it; they are only in the publication's `validation_result` (`get_publication`). Errors: 404 `NOT_FOUND` `Form "<slug>" not found.`; 400 `VALIDATION_FAILED` `Form validation failed.` with every problem in `details[]` (same sub-codes as save). Permission: `form` / `publish`.
 
-### `get_publication` — the published copy (§10.1)
+### `get_publication` — the publication (§10.1)
 
-`args.slug` (required). Output 200: the published record (`form_slug`, `version`, `cfg_item_version`, `published_at`, `published_by`, `form_cfg`, `component_manifest`, `validation_result`, …), `message` `Form publication retrieved`; or `data: null`, `message` `Form has no active publication`, when the form was never published (or does not exist). Compare `version` with the saved form's `version` to tell whether saved changes are unpublished. `validation_result.warnings[]` holds publish-time warnings (`DEX_HAS_ATTRIBUTE`).
+`args.slug` (required). Output 200: the publication (`form_slug`, `version`, `cfg_item_version`, `name`, `description`, `domain`, `data_source_type`, `data_source_slug`, `form_type`, `published_at`, `published_by`, `cfg_item_id`, `form_cfg`, `component_manifest`, `validation_result`, …), `message` `Form publication retrieved`; or `data: null`, `message` `Form has no active publication`, when it was never published (or doesn't exist). It keeps returning the last publication after edits or disable. `validation_result.warnings[]` holds publish-time warnings (e.g. `DEX_HAS_ATTRIBUTE`). Errors: 500 `Failed to fetch form publication`. Permission: `form` / `view`.
 
 ### `resolve` — what a new record's form looks like (§10.2)
 
-`args.slug` (required). Resolves the **published** copy against an empty record; no other input is possible (the tool sends no body). Output 200: `data` `{ form_slug, target_domain, record: {}, form, field_state, meta }`:
-- each `field` entity in `form` gains `visible` (default `true`), `required` (default `false`), `enabled` (default `true`) and `picklist` (the binding plus `source_type`, `label_attribute`, `value_attribute`, `description_attribute`, `parameters`, `values`, or `null`); its other keys (`format`, `constraints`, `source_attribute`, `source_locked`, …) come back unchanged; `field_state` repeats the four by attribute;
-- static picklists list all options; dynamic ones (`domain_query`, `data_view`) give none for an empty record;
-- each `pivotly:dex` slot gains `active`, `visible`, `enabled`, `required` and `resolved_dex`; an unresolvable data extension sets `resolution_status` `unresolved` or `invalid` and never fails the call;
-- `client_rules` come back unchanged (resolve does not evaluate them);
-- `data.meta.warnings[]` lists picklists that could not be resolved (`STATIC_PICKLIST_RESOLVE_FAILED`, `PICKLIST_CURRENT_VALUE_RESOLVE_FAILED`). Ignore `meta.function`.
+`args.slug` (required). Permission: `form` / `resolve` or `view` (either is enough). Resolves the **publication** against an empty record; no other input is possible. Output 200: `data` `{ form, meta, record: {}, form_slug, field_state, target_domain }`, `message` `Form "<slug>" resolved.`:
+- each `field` entity with a non-blank `attribute` gets its effective `visible` (default `true`), `required` (default `false`), `enabled` (default `true`) and `picklist`: its own binding, else the target domain's default picklist for the attribute, else `null`; a resolved binding adds `source_type`, `label_attribute`, `value_attribute`, `description_attribute` and `values` `[{ value, label, description }]`; `field_state` repeats the four by attribute (last field wins);
+- `static` picklists list all options; `domain_query` and `data_view` give `[]` for an empty record; `workflow`, `script` give `[]`;
+- each `pivotly:dex` slot gains `active`, `visible`, `enabled`, `required` and `resolved_dex`; an unknown, disabled or malformed data extension sets `resolution_status` `unresolved` or `invalid` and never fails the call;
+- `client_rules` and every other key come back unchanged (the client evaluates rules);
+- `data.meta.warnings[]` lists picklists that couldn't be resolved (`STATIC_PICKLIST_RESOLVE_FAILED`). Ignore the outer `meta.function`.
 
-Errors: 404 `Form "<slug>" has no active publication. Publish the form first. not found` (never published); 500 with a storage `error_code` when a published `visible`/`required`/`enabled` value is not a boolean.
+Errors: 404 `Form "<slug>" has no active publication. Publish the form first. not found`; 400 `22P02` `invalid input syntax for type boolean: "<value>"` when a published field flag isn't a boolean word. Resolving for an **existing record id** is not offered by this tool; say so instead of improvising.
 
-Resolving against an **existing record id** is not offered by this tool; say so instead of improvising.
+## validate_schema — check a save before the card
+
+Read-only: calls nothing upstream, so it needs no `form` permission; writes nothing, needs no confirmation, crosses no stage. It runs exactly the input checks of the operation named in `validate_schema_as` on the `args` that operation would be sent.
+
+| Input | Type | Required | Notes |
+|---|---|---|---|
+| `operation` | `"validate_schema"` | yes | |
+| `validate_schema_as` | `create` \| `update` | yes | The operation whose checks run. |
+| `args` | object | yes | **Exactly** the args `create` / `update` will be sent. |
+
+- **Only if the live tool lists it.** Check the tool's `operation` enum as the client shows it now, never this text. If `validate_schema` isn't there, or a call is refused because `operation` doesn't accept it, skip every validation step for the rest of the conversation and go straight to the Review card. Never report that as a payload problem.
+- **Passed** (the result text starts with `validation: passed`): show the Review card for the same args, with one muted line from `not_checked`.
+- **Rejected** (an error listing each issue with its path, e.g. `operation "create": args.data.slug: …`): no card. Fix **mechanical** issues yourself (a documented default, your own type or format mistake, a duplicate id you made up). A fix that changes **a value the user gave, or what they asked for** (renaming their slug, dropping a field, changing a control) is asked first: show the issue and the proposed change in plain words and wait. Ask for values only the user knows. Then validate again. After 3 failed rounds, stop and report the remaining issues.
+- **The approval stays.** A pass never replaces the user's yes. If the user requests a change at the card, rebuild, run P3 again when fields, slots, rules or `target_domain` changed, validate again, then show a new card.
+- **The write can still fail.** It can't see stored state: an area code that isn't published (`FA_NOT_PUBLISHED`), a slug already taken, references. Handle the save's errors (P5); never retry automatically.
+
+Example: `{ "operation": "validate_schema", "validate_schema_as": "create", "args": { …exactly the create args… } }`
+
+## Building a form (P1, P2, P4)
+
+**Areas (`area`) — codes, never slugs (P1).** Each value is the **code** of a published, active functional area (§6.1), e.g. `finance`, never its `fa-` slug (`fa-finance`).
+- **Where codes come from:** `config-item_functional-area` `list_published`, each area's `code`. When the user names an area by its display name or slug, find its code there; offer the list when nothing matches. Never derive a code by stripping `fa-` without that check.
+- **On update, send the whole list:** the stored codes plus or minus the change (an array replaces the stored list, §8.6).
+- An unknown or unpublished code fails the save with 400 `FA_NOT_PUBLISHED` (§8.5–§8.7); `validate_schema` can't see it.
+
+Example: `"area": ["finance"]`
+
+**Grid columns (P2).** On every new form send `layout.default_columns: 12` (P2: as the Portal's form editor does); another value only when the user asks. On an update keep the stored value unless the user asks to change it. The platform doesn't check this key (§6.4): any value is saved, and the Portal's form runtime uses it as the column count of a section without its own `cols`, so a section that sets `cols` keeps it. Grid positions (`col`, `row`, `col_span`, `row_span`) are whole numbers ≥ 1; `col_span` is clamped to the section's columns (§6.5.1).
+
+**Field controls (P4).** A field's `control` is one of these nine values, which the Portal's form editor writes (§6.6). The platform doesn't check `control`, so another value is saved as sent: never send one.
+
+| `control` | Editor keys it takes (§6.6) |
+|---|---|
+| `text` | `format`: `trim`, `transform` (`upper` \| `lower` \| `title`); `constraints`: `max_length`, `pattern` |
+| `textarea` | `format`: `min_rows`, `max_rows`, `trim`, `transform`; `constraints`: `max_length` |
+| `number` | `format`: `step`, `decimal_places`, `currency_code`, `percent`; `constraints`: `min`, `max` |
+| `date` | `format`: `default_to_today`, `display_format`; `constraints`: `min`, `max` (`YYYY-MM-DD`) |
+| `datetime` | `format`: `default_to_today`, `display_format`; `constraints`: `min`, `max` (`YYYY-MM-DDTHH:mm`) |
+| `select` | a `picklist` binding; `format`: `allow_clear`, `multiple` |
+| `lookup` | a `picklist` binding; `format`: `allow_clear`, `multiple` |
+| `checkbox` | — |
+| `json` | `format`: `min_rows` |
+
+A field's options come from its `picklist` binding (§6.5.3), checked at save and publish; **a dropdown is `control` `select` with that binding** (P4). `format` and `constraints` are stored and read by nothing on the platform: never tell the user a value limit is enforced (§6.6, §14).
+
+**Action variants (P4).**
+
+| `variant` (on `action`) | Notes |
+|---|---|
+| `filled`, `outline`, `subtle` | Not checked and read by nothing on the platform (§6.6); the user picks the look. |
+
+**Entity types (P4, §6.5.1).** Only these 14: `field`, `pivotly:dex`, `action`, `action_group`, `pivotly:record_header`, `pivotly:stage_navigator`, `pivotly:related_tasks`, `pivotly:template_display`, `pivotly:data_extension_host`, `pivotly:stage_readiness_checklist`, `pivotly:action_bar`, `layout:divider`, `layout:spacer`, `pivotly:record_attachments`. The editor also offers `layout:tabs`, which save and publish refuse (`INVALID_FIELD_TYPE`, §6.6): never send it.
+
+## Domain check (P3, strict)
+
+Before every `create` or `update` approval, and whenever the user changes `target_domain`. The platform never checks a field's `attribute` against the domain, at save, publish or resolve (§6.5.2, §6.9): this check is the skill's rule, not the platform's.
+1. **Read the domain:** `config-item_domain` `get_by_slug` with `target_domain`, as the Portal's "Load Schema" does. Its attribute names are the `name` of each entry in its `cfg_data.schema` (`cfgData` in a read result). Not found, or no `schema` → stop: say the target domain doesn't exist or has no attributes, and ask for another. No save.
+2. **Read its data extensions:** `config-item_data-extension` `list` (`fetchType` `list`), keeping the items whose `cfg_data.target_domain` is the form's `target_domain`.
+3. **Compare** with the form, and list: every field whose `attribute` isn't one of the domain's attribute names; every `pivotly:dex` slot whose `dex_slug` isn't one of those data extensions; every client rule whose conditions (`attribute`) or outputs (`target_type` `attribute` / `section` with its `target_id`) refer to a missing attribute or section.
+4. **Nothing missing** → go on.
+5. **Something missing** → show the list and offer, then wait:
+   - **drop the references:** remove those fields and slots, the conditions and outputs that refer to them, and any client rule left with no conditions or no outputs, as the Portal's "Load Schema" does;
+   - **keep them:** the save succeeds (the platform doesn't check attributes, §6.5, §6.9), but those fields have no value to show or save; the card's warning line says so;
+   - **fix the names** the user gives.
+
+   Never drop anything without the user's choice. Then run `validate_schema` on the result.
 
 ## cfg_data rules (§6)
 
-Checked on every save and again on publish. No key is required: `{}` is a valid form. Unlisted top-level keys are stored as sent.
+Checked on every save and again at publish. No key is required: `{}` is a valid form. **Blank** means absent, `null` or `""`; `" "` is not blank. Every value is compared as its JSON text, so a number satisfies "non-blank" and `5` collides with `"5"` (§6.2). Authoring convention: send ids, names, `attribute`, `dex_slug` and `target_id` as strings.
 
-- **Top level:** `form_type` `entry` | `edit` | `detail`; `cfg_data.slug`, when set, must equal the item slug; `target_domain` and `process_slug` are not checked. **Never send `fields`, `field_defaults` or `_runtime`.** A key sent as JSON `null` counts as present: `null` for `data_source`, `layout`, `layout.sections`, a section's `fields`, `client_rules` or `picklist.parameters` fails `TYPE`.
-- **`data_source`:** `{ source_type?: domain | data_view, slug? }` only (blank `source_type` means `domain`); `column_mapping` is retired.
-- **`layout`:** `{ layout_type?: form | table, default_columns?, action_bar_position?, sections? }`; `meta` is retired. The Form App uses the section's `cols`, else `default_columns`, else 2 columns.
-- **Section:** `{ id!, name!, title?, cols?, fields? }`; `items`, `rows` and `condition` are retired.
-- **Entity** (`sections[].fields[]`): `{ id!, name!, type!, col?, row?, col_span?, row_span? }` (grid position, 1-based; spans default to 1; an entity without `col`/`row` flows left to right). `type` is one of `field`, `pivotly:dex`, `action`, `action_group`, `pivotly:record_header`, `pivotly:stage_navigator`, `pivotly:related_tasks`, `pivotly:template_display`, `pivotly:data_extension_host`, `pivotly:stage_readiness_checklist`, `pivotly:action_bar`, `layout:divider`, `layout:spacer`, `pivotly:record_attachments`. `type: "dex"` is retired (use `pivotly:dex`); `kind` is retired.
-  - `field`: `attribute!`, plus `label?`, `control?`, `visible?`, `required?`, `enabled?`, `default_value?`, `picklist?`, `format?`, `constraints?`, `source_attribute?`, `source_locked?`. These are all the keys a field carries. Send `visible`/`required`/`enabled` as JSON booleans: they are not checked at save, and a non-boolean breaks resolve. `read_only` and the flat `picklist_slug` / `picklist_parameters` / `picklist_source_type` are retired.
-  - **Editor keys on a field** (not validated, stored as sent): `format` (presentation hints: `min_rows`, `max_rows`, `trim`, `transform` `upper` | `lower` | `title`, `step`, `decimal_places`, `currency_code`, `percent`, `default_to_today`, `display_format`, `allow_clear`, `multiple`); `constraints` (`min`, `max`, `max_length`, `pattern`), which **nothing enforces**, neither the platform nor the Form App; `source_attribute` (the record column the Form App shows or pre-fills from instead of `attribute`; `null` = no source value); `source_locked` (`true` = display-only in the Form App).
-  - `picklist`: `null` or `{ slug?: ^[a-z][a-z0-9_-]{0,127}$, record_label_attribute?: an attribute name or dot path, parameters?: [{ name: ^p_[a-z][a-z0-9_]*$, value: string }] }`. A parameter `value` must be a string; `null` fails.
-  - `pivotly:dex`: `dex_slug!` (slug pattern; once per form); the data extension's existence is not checked. An `attribute` on it is only a warning.
-  - Other entity types are open: extra keys are stored and returned as sent. The editor writes `action_slug`, `variant`, `color` and `ineligible_behavior` (`lock` | `hide`) on `action`, and `source` (`auto` | `explicit`) on `action_group`; a non-empty `action_slug` goes into the published copy's component manifest. The Form App shows actions as placeholders.
-- **These values are strings.** Section `id`/`name`, entity `id`/`name`, field `attribute`, `dex_slug`, `picklist.slug`, `cfg_data.slug` and output `target_id` must be **strings** (`"s_main"`, not `5`); the required ones must be non-empty.
+- **Top level:** `form_type` `entry` | `edit` | `detail` when non-blank; `cfg_data.slug`, when non-blank, must equal the item slug (`SLUG_DENORM_MATCH`); `target_domain`, `domain` (read only by resolve, as a fallback for `target_domain`) and `process_slug` are not checked. `data_source`, `layout`, `layout.sections`, a section's `fields` and `client_rules` sent as JSON `null` fail `TYPE`. **Never send `fields` or `field_defaults`** (retired). Other top-level keys are stored as sent.
+- **`data_source`:** `{ source_type?: domain | data_view, slug? }` (publish defaults `source_type` to `domain`; `slug` not checked); `column_mapping` is retired.
+- **`layout`:** `{ layout_type?: form | table, default_columns? (P2), action_bar_position?, sections? }`; `action_bar_position` isn't checked (the editor writes `bottom`); `meta` is retired.
+- **Section:** `{ id!, name!, title?, cols?, fields? }`; `items`, `rows` and `condition` are retired (use a client rule with `target_type` `section`).
+- **Entity** (`sections[].fields[]`): `{ id!, name!, type!, col?, row?, col_span?, row_span? }`; `type` from P4's 14; `type: "dex"` fails `LEGACY_DEX_CONTROL` (use `pivotly:dex`); `kind` is retired.
+  - **`field`:** `attribute!` (P3), plus `label?`, `control?` (P4), `visible?`, `required?`, `enabled?`, `default_value?`, `picklist?`, `format?`, `constraints?`, `source_attribute?` (the record key the value is read from; `null` = none), `source_locked?`. Send `visible` / `required` / `enabled` as JSON booleans: save and publish don't check them, and a value that isn't a boolean word (`"maybe"`, `2`) breaks every resolve with 400 `22P02`; the tool accepts only JSON booleans and the words `true`, `false`, `yes`, `no`, `on`, `off`, `1`, `0`. `read_only` and the flat `picklist_slug` / `picklist_parameters` / `picklist_source_type` are retired.
+  - **`picklist`:** `null` or `{ slug?: ^[a-z][a-z0-9_-]{0,127}$, record_label_attribute?: a JSON string, an attribute name or dot path, parameters?: [{ name: ^p_[a-z][a-z0-9_]*$, value: string }] }`. A parameter `value` must be a string (`null` fails): fill every parameter or remove the entry. A `value` containing `${` is evaluated at resolve. Existence of the picklist isn't checked.
+  - **`pivotly:dex`:** `dex_slug!` (slug pattern, once per form); existence not checked. An `attribute` on it is only a warning (`DEX_HAS_ATTRIBUTE`).
+  - **Other types** carry no checked keys. The editor writes `action_slug`, `variant` (P4), `color` and `ineligible_behavior` (`lock` | `hide`) on `action`, and `source` (`auto` | `explicit`) on `action_group`; a non-blank `action_slug` goes into the publication's `component_manifest.actions`.
 - **Unique across the layout:** every section id and entity id together (`DUPLICATE_LAYOUT_ID`), and every `dex_slug` (`DUPLICATE_DEX_SLUG`).
-- **Client rule:** `{ slug?, logic?: all | any | expression, expression?, conditions?, output? }`; with `logic` `expression`, `expression` is required and must be non-empty. Condition `{ id?: ^c[0-9]+$, attribute?, op?, value? }` with `op` one of `eq`, `neq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `not_in`, `is_null`, `is_not_null`, `contains`, `starts_with`, `exists`, `not_exists`. Output `{ target_type!: section | attribute, target_id!, visible?, required?, enabled?, clear_value?, picklist? }`; `clear_value` (the Form App clears the target's value) and `picklist` (`{ slug?, parameters? }`, used instead of the target's own) are editor keys, not validated, stored as sent. Client rules are evaluated by no endpoint here.
-- **Unknown keys** are rejected in `data_source`, `layout`, sections, `field` and `pivotly:dex` entities, picklist parameters, client rules, conditions and outputs.
-- Not checked anywhere: whether `target_domain`, data views, picklists, data extensions, attributes or action targets exist.
-
-**Pre-flight check before every create/update card:** walk the list above; fix what you can, ask about the rest.
+- **Client rule:** `{ slug?, logic?: all | any | expression, expression?, conditions?, output? }`; with `logic` `expression`, `expression` is required and non-blank (not parsed). Condition `{ id?: ^c[0-9]+$, attribute?, op?, value? }`, `op` one of `eq`, `neq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `not_in`, `is_null`, `is_not_null`, `contains`, `starts_with`, `exists`, `not_exists`. Output `{ target_type!: section | attribute, target_id!, visible?, required?, enabled?, clear_value?, picklist? }`; a section is targeted by its `id`; `target_id` isn't checked; `clear_value` and output `picklist` are editor keys stored unchecked. The platform never evaluates client rules.
+- **Pre-flight before every validation:** walk this list; fix what you can, ask about the rest.
 
 ## Shared mechanics
 
-- **Key styles are mixed, by layer; copy each as written.** Request bodies are snake_case (`cfg_data`, `item_type`, `full_path`). Read records (`filter`, `get_by_slug`, `get`, `list`) are camelCase (`cfgData`, `itemType`, `isDeleted`, `fullPath`). Save and publication records are snake_case.
-- **Building an update from a read:** take `data.cfgData` from `get`, **delete `_runtime` from it if present**, apply the change, and send it as `data.cfg_data` with `data.slug` from the read. **Keep every key you are not changing**, the editor keys included (`format`, `constraints`, `source_attribute`, `source_locked` on fields; `clear_value` and `picklist` on outputs; the action keys): the update replaces the whole definition, so a key left out is lost. The same goes for a create copied from another form (also drop `slug` inside `cfg_data` or set it to the new slug).
-- **If the tool refuses a key that came from the read** (an unknown key on a field entity, say), show the user the key and its value and ask before removing it; never drop it silently.
-- **Read record `parentItemId` is always `null`**, even when a parent is stored; save records show the real `parent_item_id`.
-- **Large integers:** integers of 16+ digits inside `cfg_data` come back as strings.
-- **Envelope:** success `{ data, meta, status, error: false, message?, pagination? }`; error `{ data: null, meta, status, error: true, message, details?, error_code? }`. The 403s are a bare `{ "error": "…" }`.
-- **filterModel:** items `{ "field", "operator", "value"? }` combined by `logicOperator` (`and` default, or `or`); `value` is a string, number, boolean, null, string[] or number[]. Fields: `id`, `itemType`, `isDeleted`, `version`, `enabled`, `parentItemId`, `name`, `description`, `slug`, `fullPath`, `depth`, `cfgData`, `createdAt`, `createdBy`, `createdByIdentity`, `modifiedAt`, `modifiedBy`, `modifiedByIdentity`, `deletedAt`. Operators: `equals`, `is`, `=`, `doesNotEqual`, `not`, `!=`, `>`, `after`, `>=`, `onOrAfter`, `<`, `before`, `<=`, `onOrBefore`, `contains`, `doesNotContain`, `startsWith`, `endsWith`, `isEmpty`, `isNotEmpty`, `isAnyOf`. Quick filter terms match `name`, `slug`, `description` or `fullPath`.
-- **Is it live?** `get` (saved `version`) vs `get_publication` (published `version`): different numbers, or `data: null`, mean the page still shows an older copy or nothing.
+- **Key styles are mixed, by layer; copy each as written.** Request bodies are snake_case (`cfg_data`, `item_type`, `full_path`, `acl_required`). Read records (`filter`, `get_by_slug`, `get`, `list`) are camelCase, 21 keys: `id`, `itemType`, `isDeleted`, `version`, `enabled`, `parentItemId`, `name`, `description`, `slug`, `fullPath`, `depth`, `cfgData`, `createdAt`, `createdBy`, `createdByIdentity`, `modifiedAt`, `modifiedBy`, `modifiedByIdentity`, `deletedAt`, `area`, `aclRequired`. Write, publish, publication and resolve records are snake_case (§4, §6.1).
+- **Building an update from a read:** take `data.cfgData` from `get`, apply the change, and send it as `data.cfg_data` with `data.slug` from the read. **Keep every key you are not changing**, editor keys and `default_columns` included: the update replaces the whole definition, so a key left out is lost. For a create copied from another form, drop `slug` inside `cfg_data` or set it to the new slug.
+- **If the tool refuses a key that came from a read**, show the user the key and its value and ask before removing it; never drop it silently.
+- **Read records always show `parentItemId: null`**; write records show the real `parent_item_id`. Don't rely on key order (§4).
+- **Envelope:** success `{ data, meta, status, error: false, message?, pagination? }`; error `{ data: null, meta, status, error: true, message, details?, error_code? }`. The 403 denials are a bare `{ "error": "…" }`.
+- **filterModel** (`list`): items `{ "field", "operator", "value"? }` combined by `logicOperator` (`and` default, or `or`); `value` is a string, number, boolean, null, string[] or number[]. Fields (also for `sortModel`): the 21 read-record keys above. Operators: `contains`, `doesNotContain`, `equals`, `doesNotEqual`, `startsWith`, `endsWith`, `isEmpty`, `isNotEmpty`, `is`, `not`, `isAnyOf`, `=`, `!=`, `>`, `>=`, `<`, `<=`, `after`, `before`, `onOrAfter`, `onOrBefore`. Text operators need a string `value`; comparisons skip a null or absent value; `isAnyOf` needs a non-empty array; `isEmpty` / `isNotEmpty` ignore `value`. `quickFilterValues` terms match `name`, `slug`, `description` or `fullPath` (`quickFilterLogicOperator` `and` | `or`).
+- **Is it live?** `get` (saved `version`) vs `get_publication` (published `version`): different numbers, or `data: null`, mean pages and resolve still show an older copy or nothing.
 
-## Error codes (§11)
+## Errors (P5, §8.5–§8.7, §9.1, §10.2, §11)
 
-**Branch on `error_code`, not the HTTP status.** Every save rejection is HTTP 500; publish validation is 400.
+**Save failures are 400, 409 or 403, never a form-rule 500** (P5). Read `error_code`, the code at the end of `message` (`… Code: <CODE>`), and `details[]`.
 
-| Code / message | Meaning | Next action |
+| What comes back | Meaning | Next action |
 |---|---|---|
-| `invalid input: …` (from the tool) | The tool refused the input; nothing was sent | Fix the named path, new card |
-| 400 request validation (`details[]` with `field`) | A field breaks the request shape | Fix the named field |
-| 400 `ID should not be provided for creation. Use PATCH for updates.` | An id was sent on create | Drop it |
-| 400 `ID mismatch between URL and body.` | A body id differs from `args.id` | Send ids exactly as returned |
-| 403 bare `{ "error": … }` | Missing permission verb | Tell the user; don't retry |
-| 404 `Config item not found` / `form with slug "…" not found` | No such form | Re-check with `list` |
+| Tool refusal before the call (problem paths) | The tool refused the input; nothing was sent | Fix the named path, validate again, new card |
+| 400 with `details[]` of `{ field, message, code }` | Request shape | Fix the named field |
+| 400 `INVALID` `Validation failed` + `details[]` (save) | The item or `cfg_data` breaks a form rule | P5: each entry's `code` and `path` say what to fix; fix it, run `validate_schema` again, new card |
+| 400 `… Code: FA_NOT_PUBLISHED` (`error_code` `22023`) | An `area` value, sent or stored, isn't a published, active code | P1: say which value, offer the published codes; for a code the user didn't send, an area the form already had was unpublished: offer to remove it, or to send `[]` |
+| 400 `… Code: ACL_MANAGE_GRANT_REQUIRED` on create | `acl_required: true` sent | Fix that value: leave it out |
+| 400 `22023` `Slug "…" already exists with item_type "…"; cannot save as "form".` | Slug used by another item type | Offer another slug |
+| 400 `22023` `Slug mismatch …` / `Item type conflict …` | Slug changed on update / id of another type | Send the stored slug / check the id |
+| 400 `ID should not be provided for creation. …` / `ID mismatch between URL and body.` / `Item type mismatch: …` | Id sent on create / body id ≠ `args.id` / `item_type` not `form` | Drop it / send ids as returned / send `"form"` |
+| 409 `23505` `Slug "…" already exists. …` | The slug is taken by a form | P5: offer another slug, or to update the existing form |
+| 409 `23502` (`null value in column …`) | `full_path` blank or `enabled: null` | Send a value / a boolean |
+| 403 bare `{ "error": … }` | The call's `form` permission is missing (§3.4) | Tell the user which `form` permission the call needs (its tool section); no retry (P5) |
+| 403 `… Code: ACCESS_DENIED` / `… Code: ACL_MANAGE_GRANT_REQUIRED` (`error_code` `42501`) | The change to `acl_required` needs access the user doesn't have | Say so; no retry (P5) |
+| 500 on a save | Not a form rule: a malformed id, the connection's request headers, or an unexpected platform failure (§11.1 "4xx versus 5xx") | Say so; don't change the form to work around it (P5) |
+| 404 `Config item not found` / `form with slug "…" not found` / `Config item type mismatch: …` | No such form | Re-check with `list` |
+| 409 `Config item '<id>' is already deleted` (soft_delete) | Marked deleted elsewhere | Stop; tell the user |
 | 404 `NOT_FOUND` `Form "<slug>" not found.` (publish) | No saved form with that slug | Re-check the slug |
-| 404 `… has no active publication. Publish the form first. not found` (resolve) | Never published | Offer Publish a form (its own card) |
-| 409 `Config item '<id>' is already deleted` | The item was deleted elsewhere | Stop; tell the user |
-| 400 `VALIDATION_FAILED` + `details[]` (publish) | The saved definition breaks §6 | Explain each entry, fix with `update`, then publish again |
-| 500 `INVALID` + `details[]` (save) | The definition breaks §6 | Explain each entry, fix, new card |
-| 500 `22023` `Slug "…" already exists with item_type "…"` / `Slug mismatch …` / `Item type conflict …` | Slug taken by another type; slug changed; id of another type | Choose another slug / keep the stored slug / check the id |
-| 500 `23505` `Slug "…" already exists. …` | Slug taken by another form | Choose another slug, or update that form |
-| 500 `23502` | `enabled: null` or blank `full_path` on update | Send a boolean / a value |
+| 400 `VALIDATION_FAILED` `Form validation failed.` + `details[]` (publish) | The saved draft breaks a form rule | P5: explain each entry, offer Create or update (its own card), then publish again |
+| 404 `… has no active publication. Publish the form first. not found` (resolve) | Never published | P5: publish it first (Publish a form, its own card) |
+| 400 `22P02` `invalid input syntax for type boolean: "<value>"` (resolve) | A published field flag isn't a boolean word | Fix the flag with an update, then publish again |
 
-`details[]` entries are `{ path, code, detail, severity, remediation, current?, proposed? }`. Sub-codes: `REQUIRED`, `VALUE`, `RESERVED_PREFIX_SYS`, `TYPE`, `INVALID`, `SLUG_DENORM_MATCH`, `LEGACY_TOP_LEVEL_FIELDS`, `LEGACY_FIELD_DEFAULTS`, `INVALID_FORM_TYPE`, `INVALID_DATA_SOURCE_TYPE`, `LEGACY_COLUMN_MAPPING`, `LEGACY_META_WRAPPER`, `INVALID_LAYOUT_TYPE`, `DUPLICATE_LAYOUT_ID`, `DUPLICATE_DEX_SLUG`, `LEGACY_ITEMS_ARRAY`, `LEGACY_SECTION_ROWS`, `LEGACY_SECTION_CONDITION`, `INVALID_FIELD_TYPE`, `LEGACY_DEX_CONTROL`, `LEGACY_KIND_DISCRIMINATOR`, `FIELD_TYPE_REQUIRES_ATTRIBUTE`, `LEGACY_READ_ONLY`, `LEGACY_FLAT_PICKLIST_TRIO`, `INVALID_PICKLIST_SLUG`, `INVALID_RECORD_LABEL_ATTRIBUTE`, `INVALID_PICKLIST_PARAMETER_SHAPE`, `DEX_REQUIRES_DEX_SLUG`, `INVALID_CLIENT_RULE_LOGIC`, `EXPRESSION_REQUIRED_FOR_EXPRESSION_LOGIC`, `INVALID_CONDITION_OP`, `INVALID_CONDITION_ID`, `INVALID_TARGET_TYPE`. Each maps to a rule in "cfg_data rules".
+`details[]` entries are `{ path, code, detail, severity, remediation, current?, proposed? }`; `path` is JSON-path style with zero-based indexes (`$.cfg_data.layout.sections[0].fields[2].attribute`); `remediation` is `none`, `rename_and_retry` or `drop_and_recreate`. Sub-codes (§11.2): `REQUIRED`, `VALUE`, `RESERVED_PREFIX_SYS`, `TYPE`, `INVALID`, `SLUG_DENORM_MATCH`, `LEGACY_FIELD_DEFAULTS`, `LEGACY_TOP_LEVEL_FIELDS`, `INVALID_FORM_TYPE`, `INVALID_DATA_SOURCE_TYPE`, `LEGACY_COLUMN_MAPPING`, `LEGACY_META_WRAPPER`, `INVALID_LAYOUT_TYPE`, `LEGACY_ITEMS_ARRAY`, `LEGACY_SECTION_ROWS`, `LEGACY_SECTION_CONDITION`, `LEGACY_DEX_CONTROL`, `INVALID_FIELD_TYPE`, `LEGACY_KIND_DISCRIMINATOR`, `FIELD_TYPE_REQUIRES_ATTRIBUTE`, `LEGACY_READ_ONLY`, `LEGACY_FLAT_PICKLIST_TRIO`, `INVALID_PICKLIST_SLUG`, `INVALID_RECORD_LABEL_ATTRIBUTE`, `INVALID_PICKLIST_PARAMETER_SHAPE`, `DEX_REQUIRES_DEX_SLUG`, `DUPLICATE_LAYOUT_ID`, `DUPLICATE_DEX_SLUG`, `INVALID_CLIENT_RULE_LOGIC`, `EXPRESSION_REQUIRED_FOR_EXPRESSION_LOGIC`, `INVALID_CONDITION_OP`, `INVALID_CONDITION_ID`, `INVALID_TARGET_TYPE`. Each maps to a rule in "cfg_data rules". A publish that passes with warnings publishes; the warnings are in the publication's `validation_result` (P5, §10.1).
 
 ## Workflows
 
 **Find a form**
-1. A slug → `get_by_slug`. A name or part of one → `list` with `search`. One match → show name, slug, id, version, enabled, form type and sections in plain words; several or none → show them and ask.
+1. A slug → `get_by_slug`. A name or part of one → `list` with `search`. One match → show name, slug, id, version, enabled, form type, areas and sections in plain words; several or none → show them and ask.
 
-**Create a form**
-1. Collect: purpose, `target_domain`, form type, record source, sections and fields (attribute, label, required?), widgets and data-extension slots, rules, and the slug (suggest `frm-<name>`; confirm it, it is permanent).
-2. Build `cfg_data` with string ids and names, run the pre-flight check, fix or ask.
-3. ⚠️ `create` → Review card (render, then wait).
-4. On yes: call; report `meta.id`, slug, version 1, and that it is **not published yet**. STOP here. Offer: Publish a form.
-
-**Update a form**
-1. Resolve the form and `get` it by id.
-2. Take the full `cfgData`, **drop `_runtime`**, apply the change and keep everything else as read (editor keys included), then run the pre-flight check.
-3. ⚠️ `update` (id, stored slug, `item_type`, complete `cfg_data`) → Review card (render, then wait), with each changed row marked.
-4. On yes: call; report the new version and that the published copy is unchanged until `publish`. STOP here. Offer: Publish a form.
+**Create or update a form**
+1. **Settle the form.** Update: find it and `get` it by id (an update to an unknown id creates, §8.6). Create: collect the purpose, sections and fields (attribute, label, control, required?), slots, widgets, actions, rules, and the slug (suggest `frm-<name>`; confirm it, it is permanent).
+2. **Settle the target domain.** Create: ask for or confirm `target_domain`. Update: the stored one, unless the user changes it.
+3. **Domain check (P3).** Read the domain and its data extensions and compare. Missing references → show the list, offer drop / keep / fix names, and wait for the choice. Domain not found or without attributes → stop, ask for another domain.
+4. **Build the payload.** Create: a new `cfg_data` with `layout.default_columns: 12` (P2). Update: the read `cfgData` with only the change applied, every other key kept, stored `default_columns` kept unless asked (P2). Controls, variants and entity types only from P4. `area` only when an area is asked for, as codes from `list_published` (P1). Walk "cfg_data rules".
+5. **Validate, only if the live tool lists `validate_schema`** (otherwise go to step 6): `validate_schema` with `validate_schema_as` `"create"` or `"update"` and the exact args. Rejected → fix mechanical issues yourself; a fix that changes a value the user gave or what they asked for: show it and ask first; values you can't know: ask. Validate again; after 3 rounds, stop and report. Passed → step 6.
+6. ⚠️ Preview the same payload → Review card (render, then wait). The user requests a change → back to step 3 when fields, slots, rules or `target_domain` changed, otherwise step 5.
+7. Call `create` or `update` with exactly that payload. On error: the Errors table (P5); propose a fix, back to step 5 (step 3 when the fix touches fields). Never retry unasked.
+8. Report: create → `meta.id`, slug, version 1; update → the new version (`meta.action` `insert` means a new form was created). Say the publication is unchanged. **STOP here.** Offer: Publish a form.
 
 **Publish a form** (a separate request, or a separate yes after a save result)
-1. `get` the form and `get_publication` its slug, to show the saved version and the currently published one.
-2. ⚠️ `publish` → Review card (render, then wait), built from the saved form, not from an earlier draft.
-3. On yes: call. Then `get_publication` and report what is live: its `version` and `published_at`. On `VALIDATION_FAILED`: explain each `details[]` entry and offer an update (its own card), then publish again.
+1. `get` the form and `get_publication` its slug, to show the saved version and the published one. Publish takes the **last saved draft** (§9.1): unsaved edits are not published.
+2. ⚠️ `publish` `{ slug }` → Review card (render, then wait), built from the saved draft, not from an earlier payload.
+3. On yes: call. Then `get_publication` and report what is live: `version`, `published_at`, and any `validation_result.warnings`. On `VALIDATION_FAILED`: explain each `details[]` entry and offer Create or update (its own card), then publish again.
+
+**Check what is live / preview what a user sees**
+1. "Is it live?" → `get` + `get_publication`, compare versions.
+2. "What will the user see?" → `resolve` (new, empty record only); show sections, fields, required / hidden flags, picklist options and slot states in plain words. It shows the **publication**; if the versions differ, say the preview isn't the saved draft.
 
 **Get a form onto a Form App page**
-1. The form must be **published** (Publish a form). Check with `get_publication`.
-2. Bind it on the page with the app page skill (`config-item_app-page`), and publish the page or app there. Publishing the page or app does not publish or check the form.
+1. The form must be **published** (Publish a form); check with `get_publication`.
+2. Bind it on the page with the manage-app-page skill, and publish the page or app there. Publishing the page or app doesn't publish or check the form (§9.1 notes).
 
 **Disable a form**
 1. `get` it; if already disabled, say so and ask.
-2. ⚠️ `soft_delete` → Review card (render, then wait), saying the published copy stays live.
-3. On yes: call; report `enabled` false. There is no unpublish; to stop a page using the form, change the page's binding (app page skill).
+2. ⚠️ `soft_delete` `{ id }` → Review card (render, then wait), saying the publication stays and still resolves.
+3. On yes: call; report `enabled` false. On `FA_NOT_PUBLISHED` or `INVALID`: the form can't be disabled until fixed; offer the fix in the same call (`area` without the code, or a corrected `cfg_data`), with a new card. There is no unpublish: to stop a page using the form, change the page's binding (manage-app-page skill).
 
-**Preview what a user sees** → `resolve` (new, empty record only); show sections, fields, required/hidden flags, picklist options and slot states in plain words. It shows the **published** copy; if `get` and `get_publication` versions differ, say the preview is not the saved draft.
+**Re-enable a form** → Create or update a form, with `data.enabled: true` (§8.6 notes).
 
 ## User phrasing → call
 
@@ -386,31 +460,36 @@ Checked on every save and again on publish. No key is required: `{}` is a valid 
 |---|---|
 | "show me frm-service-request" | `get_by_slug` `{ slug }` |
 | "which forms do we have", "find the request form" | `list` `{}` / `list` `{ search }` |
-| "create a form for service requests" | Create a form |
-| "add a status field", "make client a dropdown from pkl-clients", "place the checklist extension" | Update a form |
-| "hide notes unless status is closed", "clear the reason when status changes" | Update a form (`client_rules`, output `clear_value`) |
-| "make the client name display-only from the view" | Update a form (field `source_attribute`, `source_locked`) |
-| "limit title to 120 characters" | Update a form (`constraints.max_length`), and say nothing enforces it |
+| "create a form for service requests" | Create or update a form (create) |
+| "add a status field", "place the checklist extension" | Create or update a form (update), P3 before the card |
+| "make the status a dropdown" | Update: that field's `control` `select` with a `picklist` binding `{ slug }` (P4); ask which picklist if unknown |
+| "make it two columns" | Update: `layout.default_columns` `2` (P2); sections with their own `cols` keep them, so offer to change those too |
+| "put this form in the Sales area" | `config-item_functional-area` `list_published` → the area's `code` (P1) → Update with `area` = stored codes plus that code |
+| "the domain changed, fix the form" | Domain check (P3): list the missing references, offer drop / keep / fix names, then Update |
+| "why did my save fail" | Read `error_code`, the code in `message` and `details[]`; explain with the Errors table (P5) |
+| "is this valid?", "check it before saving" | `validate_schema` with `validate_schema_as` `create` / `update` (if the live tool lists it) |
+| "hide notes unless status is closed" | Update (`client_rules`, output on the section or attribute) |
+| "limit the title to 120 characters" | Update (`constraints.max_length`), and say nothing enforces it |
 | "publish it", "make it live" | Publish a form |
-| "is it published", "what is live", "why does the page show the old form" | `get` + `get_publication`, compare versions |
+| "is it published", "why does the page show the old form" | `get` + `get_publication`, compare versions |
 | "what will the user see" | `resolve` `{ slug }` |
-| "resolve it for record 9d2f…" | Say it is not available through this tool; offer `resolve` for a new record |
-| "submit / save this filled form" | Not this tool: use the transact-core-data skill |
-| "unpublish it", "take it offline" | Explain there is no unpublish; offer to change the page binding (app page skill) |
-| "delete / disable it" | Disable a form; say the published copy stays live |
-| "the page uses a process (pe_selection)" | Out of scope for now; say so |
+| "resolve it for record 9d2f…" | Not available through this tool; offer `resolve` for a new record |
+| "submit / save this filled form" | Not this tool: the transact-core-data skill |
+| "unpublish it", "take it offline" | No unpublish; offer to change the page binding (manage-app-page skill) |
+| "delete / disable it" | Disable a form; say the publication stays |
+| "enable it again" | Re-enable a form |
 
 ## Pitfalls
 
-- **Saved ≠ published.** Every save leaves the published copy as it was; pages and resolve change only after `publish`.
-- **App or page publish doesn't cover forms.** A page bound to an unpublished form saves and publishes, then fails to resolve (404).
-- **No unpublish; disable doesn't withdraw.** A disabled form keeps its published copy, and resolve still serves it.
-- **`_runtime` from a read** must be removed before you resend `cfg_data`; the tool refuses it.
-- **Editor keys are kept, not enforced.** `format`, `constraints`, `source_attribute`, `source_locked`, `clear_value` and output `picklist` are stored as sent; keep them on update. `constraints` are checked by nothing, so never tell the user a value limit is enforced.
-- **Numbers where strings belong are refused:** section/entity `id` and `name`, `attribute`, `dex_slug`, `picklist.slug`, `cfg_data.slug` and output `target_id` are strings.
-- **Update to an unknown id creates** a form with that id (`meta.action` `insert`). Always `get` first.
-- **`cfg_data` replaces wholesale** on update.
-- **Slugs are permanent** and stay taken after disable.
+- **The platform never checks a field's `attribute` against the target domain**, at save, publish or resolve (§6.5, §6.9): a missing attribute still resolves and shows no value. Hence P3 before every save.
+- **`area` holds codes, not slugs** (§6.1): `finance`, not `fa-finance`. Hence P1. Stored codes are re-checked on every save, so an area unpublished later blocks updates and disable until it is removed (§14).
+- **Delete only disables:** `soft_delete` sets `enabled` false; the form stays readable, listed and published, and still resolves (§8.7). There is no unpublish.
+- **Saved ≠ published.** Every save leaves the publication as it was; pages and resolve change only after `publish`, which takes the last saved draft.
+- **App or page publish doesn't cover forms.** A page bound to an unpublished form saves and publishes, then fails at resolve (404).
+- **Update replaces `cfg_data` whole** and an update to an unknown id creates a form. Always `get` first, keep every key.
+- **Slugs are permanent** and stay taken after disable. A slug of 101–128 characters saves, but `get_by_slug`, `publish`, `get_publication` and `resolve` take at most 100 (§2): keep slugs ≤ 100.
+- **Field flags must be booleans:** `"maybe"` saves and publishes, then breaks every resolve with 400 `22P02`.
+- **Editor keys are kept, not enforced.** `format`, `constraints`, `default_value`, `variant`, `color`, `ineligible_behavior`, action group `source` are stored as sent and read by nothing on the platform (§14).
+- **`layout:tabs` is refused** (`INVALID_FIELD_TYPE`) although the editor offers it (P4).
 - **Two `page` meanings:** 1-based for `filter`, 0-based for `list`.
-- **Field flags must be booleans:** `"maybe"` saves and publishes, then breaks resolve with a 500.
 - **An empty `expression`** with `logic` `expression` fails `EXPRESSION_REQUIRED_FOR_EXPRESSION_LOGIC`.
