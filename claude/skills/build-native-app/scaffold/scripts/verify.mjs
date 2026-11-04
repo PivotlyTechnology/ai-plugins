@@ -1,6 +1,7 @@
 // Comprehensive pre-upload verification of the BUILT single-file app (dist/index.html).
 // Tier 1 (Node-only) gates the upload in EVERY environment. Tier 2 (browser render walk) is
-// defense-in-depth; mandatory in cloud (set VERIFY_REQUIRE_BROWSER=1), a loud skip where no browser.
+// defense-in-depth; mandatory with VERIFY_REQUIRE_BROWSER=1, which every run sets (F15); a loud skip only
+// where no browser can be installed.
 // Motivating escape: a print feature embedded a full HTML document string -> a 2nd </head> in the
 // build -> Pivotly's serve-time </head> injection truncated the inline <script> -> raw-text render +
 // SyntaxError. It shipped because the old gate checked </head> was PRESENT (not unique), tested the RAW
@@ -10,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 
 const DIST = path.resolve('dist');
 const SRC = path.resolve('src');
@@ -20,6 +22,7 @@ if (!fs.existsSync(INDEX)) fail('dist/index.html missing — build first (npm ru
 // Mirror of Pivotly's serve-time config injection: replace the FIRST lowercase </head> with a config
 // <script> block. Runtime-side checks must test the INJECTED document — the raw one can render fine even
 // when the injected one is corrupt (that is exactly how this class hides).
+// The stub sets a different global on purpose, so the walk stays in preview mode on sample data (P11).
 const CONFIG_STUB = '<script>window.__PIVOTLY_CONFIG__={verifyInjectionStub:true};</script>';
 const injectConfig = (h) => h.replace('</head>', CONFIG_STUB + '</head>');
 
@@ -111,9 +114,9 @@ function walkSourceFiles(dir) {
 }
 
 // ── 1. File-level integrity ──────────────────────────────────────────────────
-// Upload size: at most 5,242,880 bytes is uploaded inline; a larger file is uploaded by hand in the Portal's
-// Files screen (D-01); above 52,428,800 bytes the platform refuses the file on both paths (files.md §4.8, §10.5).
-const INLINE_UPLOAD_MAX = 5_242_880;
+// Upload size: above 52,428,800 bytes the skill uploads nothing (F16, D-97): the MCP server's transfer limit,
+// kept for the manual step too, although the Portal itself takes up to 209,715,200 bytes (files.md §7.13).
+// Below that, Step 8 decides the path (the transfer upload, or the manual step), so there is no warning (D-75).
 const PLATFORM_UPLOAD_MAX = 52_428_800;
 {
   const files = fs.readdirSync(DIST);
@@ -122,9 +125,7 @@ const PLATFORM_UPLOAD_MAX = 52_428_800;
   if (raw.includes(0x00)) P('index.html contains a NUL byte — encoding corruption.');
   if (raw.length < 5 * 1024) P(`index.html is only ${Math.round(raw.length / 1024)} KB — likely truncated.`);
   if (raw.length > PLATFORM_UPLOAD_MAX) {
-    P(`index.html is ${raw.length} bytes, above the platform's ${PLATFORM_UPLOAD_MAX}-byte upload limit (files.md §4.8, §10.5) — it cannot be uploaded at all; shrink the build.`);
-  } else if (raw.length > INLINE_UPLOAD_MAX) {
-    console.warn(`verify: ⚠ size (warn) index.html is ${raw.length} bytes, above ${INLINE_UPLOAD_MAX} — it is uploaded by hand in the Portal's Files screen, not inline (D-01). Not blocking.`);
+    P(`index.html is ${raw.length} bytes, above the ${PLATFORM_UPLOAD_MAX}-byte upload limit (F16) — the skill cannot upload it; shrink the build.`);
   }
 }
 
@@ -196,19 +197,22 @@ const PLATFORM_UPLOAD_MAX = 52_428_800;
   else if (!html.includes(JSON.stringify(slug))) P('the baked app slug was not found in the bundle: ' + slug);
   const tenant = (process.env.VITE_PIVOTLY_TENANT_ID || '').trim();
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  if (tenant && !UUID.test(tenant)) P(`VITE_PIVOTLY_TENANT_ID is set but is not a UUID (${tenant}) — correct it or leave it unset.`);
+  const multiListed = (() => { try { return (JSON.parse(fs.readFileSync(path.join(SRC, 'pivotly', 'surface.json'), 'utf8')).multi_tenant_domains || []).length > 0; } catch { return false; } })();
+  if (tenant) P(multiListed
+    ? `VITE_PIVOTLY_TENANT_ID is set (${tenant}) — it is no longer used (it sent X-Tenant-Id on every call, so the app's roles stopped counting): unset it and set VITE_PIVOTLY_DATA_TENANT_ID to that UUID.`
+    : `VITE_PIVOTLY_TENANT_ID is set (${tenant}) — it is no longer used, and this app lists no multi-tenant domain, so it needs no tenant: unset it.`);
   const dataTenant = (process.env.VITE_PIVOTLY_DATA_TENANT_ID || '').trim();
   if (dataTenant && !UUID.test(dataTenant)) P(`VITE_PIVOTLY_DATA_TENANT_ID is set but is not a UUID (${dataTenant}) — correct it or leave it unset.`);
   else if (dataTenant && !html.includes(JSON.stringify(dataTenant))) P('the baked data tenant was not found in the bundle: ' + dataTenant);
-  if (tenant && dataTenant && tenant.toLowerCase() !== dataTenant.toLowerCase()) P(`VITE_PIVOTLY_TENANT_ID (${tenant}) and VITE_PIVOTLY_DATA_TENANT_ID (${dataTenant}) are different tenants — one build serves one tenant: set both to the same UUID or unset one.`);
-  // Multi-tenant domains need a tenant on every Core Data call (core-data.md: TENANT_REQUIRED otherwise).
+  // A Core Data call to a multi-tenant domain needs parameters.tenant_id (TENANT_REQUIRED: native-apps.md §10.3, §10.4).
   let multi = [];
   try {
     multi = JSON.parse(fs.readFileSync(path.join(SRC, 'pivotly', 'surface.json'), 'utf8')).multi_tenant_domains || [];
   } catch {
     P('src/pivotly/surface.json is missing or not valid JSON.');
   }
-  if (multi.length && !tenant && !dataTenant) P(`surface.json lists multi-tenant domains (${multi.join(', ')}) but no tenant is baked — set VITE_PIVOTLY_DATA_TENANT_ID (records only) or VITE_PIVOTLY_TENANT_ID (every call), as the user chose.`);
+  if (multi.length && !dataTenant) P(`surface.json lists multi-tenant domains (${multi.join(', ')}) but no tenant is baked — set VITE_PIVOTLY_DATA_TENANT_ID.`);
+  if (dataTenant && !multi.length) P('VITE_PIVOTLY_DATA_TENANT_ID is set but surface.json lists no multi-tenant domain — a tenant is baked only for one (report runs would carry a tenant no role of this app holds): unset it.');
 }
 
 // ── 5b. Frame and bridge rules (the built file) ──────────────────────────────
@@ -227,11 +231,11 @@ const PLATFORM_UPLOAD_MAX = 52_428_800;
   for (const f of walkSourceFiles(SRC)) { const mm = stripComments(fs.readFileSync(f, 'utf8')).match(FORBIDDEN); if (mm) P(`source file embeds a document token "${mm[0]}" (${path.relative(process.cwd(), f)}) — build print/export docs with DOM APIs, never an HTML string.`); }
 }
 
-// ── 6b. Data-layer discipline (D-35/D-42): no bespoke eager store; no unbounded reads ────────
+// ── 6b. Data-layer discipline (K-09): no bespoke eager store; no unbounded reads ────────
 // A generated page/report must fetch through the TanStack Query hooks (src/pivotly/hooks.js), NOT a
 // global context store that eagerly loads whole domains, and NOT coreDataRead({all:true}) on a page
 // path. Those deviations render identically to a compliant app, so no render/surface gate can see
-// them — this static scan is the only one that can. Honest limit: heuristic + model-run (D-13),
+// them — this static scan is the only one that can. Honest limit: heuristic + model-run,
 // evadable; proves shape, not correctness. A documented TD § Exceptions case opts a file out of signals 1
 // and 2 with a file-level pragma:  // pivotly-datalayer-exception: <reason>  (signals 3 and 4 take only the
 // eager-load pragma below)
@@ -241,6 +245,7 @@ const PLATFORM_UPLOAD_MAX = 52_428_800;
   const INFRA = /src[\\/]pivotly[\\/](bridge\.js|api[\\/])/;      // the modules that DEFINE the request mechanics
   const IN_PIVOTLY = /src[\\/]pivotly[\\/]/;                       // sanctioned hook wrappers live here
   const IN_PAGES = /src[\\/]pages[\\/]/;                           // a page reading its own surfaces is on-demand
+  const IN_SHELL = /src[\\/]shell[\\/]/;                           // the layout around the pages (D-53)
   const READ = 'useDomainList|useView|usePicklist|coreDataRead|executeView|resolvePicklist';
   const BOOTSTRAP = /\buse(?:CoreData|AllDomains|AllData|Bootstrap|Prefetch|Preload|StartupData|InitialData|EagerLoad)\b/;
   for (const f of walkSourceFiles(SRC)) {
@@ -251,14 +256,14 @@ const PLATFORM_UPLOAD_MAX = 52_428_800;
     const rel = path.relative(process.cwd(), f);
     // Signal 1 — a context store that itself loads domains (the eager "global store" anti-pattern).
     if (!dlExempt && /createContext\s*\(/.test(code) && /(coreDataRead|executeView)\s*\(/.test(code)) {
-      P(`data-layer: ${rel} is a context store that performs domain reads (createContext + coreDataRead/executeView) — the eager "load every domain into one global store" anti-pattern (D-35). Fetch page data through the hooks in src/pivotly/hooks.js and propagate writes via query invalidation, or document a real exception with a // pivotly-datalayer-exception: <reason> pragma.`);
+      P(`data-layer: ${rel} is a context store that performs domain reads (createContext + coreDataRead/executeView) — the eager "load every domain into one global store" anti-pattern (K-09). Fetch page data through the hooks in src/pivotly/hooks.js and propagate writes via query invalidation, or document a real exception with a // pivotly-datalayer-exception: <reason> pragma.`);
     }
     // Signal 2 — an unbounded eager read (whole-domain pull) instead of pagination / a data_view.
     if (!dlExempt && /coreDataRead\s*\([^;]*?all:\s*true/.test(code)) {
-      P(`data-layer: ${rel} passes all:true to coreDataRead — an unbounded whole-domain read (LLD-2 §4). Lists must paginate (default limit 100); aggregations come from a published dv_* data_view. Document a real exception with a // pivotly-datalayer-exception: <reason> pragma.`);
+      P(`data-layer: ${rel} passes all:true to coreDataRead — an unbounded whole-domain read (LLD-2 §4). Lists must paginate (default limit 100); aggregations come from a published data view (dvw-…). Document a real exception with a // pivotly-datalayer-exception: <reason> pragma.`);
     }
     // Signals 3 & 4 — no domain/data_view/picklist is loaded at app start & held app-wide; all resolve on
-    // demand (D-42). Strict opt-out only, citing the requirement: // pivotly-eager-load-exception: <reason>.
+    // demand (K-09). Strict opt-out only, citing the requirement: // pivotly-eager-load-exception: <reason>.
     if (!EAGER_PRAGMA.test(rawSrc)) {
       // local wrappers of a read hook (e.g. const useDomain = d => useDomainList(d,…)) count as reads too.
       const wrappers = new Set();
@@ -267,24 +272,25 @@ const PLATFORM_UPLOAD_MAX = 52_428_800;
       let reads = 0;
       for (const t of tokens) reads += (code.match(new RegExp(String.raw`\b${t}\s*\(`, 'g')) || []).length;
       const joinsLoading = /\.(some|every)\s*\(/.test(code) && /\b(isLoading|isPending)\b/.test(code);
-      const isShell = /(^|[\\/])(App|Shell|AppShell|Layout|Root|Gate)\.(jsx?|tsx?)$/.test(f) || /<AppShell\b|<Routes\b|createBrowserRouter/.test(code);
+      const isShell = /(^|[\\/])(App|Shell|AppShell|Layout|Root|Gate)\.(jsx?|tsx?)$/.test(f) || IN_SHELL.test(f) || /<AppShell\b|<Routes\b|createBrowserRouter/.test(code);
       // Signal 3 (WARN) — an aggregator above the page switch that fans out ≥3 reads and joins their loading
       // (the useCoreData shape). Pages are on-demand by definition, so they're excluded; so is pivotly/ infra.
       if (!IN_PIVOTLY.test(f) && !IN_PAGES.test(f) && reads >= 3 && joinsLoading)
-        console.warn(`verify: ⚠ data-layer (warn) ${rel} — an aggregator that fans out ${reads} domain/view/picklist reads and joins their loading state (the "load every domain at start" shape). Resolve each on demand from the surface that needs it; feed always-visible chrome from ONE aggregation dv_* view read on demand (useView) in a dedicated chrome component. If a requirement truly needs load-at-start, cite it: // pivotly-eager-load-exception: <reason>. Heuristic, not blocking.`);
-      // Signal 4 (FAIL) — the shell / router-parent must issue NO domain/view/picklist reads (the scaffold
-      // shell reads none): they gate first paint for everything. Chrome reads its own view on demand elsewhere.
+        console.warn(`verify: ⚠ data-layer (warn) ${rel} — an aggregator that fans out ${reads} domain/view/picklist reads and joins their loading state (the "load every domain at start" shape). Resolve each on demand from the surface that needs it; data the layout shows on every screen is a declared shell read (surface.json shell.reads, through useShellDomainList / useShellView in src/shell/). If a requirement truly needs load-at-start, cite it: // pivotly-eager-load-exception: <reason>. Heuristic, not blocking.`);
+      // Signal 4 (FAIL) — the shell / router-parent (App.jsx, the layout in src/shell/) must issue NO page
+      // reads: they gate first paint for everything. The layout's own data goes through the shell hooks
+      // (useShellDomainList / useShellView, src/pivotly/shellData.js), declared in surface.json shell.reads (§6g).
       if (isShell && !IN_PIVOTLY.test(f) && (reads > 0 || BOOTSTRAP.test(code)))
-        P(`data-layer: ${rel} is the app shell / router-parent but issues domain/view/picklist reads (or pulls a bootstrap/all-domains hook) before any page mounts — that loads data app-wide at start and gates first paint (D-42). The shell must read no domain data; resolve on demand per page, and feed always-visible chrome from ONE aggregation dv_* view read on demand in a dedicated chrome component. Strict exception only, citing the requirement: // pivotly-eager-load-exception: <reason>.`);
+        P(`data-layer: ${rel} is the app shell / router-parent but issues domain/view/picklist reads (or pulls a bootstrap/all-domains hook) before any page mounts — that loads data app-wide at start and gates first paint (K-09). The shell reads no page data: data the layout shows goes through useShellDomainList / useShellView, each source declared in surface.json shell.reads and the app's runtime_services.data (D-54). Strict exception only, citing the requirement: // pivotly-eager-load-exception: <reason>.`);
     }
   }
 }
 
-// ── 6c. UI-primitive discipline (D-43): compose Mantine, don't shadow it ─────────────────────
+// ── 6c. UI-primitive discipline (K-09): compose Mantine, don't shadow it ─────────────────────
 // A generated page is composed from Mantine primitives + a createTheme override (src/pivotly/theme.js),
 // NOT a parallel hand-rolled UI kit (raw <div>/<span> + inline style reimplementing Card/Button/Select/…)
 // that loses a11y, light/dark theming, and the guarded typed inputs. FAIL (crisp, ~0 FP): a private kit
-// that shadows Mantine primitive names. WARN (heuristic — UI's fuzzier ceiling, D-13): heavy page-level
+// that shadows Mantine primitive names. WARN (heuristic — UI's fuzzier ceiling): heavy page-level
 // inline style; a raw clickable <div>. Opt a file out with:  // pivotly-ui-exception: <reason>
 {
   const PRAGMA = /pivotly-ui-exception:\s*\S/;
@@ -307,17 +313,17 @@ const PLATFORM_UPLOAD_MAX = 52_428_800;
       for (const nm of m[1].split(',')) { const n = nm.trim().split(/\s+/)[0]; if (n) exported.add(n); }
     const shadowed = [...exported].filter((n) => MANTINE.has(n) && !mantineImports.has(n));
     if (shadowed.length >= 2 && /style=\{\{/.test(code) && /<(?:div|span)\b/.test(code))
-      P(`ui: ${rel} defines a private UI kit that shadows Mantine primitives (${shadowed.join(', ')}) with inline-styled raw markup and no matching @mantine/core import — compose Mantine primitives + a createTheme override (src/pivotly/theme.js) instead (D-43). If a primitive is genuinely missing from Mantine, document it in the TD (§ Exceptions) and mark the file // pivotly-ui-exception: <reason>.`);
+      P(`ui: ${rel} defines a private UI kit that shadows Mantine primitives (${shadowed.join(', ')}) with inline-styled raw markup and no matching @mantine/core import — compose Mantine primitives + a createTheme override (src/pivotly/theme.js) instead (K-09). If a primitive is genuinely missing from Mantine, document it in the TD (§ Exceptions) and mark the file // pivotly-ui-exception: <reason>.`);
     // WARN (heuristic, non-blocking) — pages should compose Mantine, not hand-roll inline-styled markup.
     if (f.startsWith(PAGES + path.sep)) {
       const density = (code.match(/style=\{\{/g) || []).length;
-      if (density >= 8) console.warn(`verify: ⚠ ui (warn) ${rel} — heavy page-level inline styling (${density}× style={{); prefer Mantine primitives + theme tokens (D-43). Heuristic, not blocking.`);
-      if (/<div\b[^>]*\bonClick=/.test(code)) console.warn(`verify: ⚠ ui (warn) ${rel} — raw <div onClick>; use a Mantine <Button>/<ActionIcon>/<NavLink> for focus/keyboard/ARIA (D-43). Heuristic, not blocking.`);
+      if (density >= 8) console.warn(`verify: ⚠ ui (warn) ${rel} — heavy page-level inline styling (${density}× style={{); prefer Mantine primitives + theme tokens (K-09). Heuristic, not blocking.`);
+      if (/<div\b[^>]*\bonClick=/.test(code)) console.warn(`verify: ⚠ ui (warn) ${rel} — raw <div onClick>; use a Mantine <Button>/<ActionIcon>/<NavLink> for focus/keyboard/ARIA (K-09). Heuristic, not blocking.`);
     }
   }
 }
 
-// ── 6d. Source rules (src/) — native-apps reference §2.3, §3.5, §6.4 and the skill's runtime rules ──
+// ── 6d. Source rules (src/) — native-apps reference §2.3, §3.2–§3.5, §3.7, §3.9, §6.1, §6.3 and the skill's runtime rules ──
 {
   const BRIDGE = /src[\\/]pivotly[\\/]bridge\.js$/;
   const STORAGE = /src[\\/]pivotly[\\/]storage\.js$/;
@@ -331,6 +337,12 @@ const PLATFORM_UPLOAD_MAX = 52_428_800;
     if (/\b(pushState|replaceState)\s*\(|\b(BrowserRouter|createBrowserRouter)\b/.test(code)) P(`${rel}: path-based history routing — the app runs from a blob: URL; use in-memory or #hash routes.`);
     if (/\b(localStorage|sessionStorage)\s*\.\s*clear\s*\(/.test(code)) P(`${rel}: clears browser storage — it is shared with the Portal; remove only this app's keys (appStorage().removeAll()).`);
     if (!STORAGE.test(f) && /\b(localStorage|sessionStorage)\b/.test(code)) P(`${rel}: uses browser storage directly — go through src/pivotly/storage.js so every key starts with pivotly.app.<app_slug>.`);
+    // Offline (F44, D-86): IndexedDB only under this app's names (appDbName); never the Portal's service worker,
+    // the Cache API (the Portal's worker deletes every cache it does not know) or a listing of every database.
+    if (/(?:\bindexedDB\s*\.\s*(?:open|deleteDatabase)|(?<![\w$.])(?:openDB|deleteDB)|\bnew\s+Dexie)\s*\((?!\s*appDbName\s*\()/.test(code)) P(`${rel}: uses browser storage directly — an IndexedDB database named without appDbName() from src/pivotly/storage.js; every database starts with pivotly.app.<app_slug>. (F44).`);
+    if (/\bindexedDB\s*\.\s*databases\s*\(/.test(code)) P(`${rel}: lists every IndexedDB database — the origin is shared with the Portal and other apps; open only this app's databases, by appDbName() (F44).`);
+    if (/\bnavigator\s*\.\s*serviceWorker\b|\bServiceWorkerRegistration\b/.test(code)) P(`${rel}: uses the service worker API — the Portal's own service worker controls this origin; an app never registers, unregisters or messages one (F44).`);
+    if (/(?<![\w$])caches\s*\.\s*(?:open|delete|keys|match|matchAll|has)\s*\(/.test(code)) P(`${rel}: uses the Cache API — the Portal's service worker deletes every cache it does not know when it updates; keep offline data in IndexedDB through appDbName() (F44).`);
     if (/\bancestorOrigins\b|\bdocument\.referrer\b|\bapiBaseUrl\b/.test(code)) P(`${rel}: reads a run-time source for the API base (ancestorOrigins / referrer / injected apiBaseUrl) — the baked VITE_PIVOTLY_API_BASE is the only source.`);
     if (!BRIDGE.test(f) && /__PIVOTLY_RUNTIME_CONFIG__/.test(code)) P(`${rel}: reads the injected runtime config — only bridge.js may, and only to detect preview mode.`);
     if (!BRIDGE.test(f) && /(?<![\w$.])fetch\s*\(/.test(code)) P(`${rel}: calls fetch() directly — use the bridge (request/get/post/… or fetchRaw), which owns the token and the headers.`);
@@ -338,6 +350,13 @@ const PLATFORM_UPLOAD_MAX = 52_428_800;
       if (!m[2].startsWith('/v3/')) P(`${rel}: request path "${m[2]}" does not start with /v3/ — URL = baked base (no version) + versioned path.`);
     }
     if (/\b(VITE_DEV_ACCESS_TOKEN|PIVOTLY_DEV_TOKEN|dev_token)\b/.test(code)) P(`${rel}: dev-token name in source — tokens come only from the Portal bridge.`);
+    // The tenant is sent only by the helpers (P3): records.js adds tenant_id, processEngine.js / reports.js /
+    // permissions.js send X-Tenant-Id through config.js tenantHeaders(). Page and layout code never do.
+    if (!/src[\\/]pivotly[\\/]/.test(f)) {
+      if (/x-tenant-id/i.test(code)) P(`${rel}: sets X-Tenant-Id — only the helpers send the tenant (process-engine resolves and actions on a multi-tenant domain, report runs with their status reads and PDF downloads, a withTenant permission check; P3).`);
+      if (/\btenantHeaders\b/.test(code)) P(`${rel}: uses tenantHeaders() — only src/pivotly/api/processEngine.js, reports.js and permissions.js may (P3).`);
+      if (/\btenant_id\s*:/.test(code)) P(`${rel}: passes tenant_id — the Core Data helpers add it for the domains in surface.json multi_tenant_domains; page code never does (F20, P3).`);
+    }
   }
   if (!bridgeSrc) P('src/pivotly/bridge.js is missing — the Portal bridge must not be removed.');
   else {
@@ -520,10 +539,413 @@ function fieldSpecProblems(entry) {
   }
 }
 
-if (problems.length) fail('STATIC CHECKS FAILED:\n - ' + problems.join('\n - '));
-console.log('verify: static checks OK — single self-contained index.html within the upload size limit; one lowercase </head>; utf-8 charset; injection-safe (browser-free); no external refs, dev leftovers, tokens or document tokens in src/; frame rules (no modal dialogs, no history routing, prefixed storage, no run-time base); bridge rules (sender check, X-App-Slug, USER_NOT_IN_IAM); every page registered; field specs for every GenericPage page that writes; data-layer and UI-primitive discipline; API base, app slug and tenant baked and valid.');
+// ── 6g. The layout (D-53) and its data (D-54) ─────────────────────────────────
+// App.jsx (as shipped) renders src/shell/Shell.jsx around the page with a fixed contract; the layout is the
+// default one as shipped (set through src/pivotly/shell.json) or one written for the app from its design or
+// source. Data the layout shows is declared in surface.json shell.reads and read only through the shell hooks.
+const SHELL_PROPS = [
+  ['pages', 'the menu comes only from the pages App.jsx passes'],
+  ['navigate', 'a page change goes only through navigate(page_slug)'],
+  ['children', 'the page is rendered inside the layout'],
+  ['connection', 'the Offline indicator shows when the connection is offline'],
+  ['preview', 'the "Preview · sample data" indicator shows in preview mode'],
+];
+const SHELL_KINDS = { useShellDomainList: 'domain', useShellView: 'view' };
+const CLAIM = /^[a-z0-9][a-z0-9_-]*\.[a-z0-9][a-z0-9_-]*$/;
+const LOGO = /^data:image\/(?:svg\+xml|png|jpeg|webp|gif)[;,]/;
+const relPath = (f) => path.relative(process.cwd(), f);
+// The problems with one surface.json shell.reads entry.
+function shellReadProblems(r) {
+  if (!isPlainObject(r)) return ['is not an object'];
+  const out = [];
+  const kind = r.kind || 'domain';
+  if (kind !== 'domain' && kind !== 'view') out.push(`has kind "${kind}" (the shell hooks read a domain or a view)`);
+  if (typeof r.slug !== 'string' || !r.slug.trim()) out.push('has no "slug"');
+  if (r.claim != null && !CLAIM.test(String(r.claim))) out.push(`has a claim "${r.claim}" that is not <object>.<action>`);
+  if (kind === 'view' && r.claim == null) out.push('is a view without a "claim" (the app resolve answers read: true for every view, so the claim decides who sees it)');
+  return out;
+}
+// The menu icon names src/pivotly/icons.jsx offers (its ICONS keys).
+function iconNames() {
+  const file = path.join(SRC, 'pivotly', 'icons.jsx');
+  const code = fs.existsSync(file) ? stripComments(fs.readFileSync(file, 'utf8')) : '';
+  return new Set([...code.matchAll(/^ {2}'([a-z0-9-]+)': Icon[A-Za-z]+,$/gm)].map((m) => m[1]));
+}
+function checkShellSettings(settings, pageSlugs) {
+  if (!isPlainObject(settings)) {
+    P('src/pivotly/shell.json is missing or not a JSON object — the default layout reads its settings from it ({ "layout": "header", "logo": null, "icons": {} } when nothing is set).');
+    return;
+  }
+  if (settings.layout !== 'header' && settings.layout !== 'sidebar') P(`src/pivotly/shell.json: "layout" is ${JSON.stringify(settings.layout)} — use "header" or "sidebar".`);
+  if (settings.logo != null && !(typeof settings.logo === 'string' && LOGO.test(settings.logo))) P('src/pivotly/shell.json: "logo" is not a data:image/… URI (svg+xml, png, jpeg, webp or gif) — the build is one self-contained file, so the logo is embedded, never a link; null for none.');
+  if (settings.user != null && typeof settings.user !== 'boolean') P(`src/pivotly/shell.json: "user" is ${JSON.stringify(settings.user)} — use true (show the signed-in user's name, the default) or false.`);
+  if (settings.icons != null && !isPlainObject(settings.icons)) {
+    P('src/pivotly/shell.json: "icons" is not an object of page_slug → icon name.');
+    return;
+  }
+  const names = iconNames();
+  for (const [slug, icon] of Object.entries(settings.icons || {})) {
+    if (!names.has(icon)) P(`src/pivotly/shell.json: page '${slug}' names the icon "${icon}", which src/pivotly/icons.jsx does not offer (${[...names].join(', ')}).`);
+    if (!pageSlugs.has(slug)) console.warn(`verify: ⚠ shell (warn) src/pivotly/shell.json names an icon for '${slug}', which is not a surface.json page. Not blocking.`);
+  }
+}
+{
+  const SHELL_DIR = path.join(SRC, 'shell');
+  const SHELL_FILE = path.join(SHELL_DIR, 'Shell.jsx');
+  const APP_FILE = path.join(SRC, 'App.jsx');
+  const SHELL_DATA = /src[\\/]pivotly[\\/]shellData\.js$/;
+  if (fs.existsSync(SHELL_FILE)) {
+    const code = stripComments(fs.readFileSync(SHELL_FILE, 'utf8'));
+    if (!/export\s+(?:function|const)\s+Shell\b/.test(code)) P('src/shell/Shell.jsx does not export Shell — App.jsx imports { Shell } from it.');
+    for (const [name, why] of SHELL_PROPS) {
+      if (!new RegExp(String.raw`\b${name}\b`).test(code)) P(`src/shell/Shell.jsx never uses "${name}" — ${why} (the contract in App.jsx).`);
+    }
+  } else {
+    P('src/shell/Shell.jsx is missing — App.jsx renders the layout from it (the default one as shipped, or the one written for the app).');
+  }
+  const appCode = fs.existsSync(APP_FILE) ? stripComments(fs.readFileSync(APP_FILE, 'utf8')) : '';
+  if (!/<Shell\b/.test(appCode) || !/data-pivotly-page/.test(appCode)) P('src/App.jsx does not render <Shell> around <div data-pivotly-page> — App.jsx stays as shipped; the layout is src/shell/Shell.jsx.');
 
-// ── 7. Tier 2 — browser render walk (auto-discovers a browser; mandatory in cloud) ──
+  const surface = readJson(path.join(SRC, 'pivotly', 'surface.json'));
+  const reads = isPlainObject(surface?.shell) && Array.isArray(surface.shell.reads) ? surface.shell.reads : null;
+  if (isPlainObject(surface) && reads === null) P('src/pivotly/surface.json has no "shell": { "reads": [] } — declare the layout\'s data there (empty when it shows none).');
+  const declared = new Set();
+  (reads || []).forEach((r, i) => {
+    const found = shellReadProblems(r);
+    if (found.length) P(`surface.json shell.reads[${i}] ${found.join('; ')}.`);
+    if (isPlainObject(r) && typeof r.slug === 'string') declared.add(`${r.kind || 'domain'}|${r.slug}`);
+  });
+  for (const f of walkSourceFiles(SRC)) {
+    const code = stripComments(fs.readFileSync(f, 'utf8'));
+    const inShell = f.startsWith(SHELL_DIR + path.sep);
+    if (inShell && /surface\.json/.test(code)) P(`${relPath(f)}: the layout reads surface.json — the menu comes only from the pages App.jsx passes; its data only through the shell hooks.`);
+    if (SHELL_DATA.test(f)) continue;
+    for (const m of code.matchAll(/\b(useShellDomainList|useShellView)\s*\(\s*([^,)]*)/g)) {
+      const lit = /^(['"])([^'"]+)\1$/.exec(m[2].trim());
+      if (!inShell) P(`${relPath(f)}: calls ${m[1]} outside src/shell/ — shell reads belong to the layout; a page reads through src/pivotly/hooks.js.`);
+      else if (!lit) P(`${relPath(f)}: ${m[1]} takes its slug as a string literal, so verify can match it to surface.json shell.reads.`);
+      else if (!declared.has(`${SHELL_KINDS[m[1]]}|${lit[2]}`)) P(`${relPath(f)}: ${m[1]}('${lit[2]}') reads a ${SHELL_KINDS[m[1]]} that surface.json shell.reads does not declare — declare it there and in the app's runtime_services.data (D-54).`);
+    }
+  }
+  const pageSlugs = new Set((Array.isArray(surface?.pages) ? surface.pages : []).map((sp) => sp?.page_slug).filter(Boolean));
+  checkShellSettings(readJson(path.join(SRC, 'pivotly', 'shell.json')), pageSlugs);
+}
+
+// ── 6h. Reports (§10.17, §10.6) ───────────────────────────────────────────────
+// A report's HTML is shown only in a sandboxed frame with no tokens (no scripts, no access to the app); every
+// report slug the code names is declared as a page read ({ "kind": "report", "slug" } in surface.json) and has
+// a sample in preview.js.
+const REPORT_CALL = /\b(?:runReport|startReport|followReportRun)\s*\(\s*([^,)]*)/g;
+const REPORT_PROP = /\b(?:previewSlug|pdfSlug)\s*=\s*(?:\{\s*)?(['"])([^'"]+)\1/g;
+function declaredReports(surface) {
+  const out = new Set();
+  for (const sp of (Array.isArray(surface?.pages) ? surface.pages : [])) {
+    for (const r of (Array.isArray(sp?.reads) ? sp.reads : [])) {
+      if (isPlainObject(r) && r.kind === 'report' && typeof r.slug === 'string') out.add(r.slug);
+    }
+  }
+  return out;
+}
+{
+  const surface = readJson(path.join(SRC, 'pivotly', 'surface.json'));
+  const declared = declaredReports(surface);
+  const previewFile = path.join(SRC, 'pivotly', 'preview.js');
+  const previewSrc = fs.existsSync(previewFile) ? fs.readFileSync(previewFile, 'utf8') : '';
+  const used = new Set();
+  for (const f of walkSourceFiles(SRC)) {
+    if (/src[\\/]pivotly[\\/]api[\\/]reports\.js$/.test(f)) continue;
+    const code = stripComments(fs.readFileSync(f, 'utf8'));
+    for (const m of code.matchAll(/<iframe\b[^>]*>/g)) {
+      const tag = m[0];
+      if (/\bsrcDoc\b/.test(tag) && !/\bsandbox\s*=\s*(?:""|''|\{\s*(?:""|'')\s*\})/.test(tag)) P(`${relPath(f)}: an <iframe> with srcDoc has no empty sandbox (sandbox="") — report HTML runs with no scripts and no access to the app.`);
+    }
+    for (const m of code.matchAll(REPORT_CALL)) {
+      const lit = /^(['"])([^'"]+)\1$/.exec(m[1].trim());
+      if (lit) used.add(lit[2]);
+    }
+    for (const m of code.matchAll(REPORT_PROP)) used.add(m[2]);
+  }
+  for (const slug of used) {
+    if (!declared.has(slug)) P(`report '${slug}' is run by the code but no surface.json page declares it in reads ({ "kind": "report", "slug": "${slug}" }) — declare it on the page that runs it.`);
+    if (!previewSrc.includes(`'${slug}'`) && !previewSrc.includes(`"${slug}"`)) console.warn(`verify: ⚠ reports (warn) report '${slug}' has no sample in src/pivotly/preview.js (reports) — the preview cannot show it. Not blocking.`);
+  }
+}
+
+// ── 6i. Pages that open pages (D-58) ──────────────────────────────────────────
+// A page opens another through navigate('<page_slug>', params), or a stock table's detailPage / formPage
+// (a prop, or a pageFields.json entry); each names a surface.json page. A page with show_in_menu: false is a
+// detail page: something opens it, and it has its own component (GenericPage does not read params).
+const NAV_CALL = /\bnavigate\s*\(\s*(['"])([^'"]+)\1/g;
+const NAV_PROP = /\b(?:detailPage|formPage)\s*[=:][\s{]*(['"])([^'"\n]+)\1/g;
+// The page slugs a source file opens, with the file's relative path.
+function openedPages(code) {
+  return [...code.matchAll(NAV_CALL), ...code.matchAll(NAV_PROP)].map((m) => m[2]);
+}
+// The page slugs pageFields.json opens (each entry's detailPage and formPage).
+function fieldsOpenedPages(pageFields) {
+  const out = [];
+  for (const entry of Object.values(isPlainObject(pageFields) ? pageFields : {})) {
+    for (const key of ['detailPage', 'formPage']) {
+      if (isPlainObject(entry) && typeof entry[key] === 'string') out.push(entry[key]);
+    }
+  }
+  return out;
+}
+{
+  const surface = readJson(path.join(SRC, 'pivotly', 'surface.json'));
+  const pages = (Array.isArray(surface?.pages) ? surface.pages : []).filter(isPlainObject);
+  const slugs = new Set(pages.map((sp) => sp.page_slug).filter(Boolean));
+  const opened = new Set();
+  const check = (where, slug) => {
+    opened.add(slug);
+    if (slugs.size && !slugs.has(slug)) P(`${where}: opens page '${slug}', which is not a surface.json page — navigate, detailPage and formPage name one of the app's pages by its page_slug.`);
+  };
+  for (const f of walkSourceFiles(SRC)) {
+    for (const slug of openedPages(stripComments(fs.readFileSync(f, 'utf8')))) check(relPath(f), slug);
+  }
+  for (const slug of fieldsOpenedPages(readJson(path.join(SRC, 'pivotly', 'pageFields.json')))) check('src/pivotly/pageFields.json', slug);
+  const registryFile = path.join(SRC, 'pages', 'index.js');
+  const { keys: registered } = registryKeys(fs.existsSync(registryFile) ? stripRegistryComments(fs.readFileSync(registryFile, 'utf8')) : '');
+  for (const sp of pages.filter((p) => p.show_in_menu === false)) {
+    if (!opened.has(sp.page_slug)) console.warn(`verify: ⚠ pages (warn) detail page '${sp.page_slug}' (show_in_menu: false) is opened by nothing — call navigate('${sp.page_slug}', params) from the page it opens from, or give that table detailPage / formPage. Not blocking.`);
+    if (!registered.has(sp.page_slug)) console.warn(`verify: ⚠ pages (warn) detail page '${sp.page_slug}' has no component in src/pages/index.js — GenericPage does not read params; write its component. Not blocking.`);
+  }
+}
+
+// ── 6j. Lazy selects (D-63) ───────────────────────────────────────────────────
+// Options from a domain or a data view page (LazySelect / useLazyOptions, src/pivotly/lazyOptions.js): page
+// and layout code never resolves a picklist itself (a fixed limit loads part of a list, no limit all of it),
+// and a whole-list load of a dynamic picklist only warns.
+const OWN_CODE = /src[\\/](?:pages|shell)[\\/]/;
+const PICKLIST_SOURCES = new Set(['domain_query', 'data_view']);
+function lazyFieldProblems(slug, entry) {
+  const out = [];
+  for (const f of (isPlainObject(entry) && Array.isArray(entry.fields) ? entry.fields : [])) {
+    const pk = isPlainObject(f) ? f.picklist : null;
+    if (!isPlainObject(pk)) continue;
+    const type = isPlainObject(pk.source) ? pk.source.type : null;
+    if (PICKLIST_SOURCES.has(type) && !pk.dynamic) out.push(`page '${slug}' field '${f.name}': picklist '${pk.slug}' has a ${type} source but no "dynamic": true, so it loads whole instead of page by page`);
+    if (pk.dynamic && !type) out.push(`page '${slug}' field '${f.name}': dynamic picklist '${pk.slug}' has no "source" ({ "type", and for domain_query "domain", "value_attribute", "label_attribute" }, from Phase 0), so its browsing and saved-value labels fall back`);
+  }
+  return out;
+}
+{
+  for (const f of walkSourceFiles(SRC)) {
+    if (!OWN_CODE.test(f)) continue;
+    const code = stripComments(fs.readFileSync(f, 'utf8'));
+    if (/\bresolvePicklist\s*\(/.test(code)) P(`${relPath(f)}: calls resolvePicklist directly — a picklist with a domain or data-view source pages: use LazySelect or useLazyOptions (src/pivotly/lazyOptions.js), and usePicklist for a static one (D-63).`);
+    if (/\busePicklist\s*\([^)]*\bdynamic\s*:\s*true/.test(code)) console.warn(`verify: ⚠ options (warn) ${relPath(f)} — usePicklist with dynamic: true loads the whole list; page it with useLazyOptions or LazySelect (D-63). Not blocking.`);
+  }
+  const pageFields = readJson(path.join(SRC, 'pivotly', 'pageFields.json'));
+  for (const [slug, entry] of Object.entries(isPlainObject(pageFields) ? pageFields : {})) {
+    for (const found of lazyFieldProblems(slug, entry)) console.warn(`verify: ⚠ options (warn) src/pivotly/pageFields.json ${found}. Not blocking.`);
+  }
+}
+
+// ── 6k. The design's look: fonts, icons, styles (D-62) ────────────────────────
+// A font the theme names is loaded (an @font-face in the app's CSS, or an @fontsource import); an
+// @fontsource import names its subset; no text symbol stands in for an icon; the app's CSS never reaches
+// outside src/ and never targets Mantine's internal classes; app.css holds only what it is for.
+const GENERIC_FONTS = new Set(['system-ui', '-apple-system', 'blinkmacsystemfont', 'segoe ui', 'roboto', 'helvetica', 'helvetica neue', 'arial', 'sans-serif', 'serif', 'monospace', 'ui-sans-serif', 'ui-serif', 'ui-monospace', 'apple color emoji', 'segoe ui emoji', 'courier new', 'menlo', 'consolas']);
+const FONTSOURCE = /['"](@fontsource(?:-variable)?\/[\w-]+)(\/[^'"]*)?['"]/g;
+const FONTS_CSS = /src[\\/]styles[\\/]fonts\.css$/;
+const FONTSOURCE_SUBSET = /^\/latin(?:-ext)?-\d{3}(?:-italic)?\.css$/;
+// A JSX text node, or a string given to an icon-like prop, made only of one or two symbol characters:
+// arrows, technical symbols, geometric shapes, misc symbols, dingbats, emoji.
+const SYMBOLS = String.raw`[←-⇿⌀-⏿■-◿☀-➿⬀-⯿\u{1F300}-\u{1FAFF}]`;
+const GLYPH_TEXT = new RegExp(String.raw`>\s*(${SYMBOLS}{1,2})\s*<`, 'gu');
+const GLYPH_PROP = new RegExp(String.raw`\b(?:icon|leftSection|rightSection|leftIcon|rightIcon)\s*=\s*\{?\s*(['"])(${SYMBOLS}{1,2})\1`, 'gu');
+const CSS_FILE = /\.css$/;
+const APP_CSS_RULE = /^(?:@font-face|:root(?:\[data-mantine-color-scheme=(['"])(?:light|dark)\1\])?|\[data-mantine-color-scheme=(['"])(?:light|dark)\2\]|body|html)$/;
+function walkCssFiles(dir) {
+  const out = [];
+  if (!fs.existsSync(dir)) return out;
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) out.push(...walkCssFiles(p));
+    else if (CSS_FILE.test(e.name)) out.push(p);
+  }
+  return out;
+}
+const stripCssComments = (css) => css.replaceAll(/\/\*[\s\S]*?\*\//g, '');
+// The first family of each font stack the theme names (theme.js fontFamily / headingsFontFamily tokens).
+function themeFonts() {
+  const file = path.join(SRC, 'pivotly', 'theme.js');
+  const code = fs.existsSync(file) ? stripComments(fs.readFileSync(file, 'utf8')) : '';
+  return [...code.matchAll(/\b(?:fontFamily|headingsFontFamily)\s*:\s*(['"`])([^'"`]+)\1/g)]
+    .map((m) => m[2].split(',')[0].trim().replaceAll(/^['"]|['"]$/g, ''))
+    .filter((name) => name && !GENERIC_FONTS.has(name.toLowerCase()));
+}
+// The top-level selectors of app.css that it should not hold (anything but @font-face, :root / colour-scheme
+// variables, body and html), and declarations other than custom properties in a :root / scheme rule.
+function appCssProblems(css) {
+  const out = [];
+  for (const chunk of css.replaceAll(/@import[^;]*;/g, '').split('}')) {
+    const at = chunk.indexOf('{');
+    if (at < 0) continue;
+    const body = chunk.slice(at + 1);
+    const selectors = chunk.slice(0, at).split(',').map((x) => x.trim()).filter(Boolean);
+    for (const sel of selectors) {
+      if (!APP_CSS_RULE.test(sel)) out.push(`a rule for "${sel}" (a page's or the layout's look goes in a CSS module beside it)`);
+    }
+    if (selectors.some((sel) => /^:root|^\[data-mantine/.test(sel))) {
+      const plain = body.split(';').map((d) => d.trim()).filter((d) => d && !d.startsWith('--'));
+      if (plain.length) out.push(`a :root rule with "${plain[0]}" (only Mantine CSS variables go there)`);
+    }
+  }
+  return out;
+}
+{
+  const cssFiles = walkCssFiles(SRC);
+  const faces = new Set();
+  const fontsource = new Set();
+  for (const f of cssFiles) {
+    const css = stripCssComments(fs.readFileSync(f, 'utf8'));
+    for (const m of css.matchAll(/@font-face\s*\{[^}]*font-family\s*:\s*(['"]?)([^;'"]+)\1/g)) faces.add(m[2].trim().toLowerCase());
+    if (FONTS_CSS.test(f)) {
+      for (const line of css.split(';').map((x) => x.trim()).filter(Boolean)) {
+        if (!/^@import\s+(['"])@fontsource\/[\w-]+\/latin(?:-ext)?-\d{3}(?:-italic)?\.css\1$/.test(line)) P(`${relPath(f)}: holds "${line.slice(0, 80)}" — this file holds only @import lines of a Latin subset of a static @fontsource package ('@fontsource/<font>/latin-<weight>.css'), which embed one subset each (D-62).`);
+      }
+      for (const m of css.matchAll(FONTSOURCE)) fontsource.add(m[1].replace(/^@fontsource(?:-variable)?\//, '').replaceAll('-', ' '));
+    } else if (/@import\b/.test(css)) P(`${relPath(f)}: @import in the app's CSS — the design's font is imported in src/styles/fonts.css; any other stylesheet from a JS file (main.jsx or the component), and nothing from outside src/ (D-62).`);
+    if (/url\(\s*(['"]?)(?:https?:)?\/\//.test(css)) P(`${relPath(f)}: url() to another host — the app is one self-contained file: put the file under src/ (fonts under src/styles/fonts/), the build embeds it (D-62).`);
+    if (/\.mantine-[\w-]+/.test(css)) console.warn(`verify: ⚠ styles (warn) ${relPath(f)} — targets Mantine's internal .mantine-… classes, which change between versions; use the theme's components, or classNames / the Styles API (D-62). Not blocking.`);
+  }
+  const appCss = path.join(SRC, 'styles', 'app.css');
+  if (fs.existsSync(appCss)) {
+    for (const found of appCssProblems(stripCssComments(fs.readFileSync(appCss, 'utf8')))) console.warn(`verify: ⚠ styles (warn) src/styles/app.css holds ${found}. Not blocking.`);
+  } else {
+    P('src/styles/app.css is missing — main.jsx imports it (the global stylesheet: @font-face rules, Mantine CSS variables per colour scheme, body basics).');
+  }
+  for (const f of walkSourceFiles(SRC)) {
+    const code = stripComments(fs.readFileSync(f, 'utf8'));
+    for (const m of code.matchAll(FONTSOURCE)) {
+      const pkg = m[1].replace(/^@fontsource(?:-variable)?\//, '');
+      fontsource.add(pkg.replaceAll('-', ' '));
+      if (m[1].startsWith('@fontsource-variable/') || !FONTSOURCE_SUBSET.test(m[2] || '')) P(`${relPath(f)}: imports ${m[1]}${m[2] || ''}, which embeds every subset — import only the Latin subset of each weight the design uses from the static package (@fontsource/${pkg}/latin-400.css, …) (D-62).`);
+    }
+    if (/pivotly-ui-exception:\s*\S/.test(code) || !/src[\\/](?:pages|shell|components)[\\/]/.test(f)) continue;
+    for (const m of [...code.matchAll(GLYPH_TEXT), ...code.matchAll(GLYPH_PROP)]) {
+      console.warn(`verify: ⚠ icons (warn) ${relPath(f)} — the symbol "${m.at(-1)}" stands in for an icon; use the design's SVG or the matching @tabler/icons-react icon (inside a Mantine control, its own icon), or mark a symbol the design itself draws as text with // pivotly-ui-exception: <reason> (D-62). Not blocking.`);
+    }
+  }
+  for (const name of new Set(themeFonts())) {
+    if (!faces.has(name.toLowerCase()) && !fontsource.has(name.toLowerCase())) console.warn(`verify: ⚠ fonts (warn) the theme names the font "${name}", but no @font-face in the app's CSS and no @fontsource import loads it, so the browser shows a fallback — embed it (D-62). Not blocking.`);
+  }
+}
+
+// ── 6m. Ported files (D-66, F43) — src/pivotly/ported.json ──────────────────
+// A source ported onto the scaffold may keep a file word for word. ported.json lists each kept file, the rules
+// it is excused from and why (00_SOURCE_ANALYSIS.md records the reason). Only the rule ids below can be waived,
+// and only for problems that name that file; every other rule (the bridge, the baked values, the document
+// tokens, the page registry …) still applies. A waived problem is printed as a warning, never dropped silently.
+{
+  const PORTED = path.join(SRC, 'pivotly', 'ported.json');
+  const WAIVABLE = {
+    'data-layer': /^data-layer: /,
+    ui: /^ui: /,
+    // storage: direct localStorage / sessionStorage use, and an IndexedDB name not made by appDbName() (only for
+    // F44's one-time move of a source's old data).
+    storage: /: uses browser storage directly/,
+    // A kept file that calls fetch() directly bypasses the bridge, so the sample-data preview (F13) can make live
+    // calls: the Source Analysis names it and the preview is checked for it.
+    fetch: /: calls fetch\(\) directly/,
+    'request-path': /: request path "[^"]*" does not start with \/v3\//,
+  };
+  // Never waivable for a ported file: clearing all browser storage (P12), history routing (P13), and the service
+  // worker, the Cache API and listing every IndexedDB database (F44), which break inside the Portal's frame
+  // whatever the source did.
+  const names = Object.keys(WAIVABLE).join(', ');
+  const namesFile = (msg, rel) => {
+    for (let i = msg.indexOf(rel); i !== -1; i = msg.indexOf(rel, i + 1)) {
+      const before = i === 0 ? '' : msg.charAt(i - 1);
+      const next = msg.charAt(i + rel.length);
+      if (!/[\w.\/-]/.test(before) && !/[\w.\/-]/.test(next)) return true;
+    }
+    return false;
+  };
+  const sha256 = (file) => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  if (fs.existsSync(PORTED)) {
+    let ported = null;
+    try { ported = JSON.parse(fs.readFileSync(PORTED, 'utf8')); } catch { P('src/pivotly/ported.json is not valid JSON.'); }
+    const files = isPlainObject(ported) && Array.isArray(ported.files) ? ported.files : null;
+    if (ported && !files) P('src/pivotly/ported.json: "files" must be an array of { path, sha256, waive, why }.');
+    const waivers = [];
+    for (const [i, e] of (files || []).entries()) {
+      const at = `src/pivotly/ported.json files[${i}]`;
+      if (!isPlainObject(e) || typeof e.path !== 'string' || !e.path.trim()) { P(`${at}: needs a "path" (the kept file, relative to the app folder).`); continue; }
+      const rel = e.path.trim().replace(/\\/g, '/').replace(/^\.\//, '');
+      if (!fs.existsSync(path.resolve(rel))) P(`${at}: ${rel} does not exist.`);
+      else if (typeof e.sha256 !== 'string' || !/^[0-9a-f]{64}$/i.test(e.sha256)) P(`${at}: needs "sha256", the kept file's SHA-256 as approved in 00_SOURCE_ANALYSIS.md.`);
+      else if (sha256(path.resolve(rel)).toLowerCase() !== e.sha256.toLowerCase()) P(`${at}: ${rel} changed since it was kept word for word — rewrite it onto the helpers (and drop its entry), or re-approve its waivers as a decision and record the new sha256.`);
+      if (typeof e.why !== 'string' || !e.why.trim()) P(`${at}: needs a "why" (the reason 00_SOURCE_ANALYSIS.md records for keeping it word for word).`);
+      const ids = Array.isArray(e.waive) ? e.waive : [];
+      if (!ids.length) P(`${at}: "waive" must list at least one rule id (${names}).`);
+      for (const id of ids) {
+        if (Object.hasOwn(WAIVABLE, id)) waivers.push({ rel, id, re: WAIVABLE[id] });
+        else P(`${at}: "${id}" cannot be waived — only ${names}; every other rule applies to ported files too.`);
+      }
+    }
+    const kept = [];
+    for (const msg of problems.splice(0)) {
+      const norm = msg.replace(/\\/g, '/');
+      const w = waivers.find((x) => x.re.test(norm) && namesFile(norm, x.rel));
+      if (w) console.warn(`verify: ⚠ ported (waived ${w.id}, src/pivotly/ported.json) ${msg}`);
+      else kept.push(msg);
+    }
+    problems.push(...kept);
+  }
+}
+
+if (problems.length) fail('STATIC CHECKS FAILED:\n - ' + problems.join('\n - '));
+console.log('verify: static checks OK — single self-contained index.html within the upload size limit; one lowercase </head>; utf-8 charset; injection-safe (browser-free); no external refs, dev leftovers, tokens or document tokens in src/; frame rules (no modal dialogs, no history routing, prefixed storage and IndexedDB names, no service worker or Cache API, no run-time base); bridge rules (sender check, X-App-Slug, USER_NOT_IN_IAM); every page registered; field specs for every GenericPage page that writes; the layout contract, its settings and its declared reads; report frames sandboxed and report slugs declared; every page opened by navigate / detailPage / formPage is an app page; no direct picklist resolve in page code; no external @import or url() in the app CSS and only subset @fontsource imports; data-layer and UI-primitive discipline; API base, app slug and tenant baked and valid.');
+
+// ── 6l. Typed fields in page code (D-74) ──────────────────────────────────────
+// A date, a time, a number or an amount gets its typed input (components/TypedInput.jsx), styled to match the
+// design, never a plain text box: a <TextInput> in page or layout code whose label names a field that
+// pageFields.json types as anything but text, or whose label reads like one, only warns.
+const TYPED_WORDS = new Set(['date', 'time', 'due', 'deadline', 'hour', 'hours', 'minute', 'minutes', 'duration', 'amount', 'price', 'cost', 'total', 'rate', 'qty', 'quantity', 'percent', 'percentage', 'budget', 'fee', 'salary']);
+const looksTyped = (label) => label.toLowerCase().split(/[^a-z]+/).some((w) => TYPED_WORDS.has(w));
+const TEXT_TYPES = new Set(['', 'text', 'varchar', 'character varying', 'char', 'character', 'citext']);
+function typedFieldLabels(pageFields) {
+  const out = new Set();
+  for (const entry of Object.values(isPlainObject(pageFields) ? pageFields : {})) {
+    for (const f of (isPlainObject(entry) && Array.isArray(entry.fields) ? entry.fields : [])) {
+      if (!isPlainObject(f) || f.picklist || f.fk || Array.isArray(f.options)) continue;
+      const type = String(f.type || '').toLowerCase();
+      const typed = Boolean(f.input) || isPlainObject(f.format) || !TEXT_TYPES.has(type);
+      if (typed) out.add(String(f.label || f.name || '').toLowerCase());
+    }
+  }
+  return out;
+}
+// The literal labels of the <TextInput> elements in `code`.
+function textInputLabels(code) {
+  const labels = [];
+  let at = code.indexOf('<TextInput');
+  while (at !== -1) {
+    const end = code.indexOf('>', at);
+    const tag = code.slice(at, end === -1 ? undefined : end);
+    const m = /\blabel=\{?\s*["'`]([^"'`]*)["'`]/.exec(tag);
+    if (m) labels.push(m[1]);
+    at = code.indexOf('<TextInput', at + 10);
+  }
+  return labels;
+}
+{
+  const typed = typedFieldLabels(readJson(path.join(SRC, 'pivotly', 'pageFields.json')));
+  for (const f of walkSourceFiles(SRC)) {
+    if (!OWN_CODE.test(f)) continue;
+    const code = stripComments(fs.readFileSync(f, 'utf8'));
+    for (const label of textInputLabels(code)) {
+      if (typed.has(label.toLowerCase()) || looksTyped(label)) {
+        console.warn(`verify: ⚠ fields (warn) ${relPath(f)} — the text box "${label}" looks like a date, time, number or amount: use TypedInput (src/components/TypedInput.jsx) with its field spec, styled to match the design (D-74). Not blocking.`);
+      }
+    }
+  }
+}
+
+// ── 7. Tier 2 — browser render walk (auto-discovers a browser; mandatory with VERIFY_REQUIRE_BROWSER=1, F15) ──
 const requireBrowser = process.env.VERIFY_REQUIRE_BROWSER === '1';
 const REMEDY = 'install one with `npx playwright install chromium`, or set PLAYWRIGHT_CHROMIUM_EXECUTABLE (or CHROME_PATH) '
   + 'to an installed Chrome or Edge';
@@ -589,7 +1011,9 @@ const page = await browser.newPage();
 page.on('pageerror', (e) => errors.push('pageerror: ' + String(e.message || e)));
 page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
 page.on('dialog', (d) => d.dismiss().catch(() => {}));
-const clean = () => errors.filter((e) => !/favicon/i.test(e) && !/404 \(Not Found\)/i.test(e));
+// A report preview's frame has no sandbox tokens, so the browser blocking a script in it is the sandbox working.
+const SANDBOX_BLOCK = /Blocked script execution in 'about:srcdoc'/;
+const clean = () => errors.filter((e) => !/favicon/i.test(e) && !/404 \(Not Found\)/i.test(e) && !SANDBOX_BLOCK.test(e));
 const SYMPTOMS = /Unexpected end of input|SyntaxError|is not defined/i;
 async function healthy(where) {
   const t = await page.locator('#root').innerText().catch(() => '');
@@ -597,11 +1021,35 @@ async function healthy(where) {
   if (/<!doctype|<\/head>|<\/html>/i.test(t) || SYMPTOMS.test(t)) fail(`RENDER WALK FAILED at "${where}" — raw markup/error visible (bundle corrupted by injection): ${t.slice(0, 160).replace(/\s+/g, ' ')}`);
   const e = clean(); if (e.length) fail(`RENDER WALK FAILED at "${where}" — runtime error(s):\n - ${e.slice(0, 6).join('\n - ')}`);
 }
+// The page App.jsx hands the layout (<div data-pivotly-page>) must be on screen and not covered: at the
+// browser's default width and at 375 px (a phone), where a menu that covers the page with no way out fails.
+async function pageReachable(where) {
+  const why = await page.evaluate(() => {
+    const el = document.querySelector('[data-pivotly-page]');
+    if (!el) return 'no [data-pivotly-page] element (App.jsx renders the page inside it)';
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const b = el.getBoundingClientRect();
+    const left = Math.max(b.left, 0);
+    const right = Math.min(b.right, innerWidth);
+    const top = Math.max(b.top, 0);
+    const bottom = Math.min(b.bottom, innerHeight);
+    if (right - left < 40 || bottom - top < 8) return `the page is not on screen (${Math.round(b.width)}×${Math.round(b.height)} px at ${Math.round(b.left)},${Math.round(b.top)})`;
+    const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+    if (hit && el.contains(hit)) return '';
+    const classes = hit && typeof hit.className === 'string' ? hit.className.split(/\s+/).filter(Boolean) : [];
+    const named = classes.find((c) => c.startsWith('mantine-')) || classes[0];
+    if (!hit) return 'the page is covered by nothing (no element at its centre)';
+    const suffix = named ? '.' + named : '';
+    return `the page is covered by ${hit.tagName.toLowerCase()}${suffix}`;
+  });
+  if (why) fail(`RENDER WALK FAILED at "${where}" — ${why}. The layout must leave the page reachable (on a phone the menu opens from a button and closes when a page is chosen).`);
+}
 const tryClick = async (label, exact = true) => { try { await page.getByText(label, { exact }).first().click({ timeout: 1500 }); await page.waitForTimeout(350); return true; } catch { return false; } };
 
 await page.goto(`http://localhost:${port}/index.html`, { waitUntil: 'load' });
 await page.waitForTimeout(1800);
 await healthy('initial mount');
+await pageReachable('initial mount');
 // Walk pages: DISCOVER nav labels from the running app so this stays generic across apps.
 const navLabels = await page.$$eval('a,button,[role="button"]', (els) => els.map((e) => (e.innerText || '').trim()).filter((t) => t.length > 0 && t.length < 30)).catch(() => []);
 // One page: each click must wait for the previous one, so the steps are chained, never run together.
@@ -619,6 +1067,76 @@ await inSequence(['Consultation', 'Prescribe', 'New', 'Add', 'Edit'], async (dlg
   await page.keyboard.press('Escape').catch(() => {});
   await page.waitForTimeout(150);
 });
+// Detail pages (D-58): each page with show_in_menu: false opens with its sample params (preview.js params),
+// through the preview hook App.jsx sets; it must render, stay reachable and get the params it needs.
+const detailPages = await page.evaluate(() => window.__pivotlyPreview?.detailPages || []).catch(() => []);
+await inSequence(detailPages, async (d) => {
+  await page.evaluate((x) => window.__pivotlyPreview.navigate(x.page, x.params), d);
+  await page.waitForTimeout(500);
+  await healthy(`detail page: ${d.page}`);
+  await pageReachable(`detail page: ${d.page}`);
+  if (await page.locator('[data-pivotly-missing-params]').count()) console.warn(`verify: ⚠ pages (warn) detail page '${d.page}' shows "Choose a record first" with its sample params — give it params in preview.js (params['${d.page}']) that it can open with. Not blocking.`);
+});
+// The design's values (D-61): at the design's width, the computed page background, fonts, primary colour,
+// default radius and menu width must equal what src/pivotly/design.json expects (taken from the design
+// source, or the stand-in the fidelity map accepted). Nothing is compared when it expects nothing.
+const design = readJson(path.join(SRC, 'pivotly', 'design.json'));
+const expect = isPlainObject(design?.expect) ? design.expect : {};
+if (Object.keys(expect).length) {
+  await page.setViewportSize({ width: Number(design.width) || 1440, height: 900 });
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForTimeout(1200);
+  await healthy('design width');
+  const diffs = await page.evaluate(async (want) => {
+    await document.fonts.ready;
+    const probe = (prop, value) => {
+      const d = document.createElement('div');
+      d.style.setProperty(prop, value);
+      document.body.appendChild(d);
+      const v = getComputedStyle(d).getPropertyValue(prop);
+      d.remove();
+      return v;
+    };
+    const firstFamily = (stack) => stack.split(',')[0].trim().replaceAll(/^['"]|['"]$/g, '').toLowerCase();
+    const loaded = (name) => [...document.fonts].some((f) => firstFamily(f.family) === name.toLowerCase() && f.status === 'loaded');
+    const pageEl = document.querySelector('[data-pivotly-page]') || document.body;
+    const bgOf = (el) => {
+      for (let e = el; e; e = e.parentElement) {
+        const b = getComputedStyle(e).backgroundColor;
+        if (b && b !== 'transparent' && b !== 'rgba(0, 0, 0, 0)') return b;
+      }
+      return getComputedStyle(document.body).backgroundColor;
+    };
+    const out = [];
+    const same = (what, have, wantText, wantValue) => {
+      if (have !== wantValue) out.push(`${what} is ${have}, the design's is ${wantText}`);
+    };
+    if (want.pageBackground) same('the page background', bgOf(pageEl), want.pageBackground, probe('color', want.pageBackground));
+    const fonts = [['bodyFont', 'the body font', pageEl], ['headingFont', 'the heading font', document.querySelector('h1, h2, h3, h4')]];
+    for (const [key, what, el] of fonts) {
+      if (!want[key] || !el) continue;
+      same(what, firstFamily(getComputedStyle(el).fontFamily), want[key], want[key].toLowerCase());
+      const missing = `the font "${want[key]}" is not loaded (no @font-face or @fontsource import embeds it)`;
+      if (!loaded(want[key]) && !out.includes(missing)) out.push(missing);
+    }
+    if (want.primaryColor) same('the primary colour', probe('color', 'var(--mantine-primary-color-filled)'), want.primaryColor, probe('color', want.primaryColor));
+    if (want.radius) same('the default radius', probe('border-top-left-radius', 'var(--mantine-radius-default)'), want.radius, probe('border-top-left-radius', want.radius));
+    if (want.menuWidth) {
+      const menu = document.querySelector('[data-pivotly-menu]') || document.querySelector('nav');
+      const w = menu ? Math.round(menu.getBoundingClientRect().width) : null;
+      if (w === null) out.push('no menu found (mark the layout\'s menu with data-pivotly-menu) to compare its width');
+      else if (Math.abs(w - Number(want.menuWidth)) > 2) out.push(`the menu is ${w} px wide, the design's is ${want.menuWidth} px`);
+    }
+    return out;
+  }, expect);
+  if (diffs.length) fail(`DESIGN CHECK FAILED at ${Number(design.width) || 1440} px — the rendered app differs from src/pivotly/design.json (the design's values):\n - ${diffs.join('\n - ')}\nBuild it as designed, or record the accepted stand-in in the fidelity map and design.json (D-61).`);
+}
+// Phone width: the page must still be reachable with the menu closed.
+await page.setViewportSize({ width: 375, height: 812 });
+await page.reload({ waitUntil: 'load' });
+await page.waitForTimeout(1200);
+await healthy('375 px wide');
+await pageReachable('375 px wide');
 await browser.close(); server.close();
-console.log('verify: render walk OK — app boots under simulated Pivotly injection; all discovered pages + action/dialog paths render with no runtime errors and no raw markup on screen.');
+console.log('verify: render walk OK — app boots under simulated Pivotly injection; all discovered pages, detail pages (with their sample params) and action/dialog paths render with no runtime errors and no raw markup on screen; the page is on screen and uncovered at the default width and at 375 px; the design\'s values (design.json) match when it lists any.');
 process.exit(0);

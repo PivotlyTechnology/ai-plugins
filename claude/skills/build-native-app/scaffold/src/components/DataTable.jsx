@@ -5,16 +5,22 @@ import { formatValue } from '../pivotly/format';
 import { JsonPreview } from './JsonDialog';
 
 // columns from field metadata (real field names). `resolvers`: { columnName: (value)=>label } to
-// display fk/picklist labels instead of raw ids.
-export function DataTable({ columns, rows = [], resolvers = {} }) {
+// display fk/picklist labels instead of raw ids. With `navigate` and `detailPage`, a row click opens that
+// detail page with { id: row[idField] } (D-58).
+export function DataTable({ columns, rows = [], resolvers = {}, navigate, detailPage, idField = 'id' }) {
   const fromRows = rows[0] ? Object.keys(rows[0]) : [];
   const cols = asColumns(columns?.length ? columns : fromRows);
   if (!cols.length) return <Text c="dimmed">No columns.</Text>;
+  const opens = Boolean(navigate && detailPage);
   return (
     <Table striped highlightOnHover withTableBorder>
       <Table.Thead><Table.Tr>{cols.map((c) => <Table.Th key={c.name}>{c.label || c.name}</Table.Th>)}</Table.Tr></Table.Thead>
       <Table.Tbody>
-        {withKeys(rows, rowId).map(({ item: r, key }) => <Table.Tr key={key}>{cols.map((c) => <Table.Td key={c.name}>{cell(c, r, resolvers)}</Table.Td>)}</Table.Tr>)}
+        {withKeys(rows, rowId).map(({ item: r, key }) => (
+          <Table.Tr key={key} onClick={opens ? () => navigate(detailPage, { id: r[idField] }) : undefined} style={opens ? { cursor: 'pointer' } : undefined}>
+            {cols.map((c) => <Table.Td key={c.name}>{cell(c, r, resolvers)}</Table.Td>)}
+          </Table.Tr>
+        ))}
         {rows.length === 0 && <Table.Tr><Table.Td colSpan={cols.length}><Text c="dimmed" size="sm">No records.</Text></Table.Td></Table.Tr>}
       </Table.Tbody>
     </Table>

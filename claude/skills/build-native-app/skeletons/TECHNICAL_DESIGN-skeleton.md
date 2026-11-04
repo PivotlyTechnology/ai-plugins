@@ -43,7 +43,65 @@ invented in app code.
 ## 4. Pages
 One row per page: purpose, route `path`, menu `label`, `display_order`, `show_in_menu`; the data sources it
 reads/writes (domains/dataviews); the actions it exposes; and its `required_claims` (always including
-`<page_slug>.view`). This is the app's "operations" section.
+`<page_slug>.view`). This is the app's "operations" section. A **detail page** (`show_in_menu: false`, D-58)
+also names what opens it (the page and the row click or action) and the params it opens with (`id`, `mode`),
+the same in `surface.json` (`"show_in_menu": false`, `"params"`) and `preview.js` (`params`).
+
+**Layout** (F29): the build mode's layout around the pages. Describe mode: the `src/pivotly/shell.json`
+settings (`header` or `sidebar`, the logo, an icon per page, the signed-in user's name shown or not) and
+any other layout wish, logged as a gap.
+Design handoff or source: each element of the design's layout (menu, branding, top bar or none, user block,
+data in the menu, the phone layout) and where it is built in `src/shell/`; its icons (D-62: inside a Mantine
+control its own icon; any other the design's own SVG, else the same `@tabler/icons-react` icon, else the user's
+SVG or the user's yes to leave it out), naming any icon replaced or left out. Then each shell read: its source
+(domain or view), what the layout shows from it, and its claim (always one for a view).
+
+**Look** (handoff mode, D-62): the design's font and where it comes from (`@fontsource/<font>`, Latin subset
+and the weights used; the handoff's files under `src/styles/fonts/`; the user's upload; or the named stand-in);
+the colour scheme (`light`, `dark` or `auto`); what goes in `src/styles/app.css` and in each CSS module; and
+`src/pivotly/design.json` (`colorScheme`, `width`, `expect`: the design's page background, body and heading
+fonts, primary colour, default radius and menu width, read by `verify`, D-61).
+
+**Reports** (F30): each report a page previews or downloads: the pair of published `html` reports (output
+`html` for the preview, output `pdf` for the download, same template), their parameters and where each value
+comes from (never a `{{userId}}`, `{{tenantId}}` or `{{now}}` default), their data sources (a data-view source
+runs without the user's identity), who needs `report.run`, and for the PDF `folder.download` and the `read`
+grant on "Report Outputs" (an administrator's decision, recorded).
+
+**Dynamic picklists** (F36): each dynamic picklist a page uses, with its source type; a `data_view` one's saved
+value shows as stored outside the loaded pages; a `domain_query` one's label is read from its domain (that read
+grant raised as a `decision`).
+
+### 4.1 Handoff files
+
+Handoff mode only (D-59): one row per file of the handoff; `check_handoff.py` reads this table.
+
+| File | Kind | Read | Taken from it | Page |
+|---|---|---|---|---|
+| `<path inside the handoff>` | design source / static html / screenshot / screenshot (rendered) / readme / asset / other | yes — <how> | <what was taken> | <page_slug(s) for a screenshot, else —> |
+
+The design source is the authority for layout, menu, colours, CSS values, fonts and icon SVGs; screenshots
+show the rendered look; the README gives intent and roles (its screens table is a summary, not the page list).
+Pages come from the design's menu; a screen opened from inside another is a detail page. A conflict between
+files is an open item with the design source's version as the default. A screen with no screenshot gets one
+rendered from the static HTML at the design's width ("screenshot (rendered)").
+
+### 4.2 Design fidelity map
+
+Handoff mode only (D-60): one subsection per page, headed `` #### `<page_slug>` ``, one
+row per element of the screen (layout parts, page background, headings, fonts, colours, icons, tables, forms,
+cards, badges, empty states, buttons):
+
+| Element | In the design | Built with | Status | Reason | Accepted |
+|---|---|---|---|---|---|
+| <element> | <file and where> | <Mantine component, theme token, theme `components`, CSS module, `app.css`, SVG> | exact / same look, other means / substitute / not built | <the limit that forces it> | pending / yes |
+
+Only a forced change is a substitute or not built (Mantine, the theme or CSS cannot build it as designed); each
+needs its reason and the user's answer: `pending` when the set is first delivered, then settled with the design
+decisions (`yes` only on the user's answer; a refused one is built as designed or logged as a `decision`), and a
+scaffold limit is raised as a `decision`. A field with a date, time, number or amount drawn as a plain text box
+is built with `TypedInput` styled to match: `same look, other means` (D-74). The preview's visual check (D-61) goes through these rows. Nothing else goes under 4.1 and 4.2:
+`check_handoff.py` reads everything up to the next heading of their level as their tables.
 
 ## 5. § Data & capability mapping  *(MANDATORY — gates approval)*
 Every screen/section and every input field → the backing config item + slug:
@@ -55,9 +113,9 @@ consistency check read from.
 ## 6. Runtime contract & configuration
 `runtime_package` (`package_type`, `file_storage_location_slug`, `path` = folder **id**, `entry_file`); the
 baked values (`VITE_PIVOTLY_API_BASE` = the API base without the version, from `pivotly_server_info`
-`api_base_url`; `VITE_PIVOTLY_APP_SLUG`; the tenant, if any, with its confirmed scope: records only
-`VITE_PIVOTLY_DATA_TENANT_ID` or every call `VITE_PIVOTLY_TENANT_ID`, LLD-2 §6a); the auth bridge
-(`PIVOTLY_APP_READY` → `PIVOTLY_APP_CONFIG` → `PIVOTLY_AUTH_TOKEN_UPDATED`), 401-refresh-once, and
+`api_base_url`; `VITE_PIVOTLY_APP_SLUG`; the tenant, if any, `VITE_PIVOTLY_DATA_TENANT_ID`, LLD-2 §6a); the auth bridge
+(`PIVOTLY_APP_READY` → `PIVOTLY_APP_CONFIG`; a refresh `PIVOTLY_REFRESH_AUTH_TOKEN` →
+`PIVOTLY_AUTH_TOKEN_UPDATED`), 401-refresh-once, and
 config-error surfacing when a baked value is missing or wrong. State each rule once; the scaffold's
 `src/pivotly/bridge.js` and `src/pivotly/api/`
 implements it — do not weaken it.
@@ -65,7 +123,7 @@ implements it — do not weaken it.
 ## 7. Security & claims model
 Claim grammar (`object.action`, exactly two dot-segments); per-page self-gate (`<page_slug>.view`); action
 claims (`workflow.run`, `file.write`, …); the app `security.claims[]` as a superset of every page-view and
-action claim (needed for resolve visibility).
+action claim (F17; resolve returns a `claims` entry only for a listed claim, `app.md` §6.4.1).
 
 ## 8. Key flows (one worked example throughout)
 Trace the same concrete example through the app: a **CRUD flow** (list → search → create/edit → save) and a

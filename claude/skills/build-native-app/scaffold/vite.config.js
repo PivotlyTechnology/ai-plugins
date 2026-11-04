@@ -7,12 +7,13 @@ import { viteSingleFile } from 'vite-plugin-singlefile';
 //   VITE_PIVOTLY_API_BASE   required. Absolute API base WITHOUT the version: https://<host>/<prefix>/api.
 //                           It must be the public address a browser reaches. Endpoint paths carry /v3.
 //   VITE_PIVOTLY_APP_SLUG   required. The app's own slug (sent as X-App-Slug). At most 100 characters.
-//   VITE_PIVOTLY_TENANT_ID  optional. A UUID; sent as X-Tenant-Id on every call. Set it only when the app's roles
-//                           are assigned for that tenant (and this app) or platform-wide.
-//   VITE_PIVOTLY_DATA_TENANT_ID  optional. A UUID; sent only as parameters.tenant_id on Core Data calls to the
-//                           domains in src/pivotly/surface.json multi_tenant_domains (never as a header).
-//   A build that lists multi_tenant_domains needs one of the two tenants. When both are set they must be the same
-//   UUID: one build serves one tenant.
+//   VITE_PIVOTLY_DATA_TENANT_ID  optional. A UUID: the one tenant this build serves. Sent as parameters.tenant_id on
+//                           Core Data calls to the domains in src/pivotly/surface.json multi_tenant_domains, and as
+//                           X-Tenant-Id only on process-engine resolves and actions on those domains, on report runs,
+//                           their status reads and PDF downloads, and on withTenant permission checks. Required
+//                           when multi_tenant_domains is not empty.
+//   VITE_PIVOTLY_TENANT_ID  retired: it sent X-Tenant-Id on every call, which stops the app's roles from counting.
+//                           The build fails while it is set; move its UUID to VITE_PIVOTLY_DATA_TENANT_ID.
 // `vite build` FAILS when a value is missing or wrong, so an unconfigured bundle never ships.
 // `vite` (dev server) does not need them: dev mode serves sample data and makes no API calls.
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -33,11 +34,13 @@ function bakedValueProblems({ base, slug, tenant, dataTenant }) {
   else if (/\/v\d+$/i.test(base)) problems.push(`VITE_PIVOTLY_API_BASE must stop before the version segment (got "${base}"); endpoint paths add /v3 themselves`);
   else if (/\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(base)) problems.push('VITE_PIVOTLY_API_BASE points at localhost; use the public API address');
   if (!SLUG.test(slug)) problems.push('VITE_PIVOTLY_APP_SLUG must be the app slug (a lowercase letter, then letters, digits, _ or -; at most 100 characters)');
-  if (tenant && !UUID.test(tenant)) problems.push(`VITE_PIVOTLY_TENANT_ID is set but is not a UUID (got "${tenant}"); correct it or leave it unset`);
-  if (dataTenant && !UUID.test(dataTenant)) problems.push(`VITE_PIVOTLY_DATA_TENANT_ID is set but is not a UUID (got "${dataTenant}"); correct it or leave it unset`);
-  if (tenant && dataTenant && tenant.toLowerCase() !== dataTenant.toLowerCase()) problems.push(`VITE_PIVOTLY_TENANT_ID and VITE_PIVOTLY_DATA_TENANT_ID are different tenants ("${tenant}", "${dataTenant}"); one build serves one tenant, so set both to the same UUID or unset one`);
   const multi = multiTenantDomains();
-  if (multi.length && !tenant && !dataTenant) problems.push(`surface.json lists multi-tenant domains (${multi.join(', ')}) but no tenant is baked; set VITE_PIVOTLY_DATA_TENANT_ID (records only) or VITE_PIVOTLY_TENANT_ID (every call)`);
+  if (tenant) problems.push(multi.length
+    ? `VITE_PIVOTLY_TENANT_ID is no longer used (it sent X-Tenant-Id on every call, so the app's roles stopped counting); unset it and set VITE_PIVOTLY_DATA_TENANT_ID to the same UUID ("${tenant}")`
+    : `VITE_PIVOTLY_TENANT_ID is no longer used and this app lists no multi-tenant domain, so it needs no tenant: unset it`);
+  if (dataTenant && !UUID.test(dataTenant)) problems.push(`VITE_PIVOTLY_DATA_TENANT_ID is set but is not a UUID (got "${dataTenant}"); correct it or leave it unset`);
+  if (multi.length && !dataTenant) problems.push(`surface.json lists multi-tenant domains (${multi.join(', ')}) but no tenant is baked; set VITE_PIVOTLY_DATA_TENANT_ID`);
+  if (dataTenant && !multi.length) problems.push('VITE_PIVOTLY_DATA_TENANT_ID is set but surface.json lists no multi-tenant domain: a tenant is baked only for one (report runs would carry a tenant no role of this app holds); unset it');
   return problems;
 }
 
@@ -58,7 +61,6 @@ export default defineConfig(({ command }) => {
     define: {
       'import.meta.env.VITE_PIVOTLY_API_BASE': JSON.stringify(base),
       'import.meta.env.VITE_PIVOTLY_APP_SLUG': JSON.stringify(slug),
-      'import.meta.env.VITE_PIVOTLY_TENANT_ID': JSON.stringify(tenant),
       'import.meta.env.VITE_PIVOTLY_DATA_TENANT_ID': JSON.stringify(dataTenant),
     },
     // Single-file build: all JS and CSS inlined into ONE dist/index.html (the only file uploaded).

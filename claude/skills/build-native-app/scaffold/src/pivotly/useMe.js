@@ -1,5 +1,6 @@
-// Opt-in current-user hook (D-28). Use ONLY when the app is designed to show/use the signed-in
-// user (a header name, "signed in as…", created-by default). Not wired anywhere by default.
+// Current-user hook (D-12, P8). The default layout (src/shell/Shell.jsx) shows the signed-in user's name;
+// elsewhere use it only when the app is designed to show or use that user (a "signed in as…", a
+// created-by default).
 // Identity comes from getMe() (GET /v3/me) — never from the access token.
 import { useState, useEffect } from 'react';
 import { getMe } from './api/me';

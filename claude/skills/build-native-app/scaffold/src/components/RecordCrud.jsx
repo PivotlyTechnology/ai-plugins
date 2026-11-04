@@ -5,15 +5,16 @@ import { coreDataRead, coreDataWrite } from '../pivotly/api/records';
 import { asColumns, withKeys } from '../pivotly/schema';
 import { formatValue } from '../pivotly/format';
 import { fkTargetDomain, loadFkLabelMap, loadOptions, picklistOptionsKey } from '../pivotly/options';
+import { lazySource, loadOptionLabels } from '../pivotly/lazyOptions';
 import { RecordForm } from './RecordForm';
 import { ConfirmDialog } from './ConfirmDialog';
 
 // Orders ids only to keep a query key stable; numbers and strings alike.
 const byString = (a, b) => String(a).localeCompare(String(b));
 
-// Paging follows the read's count (native-apps reference §5): page numbers only when meta.count_mode is
-// 'exact'. An estimate can hide the last records or add empty pages, and a null total says nothing, so
-// otherwise Previous / Next follow hasMore and the count reads "about N", or is left out.
+// Paging follows the read's count (native-apps reference §5.1 paging, §5.2 count modes): page numbers only
+// when meta.count_mode is 'exact'. An estimate can hide the last records or add empty pages, and a null
+// total says nothing, so otherwise Previous / Next follow hasMore and the count reads "about N", or is left out.
 const isExactCount = (data) => data?.meta?.count_mode === 'exact' && typeof data.total === 'number';
 
 function countText(total, exact) {
@@ -40,7 +41,10 @@ function Pager({ page, onPage, pageSize, total, exact, hasMore, waiting }) {
 // CRUD over one domain. Data loads ON DEMAND when this page mounts (navigated to) and is CACHED via
 // TanStack Query — returning to the page is instant, then revalidated. FK/picklist label maps are
 // separate cached queries (deduped with the form's option queries). Writes invalidate the list.
-export function RecordCrud({ domain, system = 'core', fields = [], actions = [], idField = 'id', searchField, pageSize: initialPageSize = 25 }) {
+// Detail pages (D-58): with `navigate` and `detailPage`, a row click opens that page with { id }; with
+// `formPage`, the insert and edit actions open that page with { mode: 'new' } or { mode: 'edit', id }
+// instead of the form dialog.
+export function RecordCrud({ domain, system = 'core', fields = [], actions = [], idField = 'id', searchField, pageSize: initialPageSize = 25, navigate, detailPage, formPage }) {
   const qc = useQueryClient();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(initialPageSize);
@@ -53,11 +57,14 @@ export function RecordCrud({ domain, system = 'core', fields = [], actions = [],
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const fkFields = fields.filter((f) => f.fk);
-  const pklFields = fields.filter((f) => f.picklist && !f.fk);
+  const pklFields = fields.filter((f) => f.picklist && !f.fk && !lazySource(f));
+  // A dynamic picklist's labels: one lookup for the values on this page (a domain_query source); others show as is.
+  const lazyPklFields = fields.filter((f) => f.picklist && !f.fk && lazySource(f));
 
   // ---- record list (on-demand, cached; page/search in the key) ----
   const filters = {};
-  if (searchField && applied) filters[searchField] = { like: `*${applied}*` }; // * and ? wildcards (reference §5)
+  // `like` (reference §5.4): `*`, `?`, `%` and `_` are all wildcards, also when the user types them.
+  if (searchField && applied) filters[searchField] = { like: `*${applied}*` };
   const listQuery = useQuery({
     queryKey: ['records', domain, system, page, pageSize, applied],
     queryFn: () => coreDataRead({ domain, system, limit: pageSize, offset: (page - 1) * pageSize, filters: Object.keys(filters).length ? filters : undefined, count_mode: 'auto' }),
@@ -81,6 +88,12 @@ export function RecordCrud({ domain, system = 'core', fields = [], actions = [],
       return { queryKey: ['fkLabels', ...target, ids.join(',')], queryFn: () => loadFkLabelMap(f, ids), enabled: ids.length > 0, staleTime: 2 * 60_000 };
     }),
   });
+  const lazyQueries = useQueries({
+    queries: lazyPklFields.map((f) => {
+      const values = [...new Set(rows.map((r) => r[f.name]).filter((v) => v != null))].sort(byString);
+      return { queryKey: ['optionLabels', f.picklist.slug, values.join(',')], queryFn: () => loadOptionLabels(lazySource(f), values), enabled: values.length > 0, staleTime: 2 * 60_000 };
+    }),
+  });
   const resolvers = {};
   pklFields.forEach((f, i) => {
     const m = {};
@@ -88,6 +101,7 @@ export function RecordCrud({ domain, system = 'core', fields = [], actions = [],
     resolvers[f.name] = (v) => (m[String(v)] != null ? m[String(v)] : v);
   });
   fkFields.forEach((f, i) => { const m = fkQueries[i].data || {}; resolvers[f.name] = (v) => (m[v] != null ? m[v] : v); });
+  lazyPklFields.forEach((f, i) => { const m = lazyQueries[i].data || {}; resolvers[f.name] = (v) => (m[String(v)] != null ? m[String(v)] : v); });
 
   const invalidateList = () => qc.invalidateQueries({ queryKey: ['records', domain, system] });
 
@@ -104,6 +118,7 @@ export function RecordCrud({ domain, system = 'core', fields = [], actions = [],
       const data = {};
       for (const f of fields) if (values[f.name] !== undefined) data[f.name] = values[f.name];
       const res = await coreDataWrite(params, data);
+      // A skipped write (meta.skipped, §10.3) is not ok: res.error says "Nothing was saved: …" and the form stays open.
       if (!res.ok) throw new Error(res.error || `Write failed (status ${res.status}).`);
       setForm(null); invalidateList();
     } catch (error) { setWriteError(error.message || String(error)); }
@@ -117,10 +132,27 @@ export function RecordCrud({ domain, system = 'core', fields = [], actions = [],
       const params = { domain, system, operation: 'delete', latency: 'synchronous' };
       if (selected[idField] != null) params.core_record_id = selected[idField];
       const res = await coreDataWrite(params, {});
+      // A skipped delete (meta.skipped, e.g. already deleted) is reported with the platform's message, not as done.
       if (!res.ok) throw new Error(res.error || `Delete failed (status ${res.status}).`);
       setSelectedId(null); invalidateList();
     } catch (error) { setWriteError(error.message || String(error)); }
     finally { setBusy(false); setConfirmDelete(false); }
+  };
+
+  // Opens a detail or form page when this table has one; false when it has none (the dialog is used instead).
+  const toPage = (slug, params) => {
+    if (!navigate || !slug) return false;
+    navigate(slug, params);
+    return true;
+  };
+  const openCreate = () => {
+    if (!toPage(formPage, { mode: 'new' })) setForm({ mode: 'create', initial: {} });
+  };
+  const openEdit = () => {
+    if (!toPage(formPage, { mode: 'edit', id: selected?.[idField] })) setForm({ mode: 'edit', initial: selected || {} });
+  };
+  const onRow = (r) => {
+    if (!toPage(detailPage, { id: r[idField] })) setSelectedId(r[idField]);
   };
 
   const fromRows = rows[0] ? Object.keys(rows[0]) : [];
@@ -131,8 +163,8 @@ export function RecordCrud({ domain, system = 'core', fields = [], actions = [],
   return (
     <Stack>
       <Group>
-        {insertA && <Button disabled={!insertA.enabled} onClick={() => setForm({ mode: 'create', initial: {} })}>{insertA.action_key}</Button>}
-        {updateA && <Button disabled={!updateA.enabled || !selected} variant="light" onClick={() => setForm({ mode: 'edit', initial: selected || {} })}>{updateA.action_key}</Button>}
+        {insertA && <Button disabled={!insertA.enabled} onClick={openCreate}>{insertA.action_key}</Button>}
+        {updateA && <Button disabled={!updateA.enabled || !selected} variant="light" onClick={openEdit}>{updateA.action_key}</Button>}
         {deleteA && <Button disabled={!deleteA.enabled || !selected} color="red" variant="light" loading={busy} onClick={() => setConfirmDelete(true)}>{deleteA.action_key}</Button>}
         {otherActions.map((a) => <Button key={a.action_key} disabled variant="default" title="Non-record action — needs its run endpoint">{a.action_key}</Button>)}
       </Group>
@@ -152,7 +184,7 @@ export function RecordCrud({ domain, system = 'core', fields = [], actions = [],
           <Table.Thead><Table.Tr>{cols.map((c) => <Table.Th key={c.name}>{c.label || c.name}</Table.Th>)}</Table.Tr></Table.Thead>
           <Table.Tbody>
             {withKeys(rows, (r) => r[idField] ?? JSON.stringify(r)).map(({ item: r, key }) => (
-              <Table.Tr key={key} onClick={() => setSelectedId(r[idField])} style={{ cursor: 'pointer', background: selected === r ? 'var(--mantine-color-blue-light)' : undefined }}>
+              <Table.Tr key={key} onClick={() => onRow(r)} style={{ cursor: 'pointer', background: selected === r ? 'var(--mantine-color-blue-light)' : undefined }}>
                 {cols.map((c) => <Table.Td key={c.name}>{cellText(c, r, resolvers)}</Table.Td>)}
               </Table.Tr>
             ))}

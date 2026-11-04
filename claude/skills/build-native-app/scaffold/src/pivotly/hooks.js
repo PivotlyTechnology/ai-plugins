@@ -1,4 +1,4 @@
-// Reusable TanStack Query hooks — the PAVED DATA PATH for generated pages (D-35).
+// Reusable TanStack Query hooks — the PAVED DATA PATH for generated pages (K-09).
 //
 // Every generated page/list/report MUST fetch through these hooks (or an equivalent inline
 // useQuery/useMutation over the runtime helpers). A bespoke global store that eagerly loads whole
@@ -53,10 +53,12 @@ export function useView(slug, parameters = {}, options = {}, opts = {}) {
 
 // Picklist options, routed static→dynamic by the shared loadOptions loader. The key is picklistKey's
 // (options.js): with no parameters, no search and no dynamic flag it is the slug alone, so the table, the form
-// and every page share one fetch (D-35). A dynamic flag, parameters or a search term become part of the key, so
+// and every page share one fetch (K-09). A dynamic flag, parameters or a search term become part of the key, so
 // a resolve-only load never shares an entry with a /values load, and a parameterized list or a server-side
 // search (dynamic picklists) fetches again when they change; the previous options stay shown meanwhile.
-// Debounce the search text before passing it.
+// Debounce the search text before passing it. usePicklist loads a list WHOLE: use it for a static picklist.
+// A dynamic picklist (a domain_query or data_view source) pages instead: useLazyOptions below, or the
+// LazySelect component (D-63).
 export function usePicklist(slug, picklistSpec = {}, opts = {}) {
   const pk = { slug, ...picklistSpec };
   const queryKey = picklistKey(pk);
@@ -87,7 +89,7 @@ export function useFkLabels(fkField, ids = [], opts = {}) {
 
 // Record write — targeted invalidation of the affected list family (prefix match), never blanket.
 // Usage: const write = useRecordWrite(domain); write.mutate({ parameters, data });
-// parameters carries operation/core_record_id/etc; system+latency are guaranteed by coreDataWrite (D-41).
+// parameters carries operation/core_record_id/etc; system+latency are guaranteed by coreDataWrite.
 // coreDataWrite answers { ok: false, … } instead of throwing; the mutation turns that into a PivotlyError
 // (status, code and body kept), so onError and the mutation's error state see a failed write and the
 // record lists are refreshed only after a write that succeeded.
@@ -104,9 +106,15 @@ export function useRecordWrite(domain, { system = 'core', onSuccess, ...opts } =
   return useMutation({
     mutationFn: (vars) => writeOrThrow(domain, system, vars),
     onSuccess: (res, vars, ctx) => {
-      qc.invalidateQueries({ queryKey: ['records', domain, system] }); // D-35: targeted family, not a blanket refetch
+      qc.invalidateQueries({ queryKey: ['records', domain, system] }); // K-09: targeted family, not a blanket refetch
       if (onSuccess) onSuccess(res, vars, ctx);
     },
     ...opts,
   });
 }
+
+// Lazy option lists (D-63, src/pivotly/lazyOptions.js): useLazyOptions(source, search) pages a dynamic
+// picklist, an fk or a domain optionsSource OPTION_PAGE options at a time ({ options, fetchNextPage,
+// hasNextPage, … }); useOptionLabels(source, values) looks up the labels of values not loaded. Take the source
+// from a field spec with lazySource(field). LazySelect (src/components/LazySelect.jsx) wraps both.
+export { lazySource, useLazyOptions, useOptionLabels, OPTION_PAGE } from './lazyOptions';

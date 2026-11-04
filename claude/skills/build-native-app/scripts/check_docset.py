@@ -5,11 +5,14 @@ The presentation analog of check_surface.py: check_surface proves the *built app
 check_docset proves the *presented set* equals the produced set. Derive the list of files to deliver from a
 canonical manifest and diff it against disk — never trust a hand-assembled enumeration.
 
-usage: check_docset.py <docset_dir>
+usage: check_docset.py <docset_dir> [--port]
 
 On success (exit 0): prints the exact newline-separated ABSOLUTE paths to deliver to the user
-(all 14 deliverables + pivotly-open-issues.md).
-On failure (exit 1): names every missing / empty / invalid deliverable; do NOT present a partial set.
+(all 14 deliverables + pivotly-open-issues.md, and 00_SOURCE_ANALYSIS.md when present).
+--port (a source that isn't scaffold-shaped being ported, F43): 00_SOURCE_ANALYSIS.md is required too.
+Whenever 00_SOURCE_ANALYSIS.md is checked, its §8 (Feature choices) and §9 (What the user told us) must hold
+no skeleton placeholder: a <...> outside a code span (D-88). kit.py pack uses the same check.
+On failure (exit 1): names every missing / empty / invalid / unfinished deliverable; do NOT present a partial set.
 Bad usage (exit 2): missing arg or directory.
 
 Dependency-free (stdlib only). Decks (03, 06) are .pptx, validated by their zip signature (and by an optional
@@ -18,6 +21,7 @@ may a deck be a Markdown deck (03_*.md / 06_*.md); exactly one form per deck, an
 """
 import sys
 import os
+import re
 import glob
 import subprocess
 
@@ -51,6 +55,16 @@ SPEC = [
     ("14", "md",   "Testing Strategy"),
 ]
 TRACKER = "pivotly-open-issues.md"
+# A port (F43, D-66) adds the Source Analysis before the 14 documents; required with --port, delivered when present.
+SOURCE_ANALYSIS = ("00", "md", "Source Analysis")
+
+
+SOURCE_ANALYSIS_FILE = "00_SOURCE_ANALYSIS.md"
+
+
+def has_source_analysis(d):
+    """True when the docset holds 00_SOURCE_ANALYSIS.md (never another 00_ file, such as F26's intake record)."""
+    return os.path.isfile(os.path.join(d, SOURCE_ANALYSIS_FILE))
 
 
 def pptx_signature_ok(path):
@@ -76,6 +90,9 @@ def office_validate(path):
 
 def find_matches(d, num, ext, label):
     """(matches, ext, note, error) for one manifest entry; a deck falls back to its Markdown form only when no .pptx exists."""
+    if (num, ext, label) == SOURCE_ANALYSIS:
+        path = os.path.join(d, SOURCE_ANALYSIS_FILE)
+        return ([path] if os.path.isfile(path) else []), ext, None, None
     matches = sorted(glob.glob(os.path.join(d, f"{num}_*.{ext}")))
     if ext != "pptx":
         return matches, ext, None, None
@@ -88,16 +105,41 @@ def find_matches(d, num, ext, label):
 
 
 def missing_error(num, ext, label):
+    if (num, ext, label) == SOURCE_ANALYSIS:
+        return f"{num} ({label}): MISSING — expected {SOURCE_ANALYSIS_FILE}"
     if label.endswith("deck"):
         return f"{num} ({label}): MISSING — expected {num}_*.pptx (or, only when pptx is unavailable, {num}_*.md)"
     return f"{num} ({label}): MISSING — expected {num}_*.{ext}"
 
 
+def analysis_placeholders(path):
+    """The skeleton placeholders (<...> outside a code span) left in §8 and §9 of the Source Analysis (D-88)."""
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        text = fh.read()
+    text = re.sub(r"^(```|~~~).*?^\1[^\n]*$", "", text, flags=re.M | re.S)  # fenced blocks
+    found, inside = [], False
+    for line in text.splitlines():
+        if line.startswith("## "):
+            inside = bool(re.match(r"## (8|9)\.", line))
+            continue
+        if inside:
+            found += re.findall(r"<[^<>\n]+>", re.sub(r"`[^`\n]*`", "", line))
+    return found
+
+
 def file_error(num, label, f, ext):
-    """The problem with one matched deliverable (empty; for a .pptx, no zip signature or failed validation), or None."""
+    """The problem with one matched deliverable (empty; for a .pptx, no zip signature or failed validation; for
+    the Source Analysis, placeholders left in §8 or §9), or None."""
     base = os.path.basename(f)
     if os.path.getsize(f) == 0:
         return f"{num} ({label}): EMPTY — {base}"
+    if (num, ext, label) == SOURCE_ANALYSIS:
+        left = analysis_placeholders(f)
+        if left:
+            shown = ", ".join(left[:6]) + (f" (+{len(left) - 6} more)" if len(left) > 6 else "")
+            return (f"{num} ({label}): UNFINISHED — §8/§9 still hold skeleton placeholders: {shown} — record each "
+                    "answer where F43 says, or 'none' (quoted angle brackets in a code span)")
+        return None
     if ext != "pptx":
         return None
     if not pptx_signature_ok(f):
@@ -140,7 +182,7 @@ def report(errors, present, notes):
     # Success: emit the exact list to deliver (built FROM the manifest, not by hand).
     for n in notes:
         print("NOTE: " + n, file=sys.stderr)
-    print("DOCSET COMPLETE ON DISK — this verifies the 14 deliverables + tracker exist and are all "
+    print("DOCSET COMPLETE ON DISK — this verifies the 14 deliverables (and a port's Source Analysis) + tracker exist and are all "
           "enumerated. It does NOT prove the user received them. DELIVER the set, have the user CONFIRM "
           "they can open it, THEN (separate turn) seek approval.", file=sys.stderr)
     for p in present:
@@ -149,16 +191,19 @@ def report(errors, present, notes):
 
 
 def main():
-    if len(sys.argv) < 2:
-        print("usage: check_docset.py <docset_dir>", file=sys.stderr)
+    args = [a for a in sys.argv[1:] if a != "--port"]
+    port = len(args) != len(sys.argv) - 1
+    if len(args) != 1:
+        print("usage: check_docset.py <docset_dir> [--port]", file=sys.stderr)
         sys.exit(2)
-    d = within_cwd(sys.argv[1], "docset")
+    d = within_cwd(args[0], "docset")
     if not os.path.isdir(d):
         print(f"FAIL: not a directory: {d}", file=sys.stderr)
         sys.exit(2)
 
     errors, present, notes = [], [], []
-    for num, ext, label in SPEC:
+    spec = ([SOURCE_ANALYSIS] if port or has_source_analysis(d) else []) + SPEC
+    for num, ext, label in spec:
         error, path, note = check_entry(d, num, ext, label)
         for into, value in ((notes, note), (errors, error), (present, path)):
             if value:

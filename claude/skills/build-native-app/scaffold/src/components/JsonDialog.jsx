@@ -3,7 +3,7 @@ import { Modal, Button, Group, Text } from '@mantine/core';
 import CodeMirror from '@uiw/react-codemirror';
 import { json } from '@codemirror/lang-json';
 
-// Shared jsonb viewer/editor dialog (D-33). mode: 'view' (read-only) | 'edit' (editable + validate-on-save).
+// Shared jsonb viewer/editor dialog. mode: 'view' (read-only) | 'edit' (editable + validate-on-save).
 // onSave(parsed) receives the parsed JSON value (or null for empty). Invalid JSON blocks save with an error.
 // While editing, an outside click does not close it (it holds input); the viewer closes on one.
 export function JsonDialog({ opened, onClose, value, mode = 'view', title = 'JSON', onSave }) {

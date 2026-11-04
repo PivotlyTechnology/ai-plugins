@@ -1,10 +1,16 @@
 // Browser storage for the app. The frame shares the Portal's origin, so localStorage / sessionStorage
 // are shared with the Portal itself (including its sign-in session). Every key this app writes is
 // prefixed with pivotly.app.<app_slug>. ; the app never reads, writes or clears keys it did not create,
-// and never calls clear(). Never store a token.
+// and never calls clear(). Never store a token. IndexedDB is shared the same way: every database the app
+// opens or deletes is named with appDbName(); no service worker, no Cache API, no listing of databases (F44).
 import { APP_SLUG } from './config';
 
 const PREFIX = `pivotly.app.${APP_SLUG}.`;
+
+/** The name of one of this app's IndexedDB databases: pivotly.app.<app_slug>.<name> (F44). */
+export function appDbName(name) {
+  return PREFIX + name;
+}
 
 function store(kind) {
   try { return kind === 'session' ? window.sessionStorage : window.localStorage; } catch { return null; }

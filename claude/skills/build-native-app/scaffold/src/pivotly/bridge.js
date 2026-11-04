@@ -1,26 +1,33 @@
 // The Portal bridge — the ONLY module that holds the access token. Everything else calls
 // request() / get() / post() / … and never sees the token.
 //
-// Contract (native-apps reference §3.5, §6.3):
+// Contract (native-apps reference §3.5 token handover, §6.2 message fields):
 //   app → Portal  { type: 'PIVOTLY_APP_READY' }
-//   Portal → app  { type: 'PIVOTLY_APP_CONFIG', appSlug, authToken, offline }   (only in reply to READY)
+//   Portal → app  { type: 'PIVOTLY_APP_CONFIG', appSlug, authToken, offline, offlinePageStatus }   (only in reply to READY)
 //   app → Portal  { type: 'PIVOTLY_REFRESH_AUTH_TOKEN' }
 //   Portal → app  { type: 'PIVOTLY_AUTH_TOKEN_UPDATED', token, offline }        (field is `token`)
+//   Portal → app  { type: 'PIVOTLY_OFFLINE_PAGE_STATUS', status }             (when the offline-save status changes)
 // Either token may be undefined (signed out). A refresh may return the same token. `offline` is the
 // Portal window's online flag and is independent of the token: it only drives an indicator.
+// offlinePageStatus (off | saving | saved | failed | unavailable | null) is the Portal's offline-save state of
+// the app; it is exposed read-only (offlinePageStatus()) and changes nothing else.
 //
 // Rules this module enforces:
 //   - messages are accepted only from window.parent with the Portal origin fixed at start-up
 //     (the app document's own origin); the origin is never taken from a message;
-//   - the listener is registered before READY is sent; a 15 s handshake timeout (the Portal may first renew
-//     its session silently, up to 10 s through a hidden sign-in frame, §3.5, §6.3); a late answer is still
-//     accepted, and reconnect() asks again (Retry when there is no token);
+//   - the listener is registered before READY is sent. The Portal always replies, after a silent renewal
+//     when its token is near expiry (§3.5 item 5), and never times out itself (§3.5 item 7, §14); the 15 s
+//     handshake timeout is this app's own limit. A late answer is still accepted, and reconnect() asks again
+//     (Retry when there is no token);
 //   - the token lives in memory only; it is never stored, logged or put in a URL;
 //   - concurrent 401s share one refresh (with a timeout); a request is retried once, a second 401 is final;
 //   - 401 with meta.code USER_NOT_IN_IAM: no refresh, no retry;
-//   - every request carries X-App-Slug (the baked slug) and, when baked and valid, X-Tenant-Id;
-//   - errors keep the HTTP status and the body.
-import { API_BASE, APP_SLUG, TENANT_ID, CONFIG_ERRORS } from './config';
+//   - every request carries X-App-Slug (the baked slug); X-Tenant-Id only when a helper passes it
+//     (config.js tenantHeaders(): process-engine resolves and actions on a multi-tenant domain, report runs,
+//     their status reads and file downloads, and a withTenant permission check, P3);
+//   - errors keep the HTTP status and the body; a 2xx answer whose envelope says error: true (the §10.13
+//     refusals: HTTP 200 with envelope status 422 / 429) takes the envelope's status instead.
+import { API_BASE, APP_SLUG, CONFIG_ERRORS } from './config';
 
 const HANDSHAKE_TIMEOUT_MS = 15000;
 const REFRESH_TIMEOUT_MS = 15000;
@@ -33,6 +40,7 @@ export class PivotlyError extends Error {
     this.body = body;
     this.code = code;
     this.kind = kind; // 'http' | 'config' | 'signed-out' | 'not-in-iam' | 'unauthorized' | 'preview'
+    //                   | 'not-recorded' | 'no-file' (both from api/reports.js)
   }
 }
 
@@ -54,6 +62,10 @@ function notify() {
   }
 }
 
+// The Portal's offline-save values (§6.2); anything else is read as null (not reported).
+const PAGE_STATUSES = new Set(['off', 'saving', 'saved', 'failed', 'unavailable']);
+const pageStatusOf = (v) => (PAGE_STATUSES.has(v) ? v : null);
+
 function onMessage(event) {
   if (event.source !== window.parent || event.origin !== s.portalOrigin) return;
   const d = event.data;
@@ -63,6 +75,7 @@ function onMessage(event) {
     s.token = typeof d.authToken === 'string' && d.authToken ? d.authToken : undefined;
     s.offline = d.offline === true;
     s.slugMismatch = d.appSlug && d.appSlug !== APP_SLUG ? String(d.appSlug) : null;
+    s.offlinePageStatus = pageStatusOf(d.offlinePageStatus);
     s.settled = true;
     s.markReady();
     notify();
@@ -71,13 +84,16 @@ function onMessage(event) {
     s.offline = d.offline === true;
     if (s.refresh) { const r = s.refresh; s.refresh = null; clearTimeout(r.timer); r.resolve(s.token); }
     notify();
+  } else if (d.type === 'PIVOTLY_OFFLINE_PAGE_STATUS') {
+    s.offlinePageStatus = pageStatusOf(d.status);
+    notify();
   }
 }
 
 /** Start the bridge (idempotent). Called by PivotlyProvider at mount and by every request. */
 export function startBridge() {
   if (s) return s;
-  s = { token: undefined, offline: false, settled: false, slugMismatch: null, listeners: new Set(), refresh: null, handshakeTimer: 0, portalOrigin: '' };
+  s = { token: undefined, offline: false, offlinePageStatus: null, settled: false, slugMismatch: null, listeners: new Set(), refresh: null, handshakeTimer: 0, portalOrigin: '' };
   s.ready = new Promise((resolve) => { s.markReady = resolve; });
   if (isPreview()) { s.settled = true; s.markReady(); return s; }
   s.portalOrigin = window.location.origin;           // fixed once; a blob: document keeps the Portal origin
@@ -96,6 +112,13 @@ export function status() {
   if (!s.settled) return 'connecting';
   if (!s.token) return 'no-shell';
   return s.offline ? 'offline' : 'connected';
+}
+
+/** The Portal's offline-save status of this app (§6.2): 'off' | 'saving' | 'saved' | 'failed' | 'unavailable' | null.
+ *  Read-only; listeners registered with onStatusChange are notified when it changes. */
+export function offlinePageStatus() {
+  startBridge();
+  return s.offlinePageStatus;
 }
 
 export function onStatusChange(fn) {
@@ -163,9 +186,11 @@ async function readBody(res) {
   try { return JSON.parse(text); } catch { return { raw_text: text }; }
 }
 
+// Where a code can sit (§4.5): error_code, meta.code (USER_NOT_IN_IAM, §10.13 refusals), details.reasonCode
+// (§10.10 MAX_QUEUED_EXCEEDED), meta.reason (§10.20 action refusals).
 function codeOf(body) {
   if (!body || typeof body !== 'object') return null;
-  return body.error_code || body.meta?.code || null;
+  return body.error_code || body.meta?.code || body.details?.reasonCode || body.meta?.reason || null;
 }
 
 function messageOf(body, res) {
@@ -176,8 +201,14 @@ function messageOf(body, res) {
   return `HTTP ${res.status}`;
 }
 
+// The HTTP status, except for a 2xx answer whose envelope says error: true: then the envelope's status.
+function statusOf(body, res) {
+  if (res.ok && body?.error === true && typeof body.status === 'number') return body.status;
+  return res.status;
+}
+
 function errorOf(body, res) {
-  return new PivotlyError(messageOf(body, res), { status: res.status, body, code: codeOf(body) });
+  return new PivotlyError(messageOf(body, res), { status: statusOf(body, res), body, code: codeOf(body) });
 }
 
 /** The PivotlyError for a failed Response read with `raw: true` or fetchRaw: its status, parsed body and code. */
@@ -203,7 +234,6 @@ function buildInit(init, token) {
   const headers = new Headers(init.headers || {});
   headers.set('Authorization', 'Bearer ' + token);
   headers.set('X-App-Slug', APP_SLUG);
-  if (TENANT_ID) headers.set('X-Tenant-Id', TENANT_ID);
   if (!headers.has('Accept')) headers.set('Accept', 'application/json');
   return { ...init, headers };                        // default credentials mode: no cookies cross-origin
 }

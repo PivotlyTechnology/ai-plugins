@@ -1,43 +1,57 @@
 #!/usr/bin/env python3
-"""kit.py — pack, verify and unpack the app kit: one zip holding an app's design set, source and manifests.
+"""kit.py — pack, verify and unpack the app kit: one zip holding an app's design set, source and manifests,
+or, for an app made from a supplied index.html, its intake record and manifests (the record kit).
 
-The kit carries a generated app to a later session: packed at the end of a build and kept beside the app's
-index.html in its v<N>/ folder, then verified and restored at the start of an amend (D-06, D-42).
+The kit carries an app to a later session: packed at the end of a build and kept beside the app's
+index.html in its v<N>/ folder, then verified and restored at the start of an amend (D-06, D-42). An app
+without a design set or source (index.html mode, F26, F28) gets a record kit instead (D-91).
 
 usage:
   kit.py pack <docset> --src <app folder> --slug <app_slug> --folder-id <v<N>/ folder id>
+  kit.py pack-record <00_INTAKE_RECORD.md> --slug <app_slug> --folder-id <v<N>/ folder id>
   kit.py verify <kit.zip> --folder-id <live runtime_package.path>
   kit.py unpack <kit.zip> --into <dir> [--folder-id <live runtime_package.path>]
 
 pack    Checks the design set in <docset> as check_docset.py does (the 14 documents, decks 03 and 06 each a
         .pptx or a Markdown deck, and pivotly-open-issues.md) and refuses an incomplete one, naming what is
         missing. Then writes <app_slug>-kit.zip (deflate) in the working folder, never over an existing file:
-          design/<file>       the 14 documents and pivotly-open-issues.md (nothing else from <docset>)
+          design/<file>       the 14 documents, a port's 00_SOURCE_ANALYSIS.md when present, and
+                              pivotly-open-issues.md (nothing else from <docset>)
           src/<path>          everything under <app folder> (the folder holding package.json, not
                               <app folder>/src) except folders named node_modules, dist or .git at any
                               depth, secret files (.env*, .npmrc, *.pem, *.key) and symbolic links;
                               the app folder's own
                               manifests/ travels here
           manifests/<path>    the working folder's manifests/ folder, when there is one (same exclusions)
-          kit-manifest.json   {"kit_version": 1, "app_slug", "folder_id", "built_at" (UTC, ISO 8601),
-                               "files": [{"path", "size", "sha256"}], "decks": [{"path", "deck_format"}]},
-                              deck_format "pptx" or "markdown"
+          kit-manifest.json   {"kit_version": 1, "kind": "app", "app_slug", "folder_id", "built_at" (UTC,
+                               ISO 8601), "files": [{"path", "size", "sha256"}], "decks": [{"path",
+                               "deck_format"}]}, deck_format "pptx" or "markdown"
+        Prints the kit's path, its size in bytes and its SHA-256.
+pack-record  For index.html mode (D-91). Refuses a record not named 00_INTAKE_RECORD.md, an empty one, and
+        one that does not name the folder id (its "Version folder" line). Then writes <app_slug>-kit.zip in the
+        working folder, never over an existing file:
+          record/00_INTAKE_RECORD.md   the intake record
+          manifests/<path>             the working folder's manifests/ folder, when there is one
+          kit-manifest.json            as above, with "kind": "record" and "decks": []
         Prints the kit's path, its size in bytes and its SHA-256.
 verify  Checks that the zip opens; that kit-manifest.json exists and is well formed; that every listed file
         is in the zip with the listed size and SHA-256 and no other file is; that no entry is absolute,
-        holds "..", or is a link; that design/ holds the 14 documents and the tracker; and that folder_id
-        equals --folder-id (case-insensitive). Reports every problem.
+        holds "..", or is a link; that design/ holds the 14 documents (and a port's 00_SOURCE_ANALYSIS.md) and the tracker
+        (an app kit; a kit-manifest.json without "kind" is one) or that the kit holds only record/00_INTAKE_RECORD.md
+        and manifests/ (a record kit); and that folder_id equals --folder-id (case-insensitive). Reports every
+        problem; on success prints KIT OK or RECORD KIT OK.
 unpack  Runs verify's checks (the folder id too, when --folder-id is given), then restores the kit into
         <dir>, which must be new or empty:
           <dir>/design/       the design set: the <docset> for check_docset.py, check_delta.py, issues.py
           <dir>/<app_slug>/   the app folder (<dir>/<app_slug>-app/ when the slug is design or manifests);
                               node_modules/ is not in the kit: run npm install there before a build
           <dir>/manifests/    the working folder's manifests/, when the kit has one
+          <dir>/00_INTAKE_RECORD.md   a record kit's intake record (with <dir>/manifests/)
         Prints what was restored and where.
 
 Run it from the working folder, calling it by its full path (python3 <skill>/scripts/kit.py ...); every path
 argument must lie inside that folder (F27). Exit codes: 0 ok; 1 a check failed (incomplete design set, kit
-already exists, a problem in the kit, <dir> not empty); 2 bad usage (a bad slug or folder id, a missing file
+already exists, a problem in the kit, <dir> not empty, a record that does not name the folder id); 2 bad usage (a bad slug or folder id, a missing file
 or folder, a path outside the working folder). Stdlib only; no network.
 """
 import argparse
@@ -65,7 +79,11 @@ SECRET_SUFFIXES = (".pem", ".key")
 def is_secret(name):
     """A file that may hold a credential: never packed."""
     return name.startswith(".env") or name == ".npmrc" or name.endswith(SECRET_SUFFIXES)
-AREAS = ("design", "src", "manifests")  # the kit's top-level folders
+APP_AREAS = ("design", "src", "manifests")  # an app kit's top-level folders
+AREAS = APP_AREAS + ("record",)  # every top-level folder a kit may hold
+KINDS = ("app", "record")  # kit-manifest.json "kind"; a manifest without it is an app kit
+RECORD_FILE = "00_INTAKE_RECORD.md"  # the intake record a record kit holds (F26, D-91)
+RECORD_PREFIX = "record/"
 DESIGN_PREFIX = "design/"  # where the design set sits inside the kit
 FOLDER_ID_OPT = "--folder-id"  # the option every command takes the folder id with
 RESERVED_APP_FOLDERS = frozenset({"design", "manifests"})
@@ -127,7 +145,8 @@ def design_files(docset):
     """([(arcname, path)], decks) of the design set, checked as check_docset.py does; exit 1 if incomplete."""
     checker = load_docset_checker()
     errors, entries, decks = [], [], []
-    for num, ext, label in checker.SPEC:
+    extra = [checker.SOURCE_ANALYSIS] if checker.has_source_analysis(docset) else []
+    for num, ext, label in extra + checker.SPEC:
         error, path, note = checker.check_entry(docset, num, ext, label)
         if error:
             errors.append(error)
@@ -240,16 +259,58 @@ def cmd_pack(a):
     if os.path.isdir(manifests) and not os.path.islink(manifests):
         entries += tree_files(manifests, "manifests", skipped)
     built_at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    manifest = {"kit_version": KIT_VERSION, "app_slug": a.slug, "folder_id": a.folder_id,
+    manifest = {"kit_version": KIT_VERSION, "kind": "app", "app_slug": a.slug, "folder_id": a.folder_id,
                 "built_at": built_at, "files": [], "decks": decks}
     write_kit(out, entries, manifest)
-    counts = {area: sum(1 for arcname, _ in entries if arcname.startswith(area + "/")) for area in AREAS}
+    counts = {area: sum(1 for arcname, _ in entries if arcname.startswith(area + "/")) for area in APP_AREAS}
     print(f"KIT WRITTEN — {out}")
     print(f"  size: {os.path.getsize(out)} bytes")
     print(f"  sha256: {sha256_file(out)}")
     print(f"  app_slug: {a.slug} · folder_id: {a.folder_id} · built_at: {built_at}")
-    print("  files: " + ", ".join(f"{counts[area]} {area}/" for area in AREAS))
+    print("  files: " + ", ".join(f"{counts[area]} {area}/" for area in APP_AREAS))
     print("  decks: " + ", ".join(f"{d['path']} ({d['deck_format']})" for d in decks))
+    for path in skipped:
+        tail = "/" if path.endswith(os.sep) else ""
+        print(f"  left out: {os.path.relpath(path, root)}{tail}")
+
+
+def record_input(a):
+    """The intake record's path, checked: its name, not empty, and naming the folder id; exit 1 or 2 otherwise."""
+    record = within_cwd(a.record, "record")
+    if not os.path.isfile(record):
+        fail(2, f"not a file: {a.record}")
+    if os.path.basename(record) != RECORD_FILE:
+        fail(2, f"{a.record} is not the intake record — pass {RECORD_FILE} (F26).")
+    if os.path.getsize(record) == 0:
+        fail(1, f"{a.record} is empty.")
+    with open(record, encoding="utf-8", errors="replace") as fh:
+        text = fh.read().lower()
+    if a.folder_id not in text:
+        fail(1, f"{a.record} does not name the folder id {a.folder_id} — record its \"Version folder\" line in "
+                "\"2. Storage and folders\" first, then pack again (F16, D-91).")
+    return record
+
+
+def cmd_pack_record(a):
+    root = os.path.realpath(os.getcwd())
+    record = record_input(a)
+    out = os.path.join(root, f"{a.slug}-kit.zip")
+    if os.path.lexists(out):
+        fail(1, f"{out} already exists — a kit is never overwritten: move or rename it, then pack again.")
+    skipped = []
+    entries = [(RECORD_PREFIX + RECORD_FILE, record)]
+    manifests = os.path.join(root, "manifests")
+    if os.path.isdir(manifests) and not os.path.islink(manifests):
+        entries += tree_files(manifests, "manifests", skipped)
+    built_at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    manifest = {"kit_version": KIT_VERSION, "kind": "record", "app_slug": a.slug, "folder_id": a.folder_id,
+                "built_at": built_at, "files": [], "decks": []}
+    write_kit(out, entries, manifest)
+    print(f"RECORD KIT WRITTEN — {out}")
+    print(f"  size: {os.path.getsize(out)} bytes")
+    print(f"  sha256: {sha256_file(out)}")
+    print(f"  app_slug: {a.slug} · folder_id: {a.folder_id} · built_at: {built_at}")
+    print(f"  files: 1 record/, {len(entries) - 1} manifests/")
     for path in skipped:
         tail = "/" if path.endswith(os.sep) else ""
         print(f"  left out: {os.path.relpath(path, root)}{tail}")
@@ -300,6 +361,7 @@ def header_problems(m):
     checks = (
         (type(m.get("kit_version")) is int and m["kit_version"] == KIT_VERSION,
          f"kit_version is {m.get('kit_version')!r}, expected {KIT_VERSION}"),
+        (m.get("kind", "app") in KINDS, f"kind is {m.get('kind')!r}, expected 'app' or 'record'"),
         (is_text(m.get("app_slug"), SLUG), f"app_slug is not a valid slug: {m.get('app_slug')!r}"),
         (is_text(m.get("folder_id"), UUID), f"folder_id is not a UUID: {m.get('folder_id')!r}"),
         (is_text(m.get("built_at")), f"built_at is missing or not text: {m.get('built_at')!r}"),
@@ -315,7 +377,7 @@ def listed_entry_problem(entry):
         return f"files: malformed entry {entry!r}"
     path = entry["path"]
     if unsafe_name(path) or path.split("/", 1)[0] not in AREAS or "/" not in path:
-        return f"files: path outside design/, src/ or manifests/: {path}"
+        return f"files: path outside design/, src/, manifests/ or record/: {path}"
     size = entry.get("size")
     if isinstance(size, bool) or not isinstance(size, int) or size < 0:
         return f"files: bad size for {path}: {size!r}"
@@ -383,8 +445,13 @@ def design_problems(listed):
             problems.append(f"design set: {num} ({label}) — expected one document, found {len(hits)}")
     if checker.TRACKER not in names:
         problems.append(f"design set: {checker.TRACKER} is missing")
-    if not problems and len(names) != len(checker.SPEC) + 1:
-        problems.append(f"design/ holds {len(names)} files, expected {len(checker.SPEC) + 1}")
+    analysis = [n for n in names if n == checker.SOURCE_ANALYSIS_FILE]
+    others = [n for n in names if n.startswith(checker.SOURCE_ANALYSIS[0] + "_") and n != checker.SOURCE_ANALYSIS_FILE]
+    if others:
+        problems.append(f"design set: unexpected {', '.join(others)} (only {checker.SOURCE_ANALYSIS_FILE} may start with 00_)")
+    expected = len(checker.SPEC) + 1 + len(analysis)
+    if not problems and len(names) != expected:
+        problems.append(f"design/ holds {len(names)} files, expected {expected}")
     return problems
 
 
@@ -405,6 +472,23 @@ def deck_problems(decks, listed):
     return problems
 
 
+def record_problems(listed, decks):
+    """A record kit holds record/00_INTAKE_RECORD.md and manifests/ only, and no decks (D-91)."""
+    problems = []
+    if RECORD_PREFIX + RECORD_FILE not in listed:
+        problems.append(f"record kit: {RECORD_PREFIX + RECORD_FILE} is missing")
+    others = sorted(p for p in listed if p != RECORD_PREFIX + RECORD_FILE and not p.startswith("manifests/"))
+    if others:
+        problems.append("record kit: unexpected " + ", ".join(others[:6]) + " (only the intake record and manifests/)")
+    if decks:
+        problems.append("record kit: decks must be empty")
+    return problems
+
+
+def kind_of(manifest):
+    return manifest.get("kind", "app")
+
+
 def kit_problems(zf, folder_id):
     """(manifest, problems) for an open kit; folder_id None skips the folder id comparison."""
     infos = zf.infolist()
@@ -418,7 +502,14 @@ def kit_problems(zf, folder_id):
     if header:
         return manifest, problems
     more, listed = file_problems(zf, manifest["files"], infos)
-    problems += more + design_problems(listed) + deck_problems(manifest["decks"], listed)
+    problems += more
+    if kind_of(manifest) == "record":
+        problems += record_problems(listed, manifest["decks"])
+    else:
+        stray = sorted(p for p in listed if p.startswith(RECORD_PREFIX))
+        if stray:
+            problems.append("app kit: record/ belongs only in a record kit: " + ", ".join(stray))
+        problems += design_problems(listed) + deck_problems(manifest["decks"], listed)
     if folder_id is not None and manifest["folder_id"].lower() != folder_id:
         problems.append(f"folder_id mismatch: the kit was packed for {manifest['folder_id']}, "
                         f"the live runtime_package.path is {folder_id}")
@@ -444,7 +535,7 @@ def checked_kit(path, folder_id):
 
 
 def describe(manifest):
-    return (f"app_slug: {manifest['app_slug']} · folder_id: {manifest['folder_id']} · "
+    return (f"kind: {kind_of(manifest)} · app_slug: {manifest['app_slug']} · folder_id: {manifest['folder_id']} · "
             f"built_at: {manifest['built_at']} · {len(manifest['files'])} files")
 
 
@@ -452,7 +543,7 @@ def cmd_verify(a):
     path = within_cwd(a.kit, "kit")
     zf, manifest = checked_kit(path, a.folder_id)
     zf.close()
-    print(f"KIT OK — {path}")
+    print(f"{'RECORD KIT' if kind_of(manifest) == 'record' else 'KIT'} OK — {path}")
     print(f"  {describe(manifest)}; every hash matches and the folder id equals {a.folder_id}")
 
 
@@ -465,7 +556,7 @@ def app_folder_name(slug):
 def target_folders(into, slug):
     """Where each kit area is restored."""
     return {"design": os.path.join(into, "design"), "src": os.path.join(into, app_folder_name(slug)),
-            "manifests": os.path.join(into, "manifests")}
+            "manifests": os.path.join(into, "manifests"), "record": into}
 
 
 def check_target(into):
@@ -509,6 +600,15 @@ def cmd_unpack(a):
             restore_file(zf, entry, os.path.join(folders[area], *rest.split("/")), into)
             counts[area] += 1
     root = os.path.realpath(os.getcwd())
+    if kind_of(manifest) == "record":
+        print(f"RECORD KIT RESTORED — {path}")
+        print(f"  {describe(manifest)}; every hash matches")
+        print(f"  intake record: {os.path.relpath(os.path.join(into, RECORD_FILE), root)}")
+        if counts["manifests"]:
+            print(f"  manifests: {os.path.relpath(folders['manifests'], root)}/ — {counts['manifests']} files")
+        if a.folder_id is None:
+            print("  folder id not compared here: verify it first with --folder-id <the live runtime_package.path>.")
+        return
     print(f"KIT RESTORED — {path}")
     print(f"  {describe(manifest)}; every hash matches")
     print(f"  design set (<docset>): {os.path.relpath(folders['design'], root)}/ — "
@@ -527,7 +627,7 @@ def cmd_unpack(a):
 def parse_args():
     ap = argparse.ArgumentParser(prog="kit.py", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    sub = ap.add_subparsers(dest="cmd", required=True, metavar="{pack,verify,unpack}")
+    sub = ap.add_subparsers(dest="cmd", required=True, metavar="{pack,pack-record,verify,unpack}")
     p = sub.add_parser("pack", help="write <app_slug>-kit.zip in the working folder",
                        description="Write <app_slug>-kit.zip in the working folder from the design set in "
                                    "<docset>, the app folder and the working folder's manifests/.")
@@ -537,6 +637,13 @@ def parse_args():
     p.add_argument("--slug", required=True, type=slug_arg, metavar="APP_SLUG", help="the app's slug")
     p.add_argument(FOLDER_ID_OPT, required=True, type=uuid_arg, metavar="UUID",
                    help="the id of the app's v<N>/ folder (its runtime_package.path)")
+    r = sub.add_parser("pack-record", help="write a record kit <app_slug>-kit.zip (index.html mode)",
+                       description="Write <app_slug>-kit.zip in the working folder from the intake record "
+                                   "and the working folder's manifests/ (index.html mode, D-91).")
+    r.add_argument("record", help="the intake record, 00_INTAKE_RECORD.md")
+    r.add_argument("--slug", required=True, type=slug_arg, metavar="APP_SLUG", help="the app's slug")
+    r.add_argument(FOLDER_ID_OPT, required=True, type=uuid_arg, metavar="UUID",
+                   help="the id of the app's live v<N>/ folder (its runtime_package.path)")
     v = sub.add_parser("verify", help="check a kit's hashes and folder id",
                        description="Check every file of the kit against kit-manifest.json and the kit's "
                                    "folder id against the live app's runtime_package.path.")
@@ -554,7 +661,7 @@ def parse_args():
     return ap.parse_args()
 
 
-HANDLERS = {"pack": cmd_pack, "verify": cmd_verify, "unpack": cmd_unpack}
+HANDLERS = {"pack": cmd_pack, "pack-record": cmd_pack_record, "verify": cmd_verify, "unpack": cmd_unpack}
 
 
 def main():

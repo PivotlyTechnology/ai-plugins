@@ -1,0 +1,76 @@
+import React, { useState } from 'react';
+import { Alert, Button, Group, Stack, Text } from '@mantine/core';
+import { useMutation } from '@tanstack/react-query';
+import { runReport, downloadReportFile, reportProblem } from '../pivotly/api/reports';
+import { saveBlob } from '../pivotly/api/attachments';
+
+// A published report's HTML preview and its PDF download (native-apps reference §10.17, §10.6).
+//   previewSlug  an `html` report with output `html`: its htmlContent is shown in a sandboxed frame (no
+//                scripts, no access to the app), never inserted into the app's own page
+//   pdfSlug      the same template as an `html` report with output `pdf`: each download runs it, which
+//                stores a new file in "Report Outputs", then downloads that file
+//   parameters   the report parameters, sent as they are; pass {{userId}}-style values explicitly
+// Each button is one run (a start: never repeated automatically). Either slug may be omitted.
+const today = () => new Date().toISOString().slice(0, 10);
+
+function problemText(error, action) {
+  const p = reportProblem(error);
+  switch (p.kind) {
+    case 'no-permission':
+      return action === 'download'
+        ? 'You do not have permission to run this report or to download report files. Ask a Pivotly administrator for report.run and folder.download.'
+        : 'You do not have permission to run this report. Ask a Pivotly administrator for report.run.';
+    case 'no-folder-access':
+      return 'The PDF was created, but you cannot open the shared Report Outputs folder. Ask a Pivotly administrator to give you read access to it.';
+    case 'parameters':
+      return 'Check the report inputs: ' + p.errors.map((e) => `${e.parameter}: ${e.message}`).join('; ');
+    case 'not-published':
+      return 'This report is not published yet.';
+    default:
+      return p.message;
+  }
+}
+
+export function ReportView({ title = 'Report', previewSlug, pdfSlug, parameters = {}, fileName, height = 600 }) {
+  const [html, setHtml] = useState(null);
+  const [warnings, setWarnings] = useState([]);
+
+  const preview = useMutation({
+    mutationFn: async () => {
+      const run = await runReport(previewSlug, { parameters });
+      if (typeof run.htmlContent !== 'string') throw new Error(`"${previewSlug}" is not an HTML report with html output, so it has no preview.`);
+      return run;
+    },
+    onSuccess: (run) => { setHtml(run.htmlContent); setWarnings(run.warnings || []); },
+  });
+
+  const download = useMutation({
+    mutationFn: async () => {
+      const run = await runReport(pdfSlug, { parameters });
+      if (run.outputFormat !== 'pdf' || !run.downloadUrl) throw new Error(`"${pdfSlug}" is not a report with pdf output.`);
+      const blob = await downloadReportFile(run.downloadUrl, { title });
+      saveBlob(blob, `${fileName || pdfSlug}-${today()}.pdf`);
+      return run;
+    },
+  });
+
+  return (
+    <Stack gap="sm">
+      <Group gap="sm">
+        {previewSlug && <Button variant="light" onClick={() => preview.mutate()} loading={preview.isPending}>Preview</Button>}
+        {pdfSlug && <Button variant="default" onClick={() => download.mutate()} loading={download.isPending}>Download PDF</Button>}
+      </Group>
+      {preview.isError && <Alert color="red" title="The preview did not run">{problemText(preview.error, 'preview')}</Alert>}
+      {download.isError && <Alert color="red" title="The PDF was not downloaded">{problemText(download.error, 'download')}</Alert>}
+      {warnings.map((w) => <Text key={w.sourceKey || w.message} size="sm" c="dimmed">{w.message}</Text>)}
+      {html !== null && (
+        <iframe
+          title={title}
+          sandbox=""
+          srcDoc={html}
+          style={{ width: '100%', height, border: '1px solid var(--mantine-color-default-border)', borderRadius: 'var(--mantine-radius-sm)', background: '#fff' }}
+        />
+      )}
+    </Stack>
+  );
+}

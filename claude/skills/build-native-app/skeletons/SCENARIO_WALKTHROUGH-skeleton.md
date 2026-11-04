@@ -20,7 +20,8 @@ acceptance run reproduces this ledger; any divergence at Step-10 is a defect.
 
 ## About this document
 One paragraph: what run this traces, why it is the oracle, and the pointer to the Functional Walkthrough
-(business twin) and the Testing Strategy (which reproduces it).
+(business twin) and the Testing Strategy (which reproduces it). In a port (F43), the scenarios of
+`00_SOURCE_ANALYSIS.md` §11 are walked here too, each step citing its check id (C<n>).
 
 ## 1. The setup — cast & inputs
 - **User & claims:** the signed-in user and the resolved `security.claims` in effect (which pages/actions
@@ -44,8 +45,11 @@ For **each** action, in order, a fixed structure:
 
 Cover, at minimum: a **read/list** (paginated), a **create** and an **edit** (`coreDataWrite` targeting a
 domain via `core_record_id`), a **choice field** resolving a picklist, and a **report/aggregation** via a
-data_view (`aggregation:true`). Include one **failure/edge** step (a validation reject or an empty result)
+data_view read with `useView(slug, params, { aggregation: true })`. Include one **failure/edge** step (a validation reject or an empty result)
 and show the graceful handling.
+Cover **every detail page** (`show_in_menu: false`, the Technical Design's §4): open it the way the app opens
+it (from its page's row click or action, with the params §4 records), show the record it displays, and for a
+page used as a form, save once (F31).
 
 ## Final state
 The end state of the affected records (id → changed fields) and the final screen the user sees.

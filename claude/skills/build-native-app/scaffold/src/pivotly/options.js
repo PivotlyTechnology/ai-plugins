@@ -5,8 +5,8 @@ import { executeView } from './api/views';
 import { getPicklistValues, resolvePicklist, warnPicklistFailure } from './api/picklists';
 
 const toOpt = (o) => (typeof o === 'string' ? { value: o, label: o } : { value: o.value, label: String(o.label ?? o.value) });
-const RID = (r) => r.id ?? r.core_record_id;                 // D-22/D-27: record id is `id` (core_record_id === id)
-const defined = (opts) => opts.filter((o) => o.value != null); // D-27: never hand a Select a value:undefined option
+const RID = (r) => r.id ?? r.core_record_id;                 // record id is `id` (core_record_id === id)
+const defined = (opts) => opts.filter((o) => o.value != null); // never hand a Select a value:undefined option
 
 // fk field shape: { fk: { targetDomain | target_domain | domain, valueField='id', labelField, system='core' } }.
 // fkTargetDomain(fk) reads the target domain under any of the three names.
@@ -14,7 +14,7 @@ export const fkTargetDomain = (fk) => fk.targetDomain || fk.target_domain || fk.
 
 // A picklist is loaded through resolve only when it is marked dynamic (`dynamic` / `searchable`) or carries
 // parameters or a search: /values ignores both and can still hold values left from an earlier static
-// publication of the slug (native-apps reference §10.19). Empty parameters ({} or []) count as none.
+// publication of the slug (native-apps reference §10.22). Empty parameters ({} or []) count as none.
 const hasParameters = (pk) => pk.parameters != null && Object.keys(pk.parameters).length > 0;
 const resolveOnly = (pk) => Boolean(pk.dynamic || pk.searchable || hasParameters(pk) || (pk.search != null && pk.search !== ''));
 
@@ -147,7 +147,7 @@ export async function searchFkOptions(field, search, limit = 50) {
   }
   const vf = fk.valueField || 'id';
   const lf = fk.labelField || vf;
-  // `like` uses * and ? wildcards (native-apps reference §5), not SQL %.
+  // `like` (native-apps reference §5.4): `*`, `?`, `%` and `_` are all wildcards, also when the user types them.
   const filters = (search && lf !== vf) ? { [lf]: { like: `*${search}*` } } : undefined;
   try {
     const { rows } = await coreDataRead({ domain: fkTargetDomain(fk), system: fk.system || 'core', filters, limit, offset: 0 });

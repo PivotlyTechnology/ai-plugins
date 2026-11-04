@@ -20,11 +20,22 @@ What it enforces (structural trace-back — docs govern the data surface):
   2. Each page self-gates: required_claims include "<page_slug>.view", and surface vs app_page
      required_claims agree.
   3. Every domain/view a surface page READS or WRITES is wired in that app_page's data[].
-  4. Picklist reads and all read/write slugs are collected and printed as a MUST-CONFIRM-PUBLISHED
+  4. Picklist and report reads (a report is not a page data source: app_page data[] has no report type)
+     and all read/write slugs are collected and printed as a MUST-CONFIRM-PUBLISHED
      list (the live published check is a separate step through the manage-domain / manage-data-view /
-     manage-picklist skills — saves do not check cross-references).
+     manage-picklist / manage-report skills — saves do not check cross-references).
+  5. The layout's own data (D-54): surface.json shell.reads matches the app's runtime_services.data both
+     ways (a domain as source_type domain + domain, a view as source_type view + source_slug); a view read
+     declares a claim; every claim a shell read declares is in the app's security.claims.
+  6. Detail pages (D-58): a surface page with "show_in_menu": false is a detail page; its app.pages[] entry
+     has show_in_menu false too, and a page the surface leaves in the menu is not hidden in app.pages[].
+  7. The app's permission catalog (D-83): app.security.permission_codes is present and not empty (F17:
+     always sent; the app tool refuses a save whose claims has entries without it), and lists app.resolve, app.access, app.view,
+     every app claim and every page's required_claims and action claims (a missing one is a WARN: the role
+     editor would not offer it for the app's roles). The codes of the platform calls the pages make come from
+     the design, not from these files, and are not checked here.
 
-Runtime behaviour (D9 client runtime) and the endpoint contract (D10) are NOT checked here — those
+Runtime behaviour (the bridge, P4–P5) and the endpoint contract (P6, native-apps.md §10) are NOT checked here — those
 are source-verified against src/pivotly/bridge.js and src/pivotly/api/. This gate only diffs the DATA surface.
 """
 import json
@@ -32,6 +43,9 @@ import os
 import sys
 
 USAGE = "usage: check_surface.py <surface.json> <app.cfg.json> <app_page.cfg.json> [...]"
+KIND_DOMAIN = "domain"
+KIND_VIEW = "view"
+SOURCE_SLUG = "source_slug"
 
 
 def safe_json_path(path, root):
@@ -69,10 +83,10 @@ def data_slugs(page_cfg):
         if not isinstance(d, dict):
             continue
         st = d.get("source_type")
-        if st == "domain" and d.get("domain"):
-            domains.add(d["domain"])
-        elif d.get("source_slug"):
-            sources.add(d["source_slug"])
+        if st == KIND_DOMAIN and d.get(KIND_DOMAIN):
+            domains.add(d[KIND_DOMAIN])
+        elif d.get(SOURCE_SLUG):
+            sources.add(d[SOURCE_SLUG])
     return domains, sources
 
 
@@ -95,17 +109,17 @@ def check_data_refs(slug, sp, pc, errors, confirm):
     """3. Every domain / view the surface page reads or writes is wired in its app_page data[]."""
     dom, src = data_slugs(pc)
     for r in (sp.get("reads") or []) + (sp.get("writes") or []):
-        kind = r.get("kind", "domain")
-        slug_ref = r.get("slug") or r.get("domain")
+        kind = r.get("kind", KIND_DOMAIN)
+        slug_ref = r.get("slug") or r.get(KIND_DOMAIN)
         if not slug_ref:
             continue
         confirm.add(slug_ref)
-        if kind == "domain" or "domain" in r:
+        if kind == KIND_DOMAIN or KIND_DOMAIN in r:
             if slug_ref not in dom:
                 errors.append(f"[data] page '{slug}' reads/writes domain '{slug_ref}' but it is not in the app_page data[] (source_type=domain).")
-        elif kind == "view" and slug_ref not in src:
+        elif kind == KIND_VIEW and slug_ref not in src:
             errors.append(f"[data] page '{slug}' reads view '{slug_ref}' but it is not in the app_page data[] (source_slug).")
-        # picklists: field-level, not page data[] — only collected for the published check.
+        # picklists (field-level) and reports (no page data[] type): only collected for the published check.
 
 
 def check_page(slug, sp, pc, app_claims, result):
@@ -116,14 +130,50 @@ def check_page(slug, sp, pc, app_claims, result):
     if view_claim not in s_claims:
         errors.append(f"[claim] surface page '{slug}' must self-gate on '{view_claim}'.")
     if view_claim not in app_claims:
-        # app.security.claims should be a superset incl. each <page>.view (warned in platform too)
-        warns.append(f"[claim] app.security.claims is missing '{view_claim}' (needed for resolve visibility).")
+        # F17: app.security.claims lists every <page_slug>.view; the platform does not check this (app.md §6.4.1)
+        warns.append(f"[claim] app.security.claims is missing '{view_claim}' (F17: resolve's claims map reports only the claims listed there, app.md §6.4.1).")
     if pc is None:
         return
     p_claims = set(pc.get("security", {}).get("required_claims") or [])
     if s_claims != p_claims:
         errors.append(f"[claim] '{slug}' required_claims differ — surface {sorted(s_claims)} vs manifest {sorted(p_claims)}.")
     check_data_refs(slug, sp, pc, errors, confirm)
+
+
+def shell_source(entry):
+    """(kind, slug) of an app runtime_services.data entry, or None when it names no source."""
+    if not isinstance(entry, dict):
+        return None
+    kind = entry.get("source_type")
+    slug = entry.get(KIND_DOMAIN) if kind == KIND_DOMAIN else entry.get(SOURCE_SLUG)
+    return (kind, slug) if kind and slug else None
+
+
+def check_shell(surface, app, app_claims, result):
+    """5. surface.json shell.reads <-> the app's runtime_services.data, and the claims they declare."""
+    errors, _warns, confirm = result
+    shell = surface.get("shell") if isinstance(surface.get("shell"), dict) else {}
+    reads = [r for r in (shell.get("reads") or []) if isinstance(r, dict)]
+    declared = {}
+    for r in reads:
+        kind, slug = r.get("kind", KIND_DOMAIN), r.get("slug")
+        if kind not in (KIND_DOMAIN, KIND_VIEW) or not slug:
+            errors.append(f"[shell] shell.reads entry {r} is not {{ kind: domain | view, slug }}.")
+            continue
+        declared[(kind, slug)] = r
+        confirm.add(slug)
+        claim = r.get("claim")
+        if kind == KIND_VIEW and not claim:
+            errors.append(f"[shell] shell read of view '{slug}' declares no claim (resolve answers read: true for every view, so the claim decides who sees it).")
+        if claim and claim not in app_claims:
+            errors.append(f"[shell] shell read of {kind} '{slug}' declares claim '{claim}', which app.security.claims does not list (resolve would never report it held).")
+    services = app.get("runtime_services") if isinstance(app.get("runtime_services"), dict) else {}
+    wired = {s for s in (shell_source(e) for e in (services.get("data") or [])) if s}
+    for kind, slug in sorted(set(declared) - wired):
+        errors.append(f"[shell] surface.json shell.reads declares {kind} '{slug}' but app.runtime_services.data has no matching entry.")
+    for kind, slug in sorted(wired - set(declared)):
+        errors.append(f"[shell] app.runtime_services.data lists {kind} '{slug}' but surface.json shell.reads does not declare it.")
+    return sorted(slug for kind, slug in declared if kind == KIND_DOMAIN)
 
 
 def report(errors, warns, confirm, page_count):
@@ -140,6 +190,51 @@ def report(errors, warns, confirm, page_count):
         return 1
     print(f"\nPASS: surface traces to the manifests ({page_count} page(s)). Confirm the slugs above are published before publishing the app.")
     return 0
+
+
+def check_detail_pages(surface_pages, app, errors):
+    """6. A detail page (surface show_in_menu false) is hidden from the menu in app.pages[], and only it."""
+    routes = {r.get("page_slug"): r for r in (app.get("pages") or []) if isinstance(r, dict)}
+    for slug, sp in surface_pages.items():
+        route = routes.get(slug)
+        if route is None:
+            continue
+        detail = sp.get("show_in_menu") is False
+        hidden = route.get("show_in_menu") is False
+        if detail and not hidden:
+            errors.append(f"[page] '{slug}' is a detail page (surface show_in_menu false) but app.pages[] shows it in the menu; set its show_in_menu to false.")
+        elif hidden and not detail:
+            errors.append(f"[page] app.pages[] hides '{slug}' from the menu but surface.json does not mark it as a detail page (\"show_in_menu\": false).")
+
+
+APP_GATES = ("app.resolve", "app.access", "app.view")
+AUTHORING_CODES = {"app.create", "app.change", "app.delete", "app.list", "app.publish"}
+
+
+def check_permission_codes(app, pages, app_claims, result):
+    """7. The app's permission catalog: never empty when the app has claims, and listing every code its pages check."""
+    errors, warns, _confirm = result
+    security = app.get("security") if isinstance(app.get("security"), dict) else {}
+    entries = security.get("permission_codes")
+    if not isinstance(entries, list) or not entries:
+        errors.append("[codes] app.security.permission_codes is missing or empty: it always holds at least the app gates, the "
+                      "app tool refuses a save with claims and no codes, and the role editor would offer nothing for the "
+                      "app's roles (F17, D-83).")
+        return
+    codes = {e.get("code") for e in entries if isinstance(e, dict)}
+    for code in sorted(c for c in codes if isinstance(c, str)):
+        if "*" in code or code == "page.view" or code in AUTHORING_CODES:
+            warns.append(f"[codes] app.security.permission_codes lists '{code}': never a wildcard, the generic page.view or "
+                         "an authoring code (F17).")
+    needed = set(APP_GATES) | app_claims
+    for pc in pages:
+        page_security = pc.get("security") if isinstance(pc.get("security"), dict) else {}
+        needed |= set(page_security.get("required_claims") or [])
+        needed |= {a.get("required_claim") for a in (pc.get("actions") or [])
+                   if isinstance(a, dict) and a.get("required_claim")}
+    for code in sorted(needed - codes):
+        warns.append(f"[codes] app.security.permission_codes does not list '{code}': the role editor would not "
+                     "offer it for the app's roles (D-83).")
 
 
 def main(argv):
@@ -167,8 +262,14 @@ def main(argv):
     app_claims = set(app.get("security", {}).get("claims", []))
 
     check_page_sets(surface_pages, app_page_slugs, app_route_slugs, errors)
+    check_detail_pages(surface_pages, app, errors)
     for slug, sp in surface_pages.items():
         check_page(slug, sp, app_page_slugs.get(slug), app_claims, (errors, warns, confirm))
+    shell_domains = check_shell(surface, app, app_claims, (errors, warns, confirm))
+    check_permission_codes(app, pages, app_claims, (errors, warns, confirm))
+    if shell_domains:
+        warns.append("[shell] publish these shell domains before the app: an unpublished one fails the app resolve for everyone "
+                     f"(500 DATA_SOURCE_UNRESOLVED): {', '.join(shell_domains)}.")
 
     return report(errors, warns, confirm, len(surface_pages))
 

@@ -48,6 +48,14 @@ follow it.
 Who can see and do what, in plain terms, tied to the claim model (a user only sees a page and its actions
 if they have the matching permission). Reference the claim vocabulary in the TD / LLD-0, don't restate it.
 
+### Who uses the app
+One row per group of people, in plain words; the role, its claims and its data access are in LLD-4 §7 and
+LLD-1 §9 (F40). Settled with the user at the design gate.
+
+| Group of people | What they do in the app | Role that gives it |
+|---|---|---|
+| <for example "Delivery team"> | <the pages they open, each detail page beside the page that opens it ("Orders, and from it Order detail"), and the actions they use, in plain words> | <role name> |
+
 ## 9. Boundaries & assumptions
 What the app deliberately does not do, and what it assumes is already in place.
 

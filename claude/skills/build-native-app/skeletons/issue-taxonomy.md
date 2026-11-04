@@ -24,13 +24,11 @@ amend ends.
 
 ## Mechanical — fix directly, do not ask
 
-- DDL that fails the PostgreSQL grammar parse → fix the SQL.
 - An enum value or column that disagrees with the LLD-0 keystone → fix the component to match the keystone (the keystone wins).
-- A convention violation the linter flags: `gen_random_uuid()`, `uuid7()`, `ON CONFLICT`, `%ROWTYPE`, a runtime read of `cfg_items_b` → correct it to the convention.
 - **Reuse-matching recorded** — every domain/view/picklist reuse-vs-create decision is confirmed by SCHEMA (attributes/columns/source the app needs), not name/meaning alone, and recorded in LLD-1 as `reused <slug>` or `new <slug>` with a one-line rationale. Flag any item bound on name similarity without a schema-fit check or without a recorded decision.
 - **Gap-analysis publication state** — no referenced domain/view/picklist is marked `[existing]` unless it resolves in the PUBLISHED read (not just `list`/`get_by_slug`). An `exists-but-unpublished` item is a Phase-0 publish gap, flagged like a missing item.
-- **Reuse is user-confirmed (not assumed)** — every related-looking domain/view/picklist is treated as a `[to-confirm]` candidate and the USER confirms, per item, both relatedness and reuse/extend/new intent before it's marked `[existing]`. Unconfirmed candidates block step-4 approval. Flag any assumed reuse, batched "reuse all?" confirmation, or silent author-new on an obvious-looking match.
-- **Folder picker is tree-like & level-by-level** — folders shown as a breadcrumbed tree (one per line, Select/Open/Create per node), current level only, and the pipeline waits at each level. Flag an inline dump, a pre-picked/"recommended" destination presented as decided, skipping levels, or inferring the folder from naming.
+- **Reuse is user-confirmed (not assumed)** — every related-looking domain/view/picklist is treated as a `[to-confirm]` candidate and the USER confirms, per item, both relatedness and reuse/extend/new intent before it's marked `[existing]`. Unconfirmed candidates block step-4 approval. Flag any assumed reuse, a reuse not settled through F8's summary ('apply all', 'all new' or 'one at a time'), or silent author-new on an obvious-looking match.
+- **Folder picker is tree-like & level-by-level** — folders shown one level at a time with a breadcrumb (the widget, else the numbered table, F5), current level only, and the pipeline waits at each level. Flag an inline dump, a pre-picked/"recommended" destination presented as decided, skipping levels, or inferring the folder from naming.
 - **Runtime-package destination confirmed pre-gate** — storage location + destination folder are explicitly USER-CONFIRMED before the 14-document gate begins (never assumed, never deferred to build time, no pre-named/pre-created folder). The base `runtime_package.path` feeds LLD-4/LLD-2; only the `v<N>` subfolder is resolved later at upload. Flag any assumed/deferred folder or a gate started without a confirmed destination.
 - **Upload versioning & ownership** — an upload into a folder with an existing `index.html` versions by folder (`v<N>/`, repoint path, re-save/republish if live), never overwrites; ownership read from the folder's `info.native_app` tag (set on every folder the skill creates): ours→auto / different-app→warn+confirm / untagged folder holding an `index.html`→confirm. Flag any overwrite, any missing ownership check, or a foreign-folder upload without confirmation.
 - **index.html remediation & mismatch** — for index.html mode, missing/unpublished referenced config is detected and either offered as a safe fix (publish-existing-draft or create fully-inferable static picklist, each confirmed) or flagged; never fabricate a domain/view; bundle-vs-declared mismatches are surfaced and confirmed. Flag any auto-authored domain/view or any silent inclusion/exclusion.
@@ -38,18 +36,14 @@ amend ends.
 - **Human-approval checkpoint honored** — after presenting the 14-document set, the pipeline STOPPED and waited for the USER's explicit approval in a separate message before generating any frontend code. Flag any same-turn continuation, self-approval, or "asked then proceeded without waiting."
 - **Docset presentation completeness** — all 14 deliverables (`01_…`–`14_…`, decks `03`/`06` included) + `pivotly-open-issues.md` exist, are non-empty, and the decks validate, AND every one is in the delivered set. Auto-flag if the presented set ≠ the manifest (run `scripts/check_docset.py`).
 - **LLD-1 completeness** — a domain missing its full attribute table, a data_view missing its `direct_sql`/builder spec, or a picklist row missing its static `values` OR its dynamic source binding → author the missing detail into LLD-1 (§2/§4/§3). LLD-1 must be fully buildable, not a prose summary.
-- A missing per-column explanation (incl. PK/FK) → add the `-- comment`.
 - Wrong file-number band, wrong naming prefix, or a broken/renamed cross-reference → correct it.
 - A contract restated inconsistently across two documents → align them to the LLD-0 wording.
 - A contract a component clearly needs that is simply absent from LLD-0, with only one correct shape → add it to LLD-0 and propagate.
 - Malformed JSON examples, a typo, a stale reference to a superseded doc → fix.
-- A test changeset missing its `context:test` tag, or test SQL outside the `6000` band → correct it.
 
 ## Recommendation examples — apply if confidence > 90%, record for review
 
 - A rename or contract change in one LLD that must propagate to a specific other LLD, where the target is unambiguous. → apply the propagation.
-- A field that clearly should reference the pinned immutable `_c` snapshot row rather than the `_b` current pointer. → apply.
-- A denormalized column the runtime clearly needs on a `_pub` snapshot per the design intent. → apply.
 - Reconciling a value that appears two ways when the keystone/guide makes the correct one clear. → apply to match the source of truth.
 
 Each applied recommendation is recorded: `issues.py add --class recommendation …` then
@@ -71,7 +65,7 @@ can ripple into other LLDs and must be reconciled across the set.
 ## The iteration rule
 
 1. Run the passes / reconciliation; collect all findings.
-2. Fix every **mechanical** finding, and **apply every high-confidence (> 90%) recommendation** — keystone first, then propagate to all completed LLDs; re-run the verify gate on any touched DDL. Record each applied recommendation in the tracker.
+2. Fix every **mechanical** finding, and **apply every high-confidence (> 90%) recommendation** — keystone first, then propagate to all completed LLDs; re-run the verify gate on any touched document. Record each applied recommendation in the tracker.
 3. **Re-run** — a fix or an applied recommendation can surface new findings.
 4. Repeat 1–3 until nothing mechanical and no high-confidence recommendation remains.
 5. Present the remaining **judgment** items together (finding · why it needs a human · your recommended default) and stop advancing until each is resolved or explicitly deferred.

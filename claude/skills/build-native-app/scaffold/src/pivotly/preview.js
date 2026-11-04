@@ -3,7 +3,10 @@
 // left at its stock value shows stock content, not the design:
 //   app.identity.name             the app name in the header
 //   app.pages[]                   the navigation: one entry per page, as in surface.json
-//                                 { page_slug, path, label, show_in_menu, display_order, visible: true }
+//                                 { page_slug, path, label, show_in_menu, display_order, visible: true };
+//                                 a detail page has show_in_menu: false
+//   params[<page_slug>]           for each detail page, the sample params it opens with ({ id } of a
+//                                 sample row, { mode: 'new' }, …): verify's render walk opens it with them
 //   pages[<page_slug>]            what that page's resolve returns, and only that: { page: { identity,
 //                                 actions[] as authored }, data_access[], actions[] as evaluated ({ enabled,
 //                                 action_key }) }; a page without an entry shows a stock sample page
@@ -13,11 +16,19 @@
 //                                 carry the types the form and table use
 //   columns.default               the fields the stock sample page shows
 //   picklists[<picklist slug>]    (PICKLISTS) [{ value, label }] for every picklist a page uses (static or
-//                                 dynamic)
+//                                 dynamic; a dynamic one is searched and paged here as resolve does it)
 //   me (optional)                 { id, email, displayName, username } when the design shows the user
+//   reports[<report slug>]        for every report a page runs: { htmlContent } for an html-output report
+//                                 (an HTML fragment: never <html>, <head> or <!doctype>, which verify refuses in
+//                                 src/), { pdf: true } for a pdf-output report (the download is a sample PDF)
+//   shell                         what the app resolve answers for the layout's own data (surface.json
+//                                 shell.reads): { claims: { <claim>: true }, data_access: [one entry per
+//                                 shell source, read: true] }, and rows[<slug>] for each; empty when the
+//                                 layout shows no data
 // The typed field specs and search field of a page GenericPage renders are not set here: GenericPage reads
 // them from src/pivotly/pageFields.json in preview and live mode alike, so the preview shows the live form.
-// Use realistic sample values, never real people's data.
+// Use realistic sample values, never real people's data; in handoff mode, the design's own content (the same
+// names, rows and counts as its screenshots), so the preview compares like with like (D-61).
 import { makeSampleRows } from './schema';
 import PAGE_FIELDS from './pageFields.json';
 
@@ -73,6 +84,17 @@ export const PREVIEW = {
       ],
     },
   },
+  // The app resolve's answer for the layout's own data sources (surface.json shell.reads), e.g.
+  // { claims: { 'app-sample.shell-totals': true }, data_access: [{ source_type: 'view', system: 'core',
+  //   source_slug: 'dvw-sample-totals', read: true }] }.
+  shell: { claims: {}, data_access: [] },
+  // Sample report runs (examples; replace them): an html-output report and its pdf-output twin.
+  reports: {
+    'rpt-sample-summary': { htmlContent: '<h2 style="font-family:sans-serif">Sample summary</h2><p style="font-family:sans-serif">Preview with sample data — not connected to Pivotly.</p>' },
+    'rpt-sample-summary-pdf': { pdf: true },
+  },
+  // Sample params for each detail page (show_in_menu: false), e.g. { 'apg-task-detail': { id: '<a sample row id>' } }.
+  params: {},
   picklists: PICKLISTS,
   columns: { default: SAMPLE_COLUMNS },
   rows: { default: withIds(makeSampleRows(SAMPLE_COLUMNS, 30)), sample_domain: rowsFor('preview-home') },

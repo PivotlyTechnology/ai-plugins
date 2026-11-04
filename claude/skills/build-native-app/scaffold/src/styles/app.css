@@ -1,0 +1,14 @@
+/*
+  The app's global stylesheet (D-62), imported once in src/main.jsx after Mantine's styles. It holds only:
+    - @font-face rules for the design's font: the files under src/styles/fonts/ (the build embeds them as
+      data: URIs); an open font from npm is imported in src/styles/fonts.css instead
+      (@fontsource/<font>/latin-<weight>.css);
+    - Mantine CSS variables, per colour scheme, for what the theme tokens cannot reach, such as the page
+      background:
+        :root[data-mantine-color-scheme='light'] { --mantine-color-body: #f6f7f9; }
+    - body basics (font smoothing, line height).
+  A page's or the layout's own look goes in a CSS module beside its file (Board.module.css, imported as
+  `classes`), never here. Never target Mantine's internal .mantine-… classes (use the theme's components,
+  or classNames / the Styles API), and never @import or url() anything outside src/: the app is one
+  self-contained file.
+*/

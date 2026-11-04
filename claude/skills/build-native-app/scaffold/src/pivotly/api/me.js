@@ -1,5 +1,5 @@
-// Signed-in user (native-apps reference §10.14). Opt-in: call only when the app's design shows or uses
-// the signed-in user. Identity comes from /me, never from decoding the token (the token's sub/oid is not
+// Signed-in user (native-apps reference §10.15). Called by the default layout (the user's name) and
+// wherever the app's design shows or uses the signed-in user. Identity comes from /me, never from decoding the token (the token's sub/oid is not
 // the platform user id). USER_NOT_IN_IAM means signed in but not provisioned: show a request-access
 // state; do not ask for a new token.
 import { get, isPreview } from '../bridge';

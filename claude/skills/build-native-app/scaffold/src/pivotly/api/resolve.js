@@ -1,13 +1,14 @@
-// App and app-page resolution, documented with the app and app-page references (native-apps §13 rows 8–9).
-// The shell uses resolveApp for the visible pages, claims and data access; a page uses resolvePage for
-// its own data access and actions. The app slug is the baked one.
+// App and app-page resolution, documented with the app and app-page references (native-apps §13 rows 5–6).
+// The shell uses resolveApp for the visible pages, its claims and the data access of its own data sources
+// (shellData.js); a page uses resolvePage for its own data access and actions. The app slug is the baked
+// one.
 import { get, seg, isPreview } from '../bridge';
 import { APP_SLUG } from '../config';
 import { PREVIEW } from '../preview';
 
 /** GET /v3/native-apps/{app_slug}/resolve → { app, claims, data_access, actions }. */
 export async function resolveApp() {
-  if (isPreview()) return { app: PREVIEW.app, claims: {}, data_access: [], actions: [] };
+  if (isPreview()) return { app: PREVIEW.app, claims: PREVIEW.shell?.claims || {}, data_access: PREVIEW.shell?.data_access || [], actions: [] };
   const body = await get(`/v3/native-apps/${seg(APP_SLUG)}/resolve`);
   return body?.data ?? {};
 }

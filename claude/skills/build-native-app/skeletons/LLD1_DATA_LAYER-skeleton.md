@@ -15,8 +15,9 @@ every data_view's full derivation (the `direct_sql` body or the full builder spe
 columns), and every picklist's full source configuration. **Prose that leans on LLD-0's summary does NOT
 satisfy this document.** Mark every script, picklist, domain and data view `[existing]` or `[to-author]`,
 with its reuse choice (`reused <slug>` or `new <slug>`, one line of reason); a reuse candidate the user has
-not confirmed yet is `[to-confirm]`. Mark every user-confirmed item (§6) `[existing]` once the user confirms
-it, `[to-confirm]` until then.
+not confirmed yet is `[to-confirm]`. Mark every workflow and prompt (§6.1, §6.2) `[existing]` or `[to-author]` the same way, and every user-confirmed
+item (§6.3) `[existing]` once the user confirms it, `[to-confirm]` until then. A disabled item (`enabled: false`) is
+ignored: never a candidate, never `[existing]` (F7, D-78).
 
 **Counter-check:** the owning `manage-*` skill's checks for any item authored here, plus — for every item,
 existing or new — confirm each field/column/param the app uses **resolves in the published definition** (the
@@ -28,7 +29,8 @@ the design approval, no item here is `[to-confirm]`.
 # Pivotly <App> — LLD-1: Data Layer
 
 ## 1. Scope & dependencies
-Which scripts/picklists/domains/data_views the app touches, and which user-confirmed items (§6); the bindings
+Which scripts/prompts/picklists/domains/data_views/workflows/reports the app touches, and which user-confirmed
+items (§6.3); the bindings
 to LLD-0's contracts C0/C1/C4.
 
 **Phase-0 plan** (the order Phase 0 runs; derived from the dependencies, never hand-ordered). One row per
@@ -38,14 +40,17 @@ config item this app creates, updates or publishes:
 |---|---|---|---|---|
 | 1 | script | `<slug>` | create + publish | — |
 
-- **Type:** script · picklist · domain · data_view.
-- **Action:** create + publish · update + publish · publish only · update to restore a cycle reference.
-- **Depends on:** every script, picklist, domain and data view the item references (attribute picklist
-  bindings, relationship targets, a view's builder sources and `usdf.<name>` in its `direct_sql`, a dynamic
-  picklist's source domain, view or script). A published item that fits satisfies a dependency and gets no
-  row; a workflow source is a user-confirmed item (§6) and gets no row either.
-- **Order:** an item comes after everything it depends on; among ready items, script → picklist → domain →
-  data view, then by slug. A cycle is broken at a picklist when it has one (picklist publish never checks its
+- **Type:** script · prompt · picklist · domain · data_view · workflow · report · event_rule.
+- **Action:** create + publish · update + publish · publish only · update to restore a cycle reference · set up
+  schedule (a script that runs on its own, F14 step 4a) · area-only update (F42).
+- **Depends on:** every item it references (attribute picklist bindings, relationship targets, a view's
+  builder sources and `usdf.<name>` in its `direct_sql`, a dynamic picklist's source domain, view, script or
+  workflow, a workflow's steps: the scripts, domains, data views and prompts they call; a report's data sources; an
+  event rule's watched domain and the script or workflow it runs). A published item that
+  fits satisfies a dependency and gets no row.
+- **Order:** an item comes after everything it depends on; among ready items, script → prompt → picklist →
+  domain → data view → workflow → report, then by slug. A prompt is live as soon as it is created (no
+  publication); a workflow's publish starts the schedule or webhook triggers it declares (F14 step 4b). A cycle is broken at a picklist when it has one (picklist publish never checks its
   source), otherwise at the item whose reference can be left out for now (it gets a later "update to restore"
   row; an item that is already live is never published without a reference it has today). For a removal or
   rename, the item's users are updated first, then the item.
@@ -54,7 +59,12 @@ config item this app creates, updates or publishes:
 Per domain a subsection (a prose summary does NOT satisfy this section):
 - **Purpose** and `[existing]`/`[to-author]`.
 - **Full attributes table (mandatory)** — one row per attribute:
-  `attribute · column_name · data_type · nullable · unique · indexed · picklist binding · notes`.
+  `attribute · column_name · data_type · input / format · nullable · unique · indexed · picklist binding · notes`.
+  **input / format** (D-74): how the app edits and shows the value, carried into the field spec. `—` when the
+  data type says it (a `date`, `time`, `timestamp`, integer, decimal, `money` or `boolean` attribute); the
+  `input` a typed value stored as `text` needs (`date`, `time`, `timestamp`, `integer`, `decimal`, `money`,
+  `percent`), settled at the design gate; the `format` the design shows (`currency: <ISO code>`,
+  `percent: true`, `decimals: <n>`).
 - **Domain-level flags:** `default_conflict_resolution`, `archive`/`archive_policy`, `track_versions`,
   `xref_enabled`, `multi_tenant` (state each that applies).
 - **Relationships:** xrefs / foreign keys or soft business-key references to other domains (name the
@@ -64,15 +74,15 @@ Per domain a subsection (a prose summary does NOT satisfy this section):
 ## 3. Picklists
 Document every picklist in a **source-aware table** (mandatory). A `values` list is shown **only** for
 `source.type: static`; **every dynamic type is documented by its source binding — never a value list.**
-Authoritative `source` fields (from `picklist.cfg_data.schema.json → $defs.Source`):
+Authoritative `source` fields (`picklist.md` §6.3–§6.5):
 
 | source.type | What LLD-1 must show |
 |---|---|
 | `static` | inline `values[]` — each `{ value, label, description }` |
-| `domain_query` | `domain` (slug) · `value_attribute` (default `id`; usually `core_record_id`) · `label_attribute` · `description_attribute?` · `filter?` (column→value) · `cache_ttl?` |
-| `data_view` | `view_slug` · value/label(/description) attribute mappings · `cache_ttl?` |
-| `workflow` / `script` | `slug` (the producing workflow/script; a script is in §5, a workflow in §6) |
-| any dynamic | plus `parameters[]` (`p_*` name·type) · `filter_criteria?` · the **server-side search field** (for lazy/searchable selects) |
+| `domain_query` | `domain` (slug) · `value_attribute` (default `id`; usually `core_record_id`) · `label_attribute` · `description_attribute?` · `filter?` (column→value) · top-level `filter_criteria?` (`picklist.md` §6.5) |
+| `data_view` | `view_slug` · value/label(/description) attribute mappings · top-level `parameters[]` (`p_*` name·type, `picklist.md` §6.4) |
+| `workflow` / `script` | `slug` (the producing workflow/script; a script is in §5, a workflow in §6.1) |
+| any dynamic | a search matches the label and description columns (`picklist.md` §10.1); `workflow` / `script` sources ignore `parameters` (§6.4) |
 
 Recommended §3 table (works for both static and dynamic):
 
@@ -87,7 +97,7 @@ Per view a subsection carrying the **full derivation** (LLD-0 owns the output-co
 - **`authoring_mode` + `implementation`.**
 - **The full definition:** the **actual `direct_sql` body** (this plugin authors data_views in `direct_sql`
   only). In the body, reference parameters by **bare name** (`p_date`, never `:p_date`/`$1`), read tables as
-  `usdf.<slug>` (published domain views), PostgreSQL dialect — see `manage-data-view`.   `sources` / `joins` / `columns` / `filters` / `sort`.
+  `usdf.<slug>` (published domain views), PostgreSQL dialect — see `manage-data-view`.
 - **Primary source + joins** (which domains).
 - **Columns** table: `name · type · derived?` — this is the C4 shape the UI binds.
 - **Parameters:** each `p_`-param — type · required? · default.
@@ -98,23 +108,56 @@ One row per script the app runs from an action or uses as a dynamic picklist's s
 `manage-script`; the Python itself through `write-script`). A script is usable only when it is published,
 enabled and not blank: the run executes only the published script.
 
-| slug | used by (page action / picklist) | status | inputs the app sends | result the app reads |
-|---|---|---|---|---|
-| `<slug>` | `<page_slug>` · action `<action_key>` | `[existing]` / `[to-author]` | `param_inputs` names · types | the fields of `result_data` it shows |
+| slug | used by (page action / picklist) | status | inputs the app sends | result the app reads | runs on its own |
+|---|---|---|---|---|---|
+| `<slug>` | `<page_slug>` · action `<action_key>` | `[existing]` / `[to-author]` | `param_inputs` names · types | the fields of `result_data` it shows | `<when, in plain words and as cron>` / — |
 
-## 6. User-confirmed items (no owning skill)
-One row per workflow, prompt, process (behind a `pe_action`) and file set the app uses as a data source or
-an action target. This skill cannot read them: each is listed with the state it needs and confirmed by the
-user; it is never authored, published or enabled here (a missing one is authored by the user outside this
-skill). Saving, publishing and resolving a page check none of them, so a wrong one fails only when the app
-calls it.
+Per script, what its code reads (F7: the literal `get_env_variable`, `get_privileged_secret` and
+`resolve_connection` calls, and connection slugs given to connectors); none of it is created by this skill:
+
+| script | kind | name | what it holds or does | example / state |
+|---|---|---|---|---|
+| `<slug>` | setting (`env` variable, scope `app` as a label) | `<app-name>-<name>` | <what it holds> | <example value> |
+| `<slug>` | secret, allowed for this script (consumer type `script`) | `<name>` | <why the script needs it> | value never recorded |
+| `<slug>` | connection | `<connection slug>` | <system (connector)> | exists and active / missing / inactive (read through `manage-connection`) |
+
+## 6. Workflows, prompts and user-confirmed items
+
+### 6.1 Workflows
+One row per workflow the app runs from an action or uses as a dynamic picklist's source (through
+`manage-workflow`, D-77). A workflow is usable only when published (the run uses the published version). A
+missing one is designed here and created, then published, in Phase 0; it is never run by this skill (the
+acceptance run exercises it through the app).
+
+| slug | used by (page action / picklist) | status | triggers | what the app sends | what the app reads |
+|---|---|---|---|---|---|
+| `<slug>` | `<page_slug>` · action `<action_key>` | `[existing]` / `[to-author]` / unpublished | manual / schedule `<cron>` / webhook | `<input names · types>` | `<result fields>` |
+
+Per new workflow, its steps in order (built as `manage-workflow` defines them, never restated here):
+
+| workflow | step | connector · operation | connection | what it does |
+|---|---|---|---|---|
+| `<slug>` | `<step id>` | `<connector>` · `<operation>` | `<connection slug>`: exists and active / missing / inactive (read through `manage-connection`) / — | <in plain words> |
+
+### 6.2 Prompts
+One row per prompt the app runs from an action (through `manage-prompt`, D-77). A prompt has no publication
+step: it is live, and its slug taken for good, as soon as it is created. A missing one is designed here and
+created in Phase 0; it is never invoked by this skill.
+
+| slug | used by | status | template (with its variables) | variables (name · type) | output (text / JSON contract) | model |
+|---|---|---|---|---|---|---|
+| `<slug>` | `<page_slug>` · action `<action_key>` | `[existing]` / `[to-author]` | <the template text> | `<name>` · `<type>` | <text, or the JSON fields required> | `<provider>` · `<model>` |
+
+### 6.3 Processes and file sets (user-confirmed, no owning skill)
+One row per process (behind a `pe_action`) and file set the app uses. This skill cannot read them: each is
+listed with the state it needs and confirmed by the user; it is never authored or published here (a missing
+one is authored by the user outside this skill). Saving, publishing and resolving a page check none of them,
+so a wrong one fails only when the app calls it.
 
 | type | slug | used by | state it needs | status |
 |---|---|---|---|---|
-| workflow | `<slug>` | `<page_slug>` · action `<action_key>` | published | `[to-confirm]` |
-| prompt | `<slug>` | … | enabled (a prompt has no publication step) | `[existing]` — confirmed `<date>`, "`<user's words>`" |
-| process | `<slug>` | … | published on the record's domain and offering the action | … |
-| file set | `<slug>` | … | exists | … |
+| process | `<slug>` | `<page_slug>` · action `<action_key>` | published on the record's domain and offering the action | `[to-confirm]` |
+| file set | `<slug>` | … | exists | `[existing]` — confirmed `<date>`, "`<user's words>`" |
 
 ## 7. Read/write rule  *(the native-app data rule)*
 A page list may read from a **domain** (`coreDataRead`) OR a **data_view** (`executeView`); **writes always
@@ -128,4 +171,36 @@ exact slugs to confirm.
 **Completeness gate — LLD-1 is INCOMPLETE (a gate failure) if:** any domain lacks its full attribute table
 (§2), any data_view lacks its `direct_sql` body / full builder spec (§4), any picklist row lacks either
 its static `values` or its dynamic source binding (§3), any script the app runs or binds lacks its §5 row, or
-any workflow, prompt, process or file set the app uses lacks its §6 row. Fix the document before proceeding.
+any workflow or prompt the app uses lacks its §6.1 / §6.2 row (and a new one its steps, or its template and
+model), or any process or file set lacks its §6.3 row. Fix the document before proceeding.
+
+## 9. Data access per role
+Derived from the pages each role uses (F40): read a domain → Read on it; run a data view (the app's helper,
+a report) → no grant, only the claim `data_view.run`; a data view feeding a form, a `data_view` picklist or a
+process-engine source → Read on the view; a view's source domains get nothing for the view's sake (D-80); add
+records → Insert + Direct Write; edit → Update + Direct Write; delete → Delete; a `domain_query` picklist's label lookup → Read
+on its domain; a report's record source or a process-engine action's write → a `decision` (F40). Purge, Override and Suppress Events only when the design names them (a `decision` naming them as
+elevated rights, granted on as few data sets and roles as possible, F40). Grants at Data Set level only: never Global. Roles whose grants and exceptions are
+identical share one data group; otherwise one data group per role. This skill creates none of them: an
+administrator does.
+
+**<data group name>** · for the role(s) <role names>
+
+| Data set | Via | Read | Insert | Update | Delete | Purge | Direct Write | Attribute default | Elevated |
+|---|---|---|---|---|---|---|---|---|---|
+| `<domain or data view slug>` | page reads / a form, `data_view` picklist or process-engine source | ✓ | ✓ / — | ✓ / — | ✓ / — | — | ✓ / — | Include | — |
+
+| Hidden attribute | Data set | Read | Write | Unmask |
+|---|---|---|---|---|
+| `<attribute>` | `<domain slug>` | — | — | — |
+
+Each data view the app runs is its own design-gate `decision` (F40): anyone with `data_view.run` gets every
+row it returns, across all tenants, ignoring data access and row rules; masking is the only protection.
+
+## 10. Automatic reactions (event rules)
+One row per reaction the design relies on (F14): created and published through `manage-event-rule` in Phase 0,
+after the domain it watches and the script or workflow it runs.
+
+| event rule | when this happens | this happens | watches | runs | status |
+|---|---|---|---|---|---|
+| `<slug>` | <in plain words> | <in plain words> | `<domain>` | `<script or workflow slug>` | `[to-author]` / `[existing]` |

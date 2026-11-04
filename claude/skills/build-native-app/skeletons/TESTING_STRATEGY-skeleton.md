@@ -21,7 +21,7 @@ what is explicitly out (server-side units, in-database tests — none exist for 
 
 ## 2. Build gate — `npm run verify`
 The mechanical build check: single self-contained `index.html`, lowercase `</head>`, no external refs, the
-upload size (a warning above 5,242,880 bytes: manual upload; a failure above 52,428,800 bytes), and the
+upload size (a failure above 52,428,800 bytes, which the skill does not upload), and the
 **headless render smoke** (the app mounts without runtime error). Runs pre-upload; a failure blocks.
 
 ## 3. Trace-back gate — `check_surface.py` (Step 7)
@@ -48,3 +48,21 @@ Loading/empty/error states, pagination, search debounce/min-chars, dialog persis
 ## 7. Test data & environment
 The fixtures the acceptance run needs (which records/picklist values), the app slug/folder, and how to
 reset between runs.
+
+## 8. Port parity (only for a ported source, F43)
+The check list of `00_SOURCE_ANALYSIS.md` §11, run after the port against its baseline: the scenarios, one check
+per logic item, call parity (same endpoints, parameters and payloads), storage parity (same keys, old data still
+read), visual parity and each feature choice. Each row records what was observed before and after; a row that did
+not run is "not run", never a pass. The app is repointed (or first saved) only when every row passes or a
+failure is kept by the user's decision.
+
+## 9. Offline (F44)
+Run on the deployed Portal only, after each page is opened online once on that browser; the preview and the dev
+server cannot run these. Online-only: one row, opened offline, the Offline indicator shows and a read fails with
+its message. Offline reading or edits, as LLD-2 §9 names: opening offline and the Offline indicator; kept data
+with its "Saved <time>"; an edit queued, then sent when back online; a conflict (the record changed elsewhere);
+another user opening the app online (kept data deleted, the first user's edits neither sent nor shown); sign-in
+expiry ("Not signed in", the queue kept and sent after signing in again); an older build served when the network
+takes over 6 seconds (the Portal's kept copy, troubleshooting row 6; a reload once the network answers in time
+shows the current build). Each row records what was observed; a
+row not run is "not run", never a pass.

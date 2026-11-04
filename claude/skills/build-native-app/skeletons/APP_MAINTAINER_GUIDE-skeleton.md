@@ -32,7 +32,8 @@ To add a page, update **all four** in step, or the Step-7 `check_surface.py` gat
 1. build the page component (`src/pages`),
 2. add its entry to `src/pivotly/surface.json` (page_slug · path · required_claims · reads · writes),
 3. add the `app_page` manifest (LLD-4 shape),
-4. route it in the `app` manifest `pages[]`.
+4. route it in the `app` manifest `pages[]`, and add its codes (`<page_slug>.view`, its action claims, the
+   permissions its calls need) to the app's `security.permission_codes`, so the role editor offers them.
 
 A page `GenericPage` renders also gets its `src/pivotly/pageFields.json` entry (`verify` fails without it when
 the page writes).
@@ -40,14 +41,15 @@ Then re-run verify + `check_surface.py`. Note the claim self-gate rule (`<page_s
 
 ## 4. Wiring a data source
 - **Read a list:** from a domain (`coreDataRead`) or a data_view (`executeView`).
-- **A report/aggregation:** a data_view with `aggregation:true`.
-- **A choice field:** a picklist (`resolvePicklist`), preference `picklist` → `fk` → inline.
+- **A report/aggregation:** a data_view read with `useView(slug, params, { aggregation: true })`.
+- **A choice field:** a picklist (static: `usePicklist`; dynamic: `LazySelect` / `useLazyOptions`, F36), preference
+  `picklist` → `fk` → inline.
 - **Write:** always to a **domain** via `core_record_id` (even when the list came from a view).
 Cite LLD-1 for the specific slugs.
 
 ## 5. The runtime helpers
-The `src/pivotly/api/` helpers the app imports (`coreDataRead` / `coreDataWrite` / `executeView` / `getPicklistValues` /
-`resolvePicklist` / …) — signature and when to
+The `src/pivotly/api/` helpers the app imports (`coreDataRead` / `coreDataWrite` / `executeView` / `getPicklistValues` / …;
+for a dynamic picklist the `LazySelect` / `useLazyOptions` hooks, never `resolvePicklist` directly, F36) — signature and when to
 use each (reference LLD-2 for behaviour, LLD-3 for the endpoints). Do not hand-roll `fetch`; use the helpers
 so auth/caching/pagination are handled.
 

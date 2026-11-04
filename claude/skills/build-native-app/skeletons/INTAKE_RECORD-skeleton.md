@@ -38,14 +38,21 @@ and each failure is fixed or is a known **Needs manual fix** item in §7.
   replacement file gets a new line with its own size, SHA-256 and date; never rewrite an earlier one. In a
   record written for a saved app: the live `index.html`'s size from its folder's listing (the listing gives
   no checksum) and, when the user supplied their copy, its size and SHA-256 and whether the sizes match.
+- **Functional Area** (F42), settled after the Step 3 checks and before the Phase-0 fixes: <name> · code
+  `<code>` · state `set` / `skipped` / `waiting for the administrator`, and per item its tag (tagged / already
+  tagged / waiting for its tool / not tagged). Add a line when it changes; never edit one.
 - **Slug the file sends** as `X-App-Slug`, read at Step 1 before the folder step: the injected `appSlug`, the
   declared slug, or what else was found, and what the user decided. The app slug above is the one settled
   here and checked (or one changed since, F26), and the base folder's tag holds it unless §2 names an
   earlier slug.
+- **Offline level** (F44 point 2): online-only / offline reading / offline edits, from the Step 3 checks (a file
+  that keeps data or edits offline, checked against F44 points 3 to 6) or the answer about a live
+  `offline: true` (D-95); online-only when nothing set it. The manifest's `offline` follows it. Add a line when
+  it changes; never edit one.
 
 ## 2. Storage and folders
 - **Storage location:** its slug. When it is not `fsl-local`: the warning given (an external provider keeps the
-  bytes; the entry page reads only the platform's own storage, so the app will likely not open) and the user's
+  bytes, and whether the entry page can read them depends on the storage, so the app will likely not open) and the user's
   yes, with the date and the user's wording.
 - **Base folder:** breadcrumb and id; whether the skill created it (tagged `info.native_app`) or the user chose
   an existing one.
@@ -53,17 +60,20 @@ and each failure is fixed or is a known **Needs manual fix** item in §7.
   confirmed, after the check passed (the id `runtime_package.path` holds); a repoint compares with this size
   (D-52). On every later upload or repoint, add a line naming the folder `runtime_package.path` now holds;
   never rewrite an earlier one. The last line is the live one.
+- **Record kit:** one line per record kit stored in the live `v<N>/` (F16, D-91): `<YYYY-MM-DD>` · the folder
+  · `<app_slug>-kit.zip` · its size and SHA-256, or "not stored" with why. The last line is the current kit.
 - **Folder tag:** the slug the base and `v<N>/` folders were tagged with (`info.native_app`, set only at
   creation) when it differs from §1's (an app slug changed after the folder step, F26): this app's, and the
   ownership check counts it so. One line per earlier slug; never remove one.
-- **Portal host** (for the links that open a folder in the Portal's Files screen): the host, and its source
+- **Portal address** (for the links that open a folder in the Portal's Files screen): everything before
+  `/files` in the Files screen's address, path included, no trailing `/`; and its source
   (`pivotly_server_info`'s `portal_url`, or the user's answer with the date).
 
 ## 3. Tenant
 Nothing is baked in this mode. What the file sends, as read from it: `X-Tenant-Id` (which UUID), `tenant_id`
-on Core Data calls (which UUID, which domains), or none. A header tenant narrows which role assignments count:
-record the warning that a role assigned with that tenant and the app slug must exist and be given to the app's
-users, or allowed calls become 403s. List each domain the file uses whose schema has `multi_tenant: true`, or
+on Core Data calls (which UUID, which domains), or none. An `X-Tenant-Id` the file sends narrows which roles
+count on those calls: record P3's consequence, that on them the app's roles stop counting, so its users need a
+tenant role holding those calls' permissions (F40). List each domain the file uses whose schema has `multi_tenant: true`, or
 whose FK targets one, and whether the file sends `tenant_id` on its calls to it (Core Data never reads
 `X-Tenant-Id`). The file is never edited: a multi-tenant domain the file calls without `tenant_id` is flagged,
 and the user supplies a corrected file or accepts that those calls fail; record which, in the user's words.
@@ -73,6 +83,9 @@ One line per domain, data view, picklist, script, workflow, prompt, process and 
 type · slug · status at gap analysis · what was done. Mark items no skill owns (workflows, prompts, processes,
 file sets) `[existing]` once the user confirms them, `[to-confirm]` until then. Also list slugs the file calls
 that were not declared, slugs declared but never called, and what the user decided for each.
+For a script, also what it reads, on its line: each setting (its name and what it holds), secret (its name,
+why, and its allowed-secret entry for the script) and connection (its slug, and whether it exists and is
+active); never a value.
 
 ## 5. Phase 0
 The plan as shown before the first call: position · type · slug · action (create, update, publish, or the

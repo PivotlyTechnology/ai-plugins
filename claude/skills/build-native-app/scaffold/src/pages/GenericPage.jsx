@@ -4,6 +4,7 @@ import { resolvePage, pageActions } from '../pivotly/api/resolve';
 import { coreDataRead } from '../pivotly/api/records';
 import { executeView } from '../pivotly/api/views';
 import PAGE_FIELDS from '../pivotly/pageFields.json';
+import surface from '../pivotly/surface.json';
 import { DataTable } from '../components/DataTable';
 import { RecordCrud } from '../components/RecordCrud';
 
@@ -11,11 +12,18 @@ import { RecordCrud } from '../components/RecordCrud';
 // create/edit form, delete). Otherwise a read-only table, with every action shown disabled. The typed
 // field specs (name, label, type, required, picklist / options / fk) and the search field come from
 // src/pivotly/pageFields.json, keyed by page_slug, in live and preview mode alike (the page resolve
-// carries none); a page it does not list shows its source's read_attributes as text fields.
+// carries none); a page it does not list shows its source's read_attributes as text fields. Its entry may
+// name a detail page ("detailPage": a row click opens it with { id }) and a form page ("formPage": the
+// insert and edit actions open it with { mode: 'new' } or { mode: 'edit', id }), D-58. A detail page itself
+// (show_in_menu false) has its own component under src/pages/: GenericPage does not read params.
 const RECORD_TYPES = new Set(['record_insert', 'record_update', 'record_delete']);
 const isRecordAction = (a) => RECORD_TYPES.has(a.action_type);
 const NON_RECORD_TITLE = 'Non-record action — needs its run endpoint';
 const NO_DOMAIN_TITLE = 'Record action — needs a readable domain source on this page';
+// A domain in surface.json multi_tenant_domains is read even when the page resolve's data_access says no: resolve
+// counts no tenant role (P3, F40), so the read itself decides; it answers rows, none, or a refusal shown as an error.
+const MULTI_TENANT_DOMAINS = new Set(surface.multi_tenant_domains || []);
+const readableDomain = (x) => x.source_type === 'domain' && (x.read || MULTI_TENANT_DOMAINS.has(x.domain));
 
 // The page's field specs and search field: its pageFields.json entry, else text fields named by the
 // source's read_attributes; the search field defaults to the first text field.
@@ -24,10 +32,10 @@ function pageSpec(pageSlug, src) {
   const listed = Array.isArray(entry?.fields) && entry.fields.length > 0;
   const fields = listed ? entry.fields : (src?.read_attributes || []).map((n) => ({ name: n, type: 'text' }));
   const searchField = entry?.searchField || fields.find((f) => (f.type || 'text').toLowerCase() === 'text')?.name;
-  return { fields, searchField };
+  return { fields, searchField, detailPage: entry?.detailPage || null, formPage: entry?.formPage || null };
 }
 
-export function GenericPage({ pageSlug }) {
+export function GenericPage({ pageSlug, navigate }) {
   const [s, setS] = useState({ loading: true, error: null, page: null, dataAccess: [], actions: [] });
   const [grid, setGrid] = useState({ rows: [], columns: [], loading: false });
 
@@ -45,11 +53,11 @@ export function GenericPage({ pageSlug }) {
   }, [pageSlug]);
 
   const da = s.dataAccess || [];
-  const domainSrc = da.find((x) => x.source_type === 'domain' && x.read);
+  const domainSrc = da.find(readableDomain);
   const viewSrc = da.find((x) => x.source_type === 'view' && x.read);
   const recordActions = (s.actions || []).filter(isRecordAction);
   const useCrud = domainSrc && recordActions.length > 0;
-  const { fields, searchField } = pageSpec(pageSlug, domainSrc || viewSrc);
+  const { fields, searchField, detailPage, formPage } = pageSpec(pageSlug, domainSrc || viewSrc);
 
   useEffect(() => {
     if (s.loading || s.error || useCrud) return;
@@ -73,7 +81,7 @@ export function GenericPage({ pageSlug }) {
 
   let gridBody;
   if (grid.loading) gridBody = <Loader />;
-  else if (grid.columns.length || grid.rows.length) gridBody = <DataTable columns={grid.columns} rows={grid.rows} />;
+  else if (grid.columns.length || grid.rows.length) gridBody = <DataTable columns={grid.columns} rows={grid.rows} navigate={navigate} detailPage={detailPage} />;
   else gridBody = <Text c="dimmed">No readable data source for this page yet.</Text>;
 
   return (
@@ -81,7 +89,7 @@ export function GenericPage({ pageSlug }) {
       <Title order={3}>{s.page?.identity?.name || pageSlug}</Title>
       {s.page?.identity?.description && <Text c="dimmed">{s.page.identity.description}</Text>}
       {useCrud ? (
-        <RecordCrud domain={domainSrc.domain} system={domainSrc.system} fields={fields} actions={s.actions} searchField={searchField} />
+        <RecordCrud domain={domainSrc.domain} system={domainSrc.system} fields={fields} actions={s.actions} searchField={searchField} navigate={navigate} detailPage={detailPage} formPage={formPage} />
       ) : (
         <>
           {/* As RecordCrud shows a non-record action: disabled, since nothing here can run it. */}

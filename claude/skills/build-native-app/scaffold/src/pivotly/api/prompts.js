@@ -1,6 +1,6 @@
 // Saved prompts (native-apps reference §10.1 invoke, §10.2 run status). Claim: prompt.run.
 // Each accepted invoke is a new AI model call (with its cost); it is never retried automatically.
-// Run replies are raw objects, not the standard envelope (§4.3); a request refused before the run is queued
+// Run replies are raw objects, not the standard envelope (§4, §4.3); a request refused before the run is queued
 // (for example a 400 for a missing variable) is a standard error envelope.
 import { post, get, seg, isPreview } from '../bridge';
 import { pollUntil } from './poll';
@@ -42,7 +42,8 @@ export async function invokePrompt(slug, { variables, fileVariables, wait, timeo
  * GET /v3/prompts/runs/{jobId} → a raw reply, HTTP 200 whether the run succeeded or failed:
  *   unfinished: { status: 'processing', job_id, queued_at, started_at, cancel_requested? };
  *   finished: { status: 'complete', result ('success' | 'warning' | 'error' | 'canceled'), job_id, started_at,
- *     ended_at, message?, response }. The output is response.output (null when the run failed); response
+ *     ended_at, message?, response }. The output is response.output (null when the run failed before the model
+ *     answered); response
  *     itself is null when the run ended without one (canceled, or failed inside the platform).
  */
 export async function getPromptRun(jobId) {

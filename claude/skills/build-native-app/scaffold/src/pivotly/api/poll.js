@@ -1,5 +1,6 @@
-// Start-then-poll (native-apps reference §6.6): a start call returns a run id; the caller reads the run
-// until its status is `complete` (the only finished value), then reads the result. Polling is a read and
+// Start-then-poll (native-apps reference §6.5, asynchronous work handles): a start call returns a run id; the
+// caller reads the run until its status is `complete` (the only finished job status), then reads the result.
+// Report executions have their own terminal set (complete | failed | cancelled, §10.18; reports.js). Polling is a read and
 // is safe to repeat; a START call is never repeated automatically (no idempotency key on any of them).
 
 const sleep = (ms, signal) => new Promise((resolve, reject) => {

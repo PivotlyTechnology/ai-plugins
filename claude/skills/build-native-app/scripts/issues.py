@@ -38,7 +38,7 @@ CONT = re.compile(r'^ {6}(resolution|note): (.*)$')
 DEFAULT = "pivotly-open-issues.md"
 DEFAULT_HEADER = ("# Open issues\n\nTracked by the lld-closeout loop. Statuses: [ ] open · [x] closed · "
                   "[~] deferred. Classes: mechanical (auto-closed) · decision (needs a human) · confirm "
-                  "(fact to verify).\n\n")
+                  "(fact to verify) · recommendation (applied, flagged for review) · amend (change request).\n\n")
 COMMANDS = ['init', 'add', 'close', 'defer', 'reopen', 'list', 'gate', 'phase0', 'summary']
 CLASSES = ['mechanical', 'recommendation', 'decision', 'confirm', 'amend']
 

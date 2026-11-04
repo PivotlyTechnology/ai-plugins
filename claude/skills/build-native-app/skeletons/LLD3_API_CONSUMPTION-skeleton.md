@@ -3,7 +3,7 @@
 Tailored from the Design Pipeline's LLD-3 (API/Triggers). A native app **authors no API and no triggers**
 — it *consumes* the platform's core-data endpoints. This document is the **single owner of the endpoint
 contract**: the endpoints the app calls, their request/response shapes and auth. The baked values (the API
-base and the tenants) are LLD-2 §6a's — cite it, never restate them. The Scenario Walkthrough and the
+base and the tenant) are LLD-2 §6a's — cite it, never restate them. The Scenario Walkthrough and the
 Technical Design **reference** this contract; they never restate it.
 Source-verified against `src/pivotly/bridge.js` and `src/pivotly/api/`.
 
@@ -36,8 +36,11 @@ Add a row for every other call the app makes: page resolve
 (`GET /v3/native-apps/{app_slug}/pages/{page_slug}/resolve`; `app.resolve`, then `app.access` and the page's
 `required_claims`, checked inside the platform, 403 `PAGE_ACCESS_DENIED`; it reads `data.page`,
 `data.data_access` and `data.actions`), naming every page that `GenericPage` renders and every page whose own
-component calls `resolvePage`; and attachments, scripts, workflows, prompts, transactions, `/me` and the
-process engine, each with its path and permission copied from the index in `references/endpoints.md`. Remove
+component calls `resolvePage`; and attachments, scripts, workflows, prompts, transactions, `/me`, the
+process engine and reports (the run, its status, and for a PDF the file download
+`GET /v3/files/{fileId}/download/parent-folder/{parentFolderId}`: `folder.download` plus a `read` grant on the
+shared "Report Outputs" folder), each with its path and permission copied from the index in
+`references/endpoints.md`. Remove
 the rows the app does not use (never app resolve). Keep this table the sole definition.
 
 ## 3. Request/response shapes
@@ -45,14 +48,17 @@ For each endpoint used, the exact request body the app sends and the shape it re
 the standard envelope (LLD-0 C5 — cite it); name each exception the app meets: app and page resolve answer in
 the platform's own envelope (`result`, `message`, `error_code`, `error_message`, `error_detail`, `meta`,
 `data`; no `status` or `error`); prompt replies are raw objects (the queued 202
-`{status, job_id, poll_url}`, the run result object, the run status; native-app reference §4.3, §10.1,
-§10.2); the attachment download is a file stream, read as a Blob (§10.8); a 403 for a missing claim is a bare
+`{status, job_id, poll_url}`, the run result object, the run status; native-app reference §4, §10.1,
+§10.2); the attachment download and a report's PDF are file streams, read as a Blob (§10.9, §10.6); a report
+run answers in the standard envelope, its HTML inline in `data.htmlContent` (§10.17); a 403 for a missing claim is a bare
 `{"error":"…"}` (§4.3). Note the domain-write `core_record_id` targeting rule.
 
 ## 4. Auth & base
-The token bridge (cite LLD-0 C5 / LLD-2 §6); the API base and the tenants as LLD-2 §6a records them (cite
+The token bridge (cite LLD-0 C5 / LLD-2 §6); the API base and the tenant as LLD-2 §6a records them (cite
 it): URL = the base + the versioned path (every path carries `/v3`); `X-App-Slug` (the baked slug) on every
-call, and `X-Tenant-Id` on every call when a header tenant (`VITE_PIVOTLY_TENANT_ID`) is baked; core-data read
+call, and `X-Tenant-Id` only on process-engine resolves and actions on a multi-tenant domain, on report runs,
+their status reads and PDF downloads, and on a `withTenant` permission check, when a
+tenant is baked (`tenantHeaders()`, P3); core-data read
 and write ignore both headers and take `parameters.app_slug` and `parameters.tenant_id` (the helpers add the
 tenant on the domains in `surface.json` `multi_tenant_domains`); **401 retried once** after one shared
 refresh, never on `USER_NOT_IN_IAM`.

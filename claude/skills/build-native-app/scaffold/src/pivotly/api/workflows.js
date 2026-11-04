@@ -1,4 +1,4 @@
-// Published workflows (native-apps reference §10.12 run, §10.13 execution).
+// Published workflows (native-apps reference §10.13 run, §10.14 execution).
 // Claims: workflow.run / workflow-execution.view.
 import { post, get, seg, isPreview } from '../bridge';
 import { pollUntil } from './poll';
@@ -11,8 +11,9 @@ import { pollUntil } from './poll';
  *    follow, with followWorkflowExecution(slug, execution_id);
  *  - finished: { execution_id, status: 'complete', result, message }; a failed run is not thrown: only
  *    result (anything but 'success') shows it;
- *  - finished with a response the workflow declared: that response { statusCode, headers, body }, with no
- *    execution_id (statusCode becomes the envelope status while error stays false; headers are not applied);
+ *  - finished with result 'success' and response data the workflow produced: that response data object, as
+ *    produced, with no execution_id; its statusCode, else 200, becomes the envelope status while error stays
+ *    false (whether and when the engine produces it: not determinable, native-apps reference §10.13);
  *  - schedule-only workflow, armed and not run: { workflow_slug, scheduled: true, published_version,
  *    schedule_sync }, with no execution (schedule_sync.skipped lists the triggers that were not armed).
  */

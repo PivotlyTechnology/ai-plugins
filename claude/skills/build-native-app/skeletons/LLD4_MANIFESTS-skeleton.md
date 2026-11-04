@@ -25,34 +25,53 @@ then confirms these manifests match the built surface.
 - **runtime_package:** `package_type`, `file_storage_location_slug`, `path` (folder **id**), `entry_file`
   (`index.html`, never renamed).
   `file_storage_location_slug` is the slug chosen at intake. When it is not `fsl-local`, record here that
-  the user was warned the app will likely not open (an external provider keeps the bytes; the entry page
-  reads only the platform's own storage) and confirmed it anyway: the date and the user's wording.
+  the user was warned the app will likely not open (an external provider keeps the bytes, and whether the entry
+  page can read them depends on the storage) and confirmed it anyway: the date and the user's wording.
   `path` is the id of the `v<N>/` folder `index.html` was uploaded into (never the base folder): record the
   base folder's id here at design time, and replace it with the `v<N>/` folder's id after the upload's
   landing check, so this document always matches the live app.
+- **offline:** `true` or `false`, from LLD-2's offline level (`true` for offline reading or offline edits,
+  F44, D-95). Published, so a change needs a republish. A live `true` the level does not record is asked about
+  once before it is changed (F44 point 2).
+- **multi_tenant:** `true` when the app uses a multi-tenant domain (LLD-2's tenant), so the Portal offers
+  tenant roles for it (F40, D-96); a live `true` is carried over on every update even without one (an update
+  replaces the whole `cfg_data`, and an absent key counts as `false`); left out only when neither has it. Not
+  published; the skill never sets it back to `false`.
 - **Uploaded files:** one line per `v<N>/` folder whose `index.html` landing check passed (F16):
   `<YYYY-MM-DD> · v<N>/ · <folder id> · index.html · <size> bytes`. Never edit a line; add one. A repoint
   targets only the folder of the latest line here (or the kit's folder chosen at an amend's step 0), its file
   compared with that line: equal size → repoint; a differing size, no line, an older `v<N>/`, or a folder
   whose stored content cannot be read or whose entry file is missing → no repoint: the build goes into a new
   `v<N>/` (F16, D-52).
-- **Portal host:** the address the Portal folder links use (`https://<portal host>/files?…`), and its
-  source: `portal_url` from `pivotly_server_info`, or the user's answer.
+- **Portal address:** what the Portal folder links start with (`<Portal address>/files?…`): everything
+  before `/files` in the Files screen's address, path included, no trailing `/`; and its source: `portal_url`
+  from `pivotly_server_info`, or the user's answer.
 - **Folder tag:** the slug the base or a `v<N>/` folder was tagged with (`info.native_app`) when it differs
   from the app slug (an app slug replaced after the folder step, P16): this app's, and the ownership check
   counts it so (F16). "None" while every folder carries the app slug.
 - **App kit:** one line per kit, written after the kit's landing check in its folder (so the kit's own copy
   of this document never holds its line), with the kit's file `id` from that check's listing:
   `<YYYY-MM-DD> · v<N>/ · <app_slug>-kit.zip · <size> bytes · <SHA-256> · id <file id>`, or
-  `<YYYY-MM-DD> · v<N>/ · not stored` when the user did not upload it.
-  A folder can get a newer kit: an amend that uploads no new `v<N>/` (manifests only, a repoint, an
-  `entry_file` or `runtime_services.data` fix) and a manifest corrected after the kit was packed end with a
-  fresh kit that replaces the one in the live `v<N>/` (F16). Never edit a line; add one. The latest line is
+  `<YYYY-MM-DD> · v<N>/ · not stored` when the kit was not stored (above 52,428,800 bytes, or the user declined it).
+  The kit is the last upload, after the saves and publishes (D-81). A folder can get a newer kit: an amend
+  that uploads no new `v<N>/` (manifests only, a repoint, an `entry_file` or `runtime_services.data` fix) ends
+  with a fresh kit that replaces the one in the live `v<N>/` (F16). Never edit a line; add one. The latest line is
   the current kit.
-- **security.claims[]:** the full claim inventory — a **superset** of every page's `<page_slug>.view` and
-  every action claim (required for resolve visibility). Cite LLD-0 C7.
-- **runtime_services:** `{ data: [], actions: [] }` — `data` stays empty (the shell reads no data; a shell
-  domain that is not published blocks opening the app).
+- **security.claims[]:** the full claim inventory — a **superset** of every page's `<page_slug>.view`,
+  every action claim and every claim a shell read declares (F17; resolve returns a `claims` entry only for a listed claim, `app.md`
+  §6.4.1). Cite LLD-0 C7.
+- **security.permission_codes[]:** always present and never empty (the app tool refuses it otherwise). One
+  `{ code, object, action, description }` per code someone needs to use the app: `app.resolve`,
+  `app.access`, `app.view`, every claim above and the permission each call the pages make requires (for
+  example `data_view.run`, `report.run`, `folder.download`, `picklist.resolve`; for each process-engine action
+  `action.run` or `simulator.run` and the action's own permissions; `simulator.resolve` or `simulator.view` when a
+  page resolves a process), each once, with a plain description. It is what the role editor offers for the
+  app's own roles, `app` and `tenant` alike, so a tenant role's codes come from it too; it grants nothing (F17,
+  D-83, D-85).
+- **runtime_services:** `{ data: [<shell reads>], actions: [] }` — `data` lists exactly the layout's shell
+  reads (`surface.json` `shell.reads`), each `{ source_type: "domain", domain }` or `{ source_type: "view",
+  source_slug }`, and is `[]` when the layout shows no data (F29). A shell domain that is not published
+  blocks opening the app for everyone: publish each before the app.
 - **pages[]:** routing/nav only — `page_slug · path · label · show_in_menu · display_order`. No claims
   here (they live on the page); `visible` is calculated at resolve, never stored.
 
@@ -63,7 +82,8 @@ One subsection per page:
   claims go in each `actions[].required_claim` (a claim listed here is required to open the page).
 - **data[]** — DataSource per source: `source_type:"domain"` uses `domain`; `view`/`file_set` uses
   `source_slug`. No duplicates on `(source_type, domain/source_slug)`.
-- **actions[]** — each keyed by `slug`.
+- **actions[]** — each keyed by `action_key` (unique, `app-page.md` §6.5), with `action_type`, target `slug` and
+  `required_claim`.
 
 ## 3. Surface declaration link
 Confirm each page here has a matching `surface.json` entry (page_slug · path · required_claims · reads ·
@@ -91,3 +111,46 @@ An amend that takes in changes made outside the skill (found at F19 step 0, the 
 names each in `<what changes>`: the item, the field and the live value taken in.
 
 A `v<N>/` folder named here gets its id in §1 only after its landing check (F16).
+
+## 7. Roles (who uses the app)
+The roles an administrator creates for this app (F40); this skill creates none. One row per role, then its
+claims. A role's scope, app and tenant can't be changed after it is created, so they are settled here, at the
+design gate.
+
+| Role | Scope | App / tenant | Data group (LLD-1 §9) | Assign to | For |
+|---|---|---|---|---|---|
+| <name> | `app` / `tenant` | `<app-slug>` / `<tenant name> (<tenant UUID>)`, as the user gave it: not checked by the skill | <data group> | a group (`app` role) / each person directly, a member of the tenant (`tenant` role) | <what the group does> |
+
+When the app uses a multi-tenant domain (P3), each group has two rows, side by side: its `app` role (every claim
+below; the data groups of the domains that are not multi-tenant) and its `tenant` role (bound to the tenant LLD-2
+§6a records: the data group of the multi-tenant domains, and a copy of the claims of the calls that carry the
+tenant, since an `app` role assigned without a tenant does not count on them; a plain permission check carries no
+tenant, so the `app` role keeps every claim too). Each person in the group gets both: the `app` role opens the app, the
+`tenant` role reads that tenant's records and runs its reports and multi-tenant actions (F40).
+
+Per role, its claims (all `allow`; never `*.*` or another wildcard; a `deny` only where the design names one):
+
+| Group | Claims | What they unlock |
+|---|---|---|
+| Opening the app | `app.resolve` · `app.access` · `app.view` | open the app |
+| Pages | `<page_slug>.view` …, a detail page's beside the page that opens it: `<detail_slug>.view` (opened from <page>) | <pages>; a role with a page also has the detail pages it opens (F40) |
+| Actions | `<page_slug>.<action>` … | <actions> |
+| Platform services | `picklist.resolve` · `data_view.run` · `report.run` · `folder.download` (as the pages need them) | <dropdowns, data views, reports> |
+| Calls that carry the tenant (`tenant` role, P3) | `report.run` and `folder.download` (the PDF), plus `data_view.run` for a report with a `data-view` source (A-30) · `simulator.resolve`, and a multi-tenant process-engine action's `action.run` or `simulator.run` and its own claims | <reports, actions on that tenant's records> |
+
+Folder grants on a role (for example `read` on "Report Outputs") are listed here too, one line per folder.
+
+## 8. Functional Area
+The app's Functional Area (F42): one per app. Never decided from codes on other items.
+
+- **Area:** <name> · code `<code>` · slug `fa-<code>` · state `set` / `skipped` / `waiting for the administrator`
+  · how it was settled (chosen from the list, created and published, published, kept as found on the app) ·
+  <YYYY-MM-DD>. Add a line when it changes; never edit one.
+
+Per item, its tag (the code in the item-level `area`, added, never replacing, except a code no longer published,
+which a save drops; never `cfg_data.area`, except a domain's, kept equal to its item-level `area` once the domain
+tool takes one):
+
+| Item (type · slug) | Tag |
+|---|---|
+| <type> · `<slug>` | tagged (<Phase 0 / Step 9>) / already tagged / waiting for its tool (<tool>) / not tagged (area not set) |

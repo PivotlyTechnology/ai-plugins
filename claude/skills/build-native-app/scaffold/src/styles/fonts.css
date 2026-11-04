@@ -1,0 +1,9 @@
+/*
+  The design's font from an open font on npm (D-62), imported by src/main.jsx before app.css. Only lines like
+    @import '@fontsource/inter/latin-400.css';
+    @import '@fontsource/inter/latin-600.css';
+  one per weight the design uses (add "@fontsource/<font>" to package.json): the Latin subset of the static
+  package, never the bare package, a weight file without its subset (400.css) or an @fontsource-variable/
+  package, each of which embeds every subset. Font files from the handoff go under src/styles/fonts/ with an
+  @font-face in src/styles/app.css instead.
+*/

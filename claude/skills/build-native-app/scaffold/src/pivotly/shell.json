@@ -1,0 +1,7 @@
+{
+  "_note": "Settings of the default layout (src/shell/Shell.jsx as shipped). layout: \"header\" (a top bar with the app name, the menu on the left) or \"sidebar\" (no top bar: a full-height menu with the logo and the app name at its top; on a phone a top bar with the menu button). logo: null, or the logo as a data:image/... URI (svg+xml, png, jpeg, webp or gif), shown beside the app name; never a link to a file elsewhere. icons: page_slug -> the name of a menu icon from src/pivotly/icons.jsx. user: true (the default) shows the signed-in user's name at the foot of the menu; false hides it. A layout written for the app (a design handoff's or a source's Shell.jsx) may ignore this file.",
+  "layout": "header",
+  "logo": null,
+  "icons": {},
+  "user": true
+}
