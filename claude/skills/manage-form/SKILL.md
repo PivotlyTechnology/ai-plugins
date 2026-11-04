@@ -1,6 +1,6 @@
 ---
 name: manage-form
-description: Find, read, list, create, update, disable, publish and resolve Pivotly forms (config items of item_type form that lay out how one domain record renders) through the Pivotly MCP tool config-item_form, with functional-area codes in area, a 12-column grid by default, the form editor control types, and a check of the target domain attributes before every save. Use it whenever someone mentions a Pivotly form, a form layout, form sections, fields or controls, or a Form App form, even without naming Pivotly, e.g. create a form for service requests, add a status field to frm-service-request, make the status a dropdown, make it two columns, put this form in the Sales area, the domain changed so fix the form, hide notes unless status is closed, which forms do we have, publish the form, is the form live, why does my Form App page show the old form, what will the user see, disable that form, why did my save fail, INVALID, VALIDATION_FAILED, FA_NOT_PUBLISHED, DUPLICATE_LAYOUT_ID.
+description: "Find, read, list, create, update, disable, publish and resolve Pivotly forms (config items of item_type form that lay out how one domain record renders) through the Pivotly MCP tool config-item_form: design the layout, place data extensions, a record header or an action bar, pick controls and client rules, preview the form, use functional-area codes and check the target domain before every save. Use it whenever someone mentions a Pivotly form, a form layout, sections, fields or controls, or a Form App form, even without naming Pivotly, e.g. create a form for service requests, let me design the layout, put these side by side, add the action buttons, make the status a dropdown, put this form in the Sales area, hide notes unless status is closed, show me the form, which forms do we have, publish the form, is the form live, why does my Form App page show the old form, disable that form, why did my save fail, VALIDATION_FAILED, FA_NOT_PUBLISHED, DUPLICATE_LAYOUT_ID."
 category: core
 ---
 
@@ -10,21 +10,22 @@ category: core
 
 # Manage Pivotly forms
 
-Section numbers (§) cite the internal Form REST API reference (revision 2026-11-04). `P1`–`P5` are this skill's own policies (rules, not platform facts). The reference is not shipped with this skill; everything needed to act is below.
+Section numbers (§) cite the internal Form REST API reference (revision 2026-11-04). `P1`–`P9` are this skill's own policies (rules, not platform facts); P6–P9 also say how the Portal's form editor and the Form App behave where the reference is silent. The reference is not shipped with this skill. Everything needed to act is below and in `references/design.md` (layout, components, controls, client rules, preview) and `references/form-preview.html` (the preview template).
 
 ## Safety / confirmation policy
 
-- **Only the MCP tools.** Forms are read and written only through `config-item_form`. P1 and P3 also read (never write) through `config-item_functional-area`, `config-item_domain` and `config-item_data-extension`. Never call the REST API, build URLs or use curl; REST paths below are citations only. Never ask for or send tokens, keys or hosts.
+- **Only the MCP tools.** Forms are read and written only through `config-item_form`. P1, P3 and P7 also read (never write) through `config-item_functional-area`, `config-item_domain`, `config-item_data-extension` and `config-item_action` (`get_by_slug` and `list` only; creating, changing or running an action belongs to the manage-action skill). Never call the REST API, build URLs or use curl; REST paths below are citations only. Never ask for or send tokens, keys or hosts.
 - **Confirm every write.** `create`, `update`, `soft_delete` and `publish` each get their own ⚠️ Review card, and the call happens only after the user approves that card. One approval covers one call, never a chain.
 - **One stage, one gate; never advance a stage unasked.** Saving (`create`, `update`) and going live (`publish`) are separate stages. "Create a form" ends at the saved result: report it and *offer* publish. Even "create and publish it" said in one breath is two cards: the publish card comes after the save result is on screen and shows what was saved.
 - **Saving is not publishing.** A save changes only the draft. Pages and resolve read the **publication**, which changes only when `publish` runs (§1, §9.1). Say so whenever you report a save.
 - **Check the domain before the card (P3).** Before every `create` or `update` approval, and whenever the user changes `target_domain`, compare the form with the target domain's attributes and data extensions. **Never drop a field, slot, condition or output without the user's choice.**
-- **Validate before the card.** Only if the live tool lists `validate_schema`: run it on the exact `create` / `update` args, after P3 and before the card (see "validate_schema").
+- **Layout keys and pre-flight before the card (P6).** Every `create` and `update` writes `layout.layout_type` and a `sections` array (mandatory), and P6's layout pre-flight runs before validation.
+- **Validate before the card.** Only if the live tool lists `validate_schema`: run it on the exact `create` / `update` args, after P3 and P6's pre-flight and before the card (see "validate_schema").
 - **Never guess ids, slugs or area codes.** Use an `id` only when a tool result in this conversation returned it, a slug only when the user stated it or a result returned it, and an `area` code only from `list_published` (P1). If a name matches several forms, or none, ask; never pick one.
 - **Read before update.** `get` the id in this conversation before any `update`: an update to an unknown id **creates** a new form with that id (§8.6).
 - **Resolve gaps before the card.** Ask for any missing value (slug, domain, attribute, section, picklist, area) first; the card shows the final payload, never a placeholder.
 - **Never retry a failed write unasked** (P5). Fix the payload, validate again, show a new card.
-- Every ⚠️ step renders the Review card with `show_widget`; Markdown only when that tool is unavailable or the call fails.
+- Every ⚠️ step renders the Review card with `show_widget`; Markdown only when that tool is unavailable or the call fails. Every `create` and `update` card carries the form preview (P9).
 
 ## Review card
 
@@ -44,9 +45,11 @@ Every ⚠️ step shows this card and waits for the reply. Never call the tool b
 | entity `type` `field` | field `<label, else attribute>` |
 | field `control` | the value as written, e.g. "`select` input" (P4) |
 | `pivotly:dex` | data-extension slot `<dex_slug>` |
-| `action` / `action_group` | action `<action_slug>` / action group |
-| `pivotly:record_header`, `pivotly:action_bar`, other `pivotly:` widgets | the widget name in words (record header, action bar, …) |
-| `layout:divider` / `layout:spacer` | divider / spacer |
+| `action` / `action_group` | action `<action_slug>` / action group · placeholder (P7) |
+| `pivotly:record_header` / `pivotly:action_bar` | record header / action bar · only on a page bound to a process (P7) |
+| other `pivotly:` widgets | the widget name in words (related tasks, template display, …) · placeholder (P7) |
+| `layout:divider` / `layout:spacer` | divider / spacer · placeholder (P7) |
+| `col`, `col_span` (of the section's `cols`) | full width / half width / columns `<col>`–`<col + col_span − 1>` (P6) |
 | section `cols`, layout `default_columns` | `<n>` columns (§6.4) |
 | field `required: true` | required |
 | field `visible: false` | hidden |
@@ -121,6 +124,7 @@ When the user chose to keep references the domain doesn't have (P3), add to the 
     <button onclick="sendPrompt('I want to change something in {target}')">Request changes ↗</button>
   </div>
 </div>
+<details class="rc-panel" open><summary>Form preview</summary>{create and update only: the part of references/form-preview.html between preview:start and preview:end, filled for this payload (P9)}</details>
 <details class="rc-panel"><summary>All settings</summary>
   <p class="rc-group">{Group: Identity, Record source, Layout, Client rules, Domain check}</p>
   <div class="rc-kv"><span class="k">{Label}</span><span>{plain value, or <code>exact_id</code>}</span></div>
@@ -144,6 +148,9 @@ document.querySelectorAll('.rc-json').forEach(function(el){
 - **All settings:** every other value, nothing left out, one label | value row each, grouped: Identity (slug, name, description, full_path, parent_item_id, enabled, area, acl_required, form_type, process_slug), Record source (`target_domain`, `data_source`), Layout (`layout_type`, `default_columns`, `action_bar_position`, then each section and its entities in order with every key they set: control, default, picklist slug, parameters and `record_label_attribute`, grid position, `format` and `constraints` sub-keys, `source_attribute`, `source_locked`, action keys), Client rules (one row per rule and output, `clear_value` and output `picklist` included), Domain check (P3: "every field is an attribute of {domain}", or the references the user chose to keep).
 - **Markdown preview:** rendered tables with exact names in `<code>`: one for layout entities (section `id`, then every key any entity in the payload sets, in this order: `id`, `name`, `type`, `attribute`, `dex_slug`, `label`, `control`, `required`, `visible`, `enabled`, `default_value`, `picklist`, `format`, `constraints`, `source_attribute`, `source_locked`, `action_slug`, `variant`, `color`, `ineligible_behavior`, `source`, `col`, `row`, `col_span`, `row_span`, then any other key), one for sections (`id`, `name`, `title`, `cols`), one for `client_rules` (`slug`, `logic`, `expression`, conditions, output with `target_type`, `target_id`, `visible`, `required`, `enabled`, `clear_value`, `picklist`), one key | value table for the remaining keys. "—" for unset.
 - **JSON:** the exact `{ "operation", "args" }` that will be sent. It stays folded away until the user opens it.
+- **Form preview (P9):** `create` and `update` only, open by default. Read `references/design.md` ("Preview") and fill `references/form-preview.html`: keep its `<style>` block unchanged, repeat only its marked snippets, no URL, font or script.
+
+**Preview only** ("show me the form", P9): `show_widget` with the filled preview part alone (`title` such as `preview_frm_service_request`) and no buttons, after the same render steps 1–2; when the tools are unavailable, the text grid. Nothing is written.
 
 **Markdown fallback (only when the render procedure can't run):**
 > **{Target display name}**
@@ -152,6 +159,8 @@ document.querySelectorAll('.rc-json').forEach(function(el){
 > | Section · field | Type · options |
 > |---|---|
 > | {Section or entity label} | **{Plain type} · {flags}** |
+>
+> {create and update only: the text grid (P9), one fenced `text` block, then its legend line}
 >
 > {settings line} · {warning}
 >
@@ -167,6 +176,7 @@ On request: settings as a two-column Markdown table (Setting | Value), markdown 
 - **One publication per form, no history, no unpublish.** A new publish replaces it. Disabling (`soft_delete`) only sets `enabled` false: the publication stays and still resolves (§8.7, §10.1).
 - **Who uses a form.** A Form App page names a form by slug (authored with the manage-app-page skill). The form **must be published** first: publishing an app or app page neither publishes nor checks the forms it names, and a page whose form has no publication fails when the form is resolved (§9.1 notes, §14).
 - **The platform never checks references** (§6.9): not the target domain, not a field's `attribute`, not picklists, data extensions or actions (format only). P3 does the attribute check before every save.
+- **What the Form App draws (P7, P8):** fields as inputs (a dropdown whenever a picklist binding resolves), data-extension slots as that data extension's own fields, a record header, and on a page bound to a process an action bar. Every other widget, single actions, action groups, dividers and spacers are placeholders. Client rules hide their targets until a rule shows them.
 - **Not in this tool:**
   - **Submitting a filled form.** No forms endpoint accepts record values; records are written through the core-data record write (the transact-core-data skill), which applies none of the form's `required`, `visible` or `enabled` flags (§1, §14).
   - **Resolving for an existing record** (§10.3). Only a new, empty record can be resolved here (`resolve`).
@@ -237,7 +247,7 @@ Side effect: inserts a new **draft**; it is **not published**. P3, `validate_sch
 |---|---|---|---|
 | `data.slug` | string, 1–255 | yes | Saved only if it matches `^[a-z][a-z0-9_-]{0,127}$` and doesn't start with `sys_`; unused by every config item. Convention `frm-`; keep it ≤ 100 characters (Pitfalls). Permanent. |
 | `data.item_type` | string | yes | Exactly `"form"`. |
-| `data.cfg_data` | object | yes | `{}` is valid; every key sent must pass "cfg_data rules". New forms carry `layout.default_columns: 12` (P2). |
+| `data.cfg_data` | object | yes | `{}` is valid; every key sent must pass "cfg_data rules". New forms carry `layout.layout_type` `"form"`, a `sections` array, `layout.default_columns: 12` (P2) and every section's `cols` (P6). |
 | `data.name` | string ≤ 255 | no | Absent or `""` → the slug. |
 | `data.description` | string ≤ 1000, or null | no | |
 | `data.parent_item_id` | string (UUID) | no | Existence not checked. |
@@ -250,7 +260,7 @@ Side effect: inserts a new **draft**; it is **not published**. P3, `validate_sch
 
 Output 201: `data` is the write record (snake_case), `meta` `{ "id", "slug", "action": "insert", "version": 1, "item_type": "form" }`, `message` `success`. Keep `meta.id`. Not idempotent: a repeat fails 409 `23505`.
 
-Example: `{ "operation": "create", "args": { "data": { "slug": "frm-service-request", "item_type": "form", "name": "Service request", "cfg_data": { "target_domain": "service_request", "form_type": "edit", "layout": { "layout_type": "form", "default_columns": 12, "sections": [ { "id": "s_details", "name": "details", "title": "Details", "cols": 12, "fields": [ { "id": "i_status", "name": "status_field", "type": "field", "attribute": "status", "label": "Status", "control": "select", "required": true, "picklist": { "slug": "pkl-request-status", "parameters": [] } } ] } ] } } } } }`
+Example: `{ "operation": "create", "args": { "data": { "slug": "frm-service-request", "item_type": "form", "name": "Service request", "cfg_data": { "target_domain": "service_request", "form_type": "edit", "layout": { "layout_type": "form", "default_columns": 12, "sections": [ { "id": "s_k3v9qa", "name": "section_1", "title": "Details", "cols": 12, "fields": [ { "id": "i_7m2p4x", "name": "status_field", "type": "field", "attribute": "status", "label": "Status", "control": "select", "required": true, "picklist": { "slug": "pkl-request-status", "parameters": [] }, "col": 1, "row": 1, "col_span": 6, "row_span": 1 } ] } ] } } } } }`
 
 ### `update` ⚠️ (§8.6)
 
@@ -261,7 +271,7 @@ Side effect: replaces the saved draft, version +1. The publication doesn't chang
 | `id` | string (UUID) | yes | From a result in this conversation. An unknown id **creates** a form (`meta.action` `insert`). |
 | `data.slug` | string | yes | The stored slug (it can't change). |
 | `data.item_type` | string | yes | `"form"`. |
-| `data.cfg_data` | object | yes | The **complete** definition: it replaces the stored one whole. |
+| `data.cfg_data` | object | yes | The **complete** definition: it replaces the stored one whole. It always carries a string `layout.layout_type` (`"form"` when the stored one is missing) and a `sections` array (P6). |
 | `data.name` | string ≤ 255 | no | Absent keeps; blank fails 400 `INVALID` (`REQUIRED` at `$.name`). |
 | `data.description` | string ≤ 1000, or null | no | Absent keeps; `null` or blank clears. |
 | `data.parent_item_id` | string (UUID) | no | Absent keeps; can't be cleared. |
@@ -315,7 +325,9 @@ Read-only: calls nothing upstream, so it needs no `form` permission; writes noth
 
 Example: `{ "operation": "validate_schema", "validate_schema_as": "create", "args": { …exactly the create args… } }`
 
-## Building a form (P1, P2, P4)
+## Building a form (P1, P2, P4, P6–P8)
+
+**Read `references/design.md` before** proposing or changing a layout, placing a component, choosing a control, writing a client rule, or drawing a preview. It holds P6's sizes and placement, P7's component table, P8's control mapping and rule recipes, and P9's preview and text-grid rules.
 
 **Areas (`area`) — codes, never slugs (P1).** Each value is the **code** of a published, active functional area (§6.1), e.g. `finance`, never its `fa-` slug (`fa-finance`).
 - **Where codes come from:** `config-item_functional-area` `list_published`, each area's `code`. When the user names an area by its display name or slug, find its code there; offer the list when nothing matches. Never derive a code by stripping `fa-` without that check.
@@ -326,29 +338,43 @@ Example: `"area": ["finance"]`
 
 **Grid columns (P2).** On every new form send `layout.default_columns: 12` (P2: as the Portal's form editor does); another value only when the user asks. On an update keep the stored value unless the user asks to change it. The platform doesn't check this key (§6.4): any value is saved, and the Portal's form runtime uses it as the column count of a section without its own `cols`, so a section that sets `cols` keeps it. Grid positions (`col`, `row`, `col_span`, `row_span`) are whole numbers ≥ 1; `col_span` is clamped to the section's columns (§6.5.1).
 
-**Field controls (P4).** A field's `control` is one of these nine values, which the Portal's form editor writes (§6.6). The platform doesn't check `control`, so another value is saved as sent: never send one.
+**Layout keys on every `create` and `update` (P6, mandatory).**
+- **`layout.layout_type` is a string:** `"form"` on create, and on an update whose stored layout has none. A stored `form` or `table` (§6.4) is kept.
+- **`layout.sections` is an array.** Without the two, the Portal's form editor converts the form on open, drops every field's `format`, `constraints`, `source_attribute`, `source_locked` and `picklist`, turns `expression` rules into `all`, and the next Portal save stores that loss.
+- **Every section has `cols`:** a new one gets the form's `default_columns`; a stored one is kept. With neither, the Form App draws 2 columns.
+- **New ids and names follow the editor** (`s_` / `i_` plus 6 lowercase letters or digits; `section_<n>`, `<attribute>_field`, …), unique across the layout (`DUPLICATE_LAYOUT_ID`, §6.4).
+- **Every new entity gets explicit `col`, `row`, `col_span` and `row_span`.** Untouched items keep their id, name and position.
+- Sizes, placement, row renumbering and the pre-flight: `references/design.md`.
 
-| `control` | Editor keys it takes (§6.6) |
-|---|---|
-| `text` | `format`: `trim`, `transform` (`upper` \| `lower` \| `title`); `constraints`: `max_length`, `pattern` |
-| `textarea` | `format`: `min_rows`, `max_rows`, `trim`, `transform`; `constraints`: `max_length` |
-| `number` | `format`: `step`, `decimal_places`, `currency_code`, `percent`; `constraints`: `min`, `max` |
-| `date` | `format`: `default_to_today`, `display_format`; `constraints`: `min`, `max` (`YYYY-MM-DD`) |
-| `datetime` | `format`: `default_to_today`, `display_format`; `constraints`: `min`, `max` (`YYYY-MM-DDTHH:mm`) |
-| `select` | a `picklist` binding; `format`: `allow_clear`, `multiple` |
-| `lookup` | a `picklist` binding; `format`: `allow_clear`, `multiple` |
-| `checkbox` | — |
-| `json` | `format`: `min_rows` |
+**The design question (P6).** Ask once after P3's reads on every `create`, unless the user has already described a layout, and whenever the user asks to redesign or rearrange.
+- **A described layout** is positions, widths, columns or sections for the fields, or "your choice". Place it as described; "your choice" means Suggest a layout.
+- **Naming the fields is not a layout.** "Form only for now, using the five fields" says which fields, not where, so ask.
 
-A field's options come from its `picklist` binding (§6.5.3), checked at save and publish; **a dropdown is `control` `select` with that binding** (P4). `format` and `constraints` are stored and read by nothing on the platform: never tell the user a value limit is enforced (§6.6, §14).
+The options:
+- **Suggest a layout** (recommended, the default): sections by topic, short fields half width two to a row, long ones full width, the record header first and the action bar last;
+- **I'll place the fields:** per section, which fields, in which order, at which width (full, half, third, quarter, or a number of columns);
+- **Editor defaults:** one section, every item in order at the editor's default size.
 
-**Action variants (P4).**
+Ask through the host's constrained-choice control when it has one (a tool for it loaded or listed to be loaded counts), the recommended option first and marked; otherwise in one line of chat. No answer → Suggest a layout.
 
-| `variant` (on `action`) | Notes |
-|---|---|
-| `filled`, `outline`, `subtle` | Not checked and read by nothing on the platform (§6.6); the user picks the look. |
+**Field controls (P4, P8).**
+- **`control`** is one of `text`, `textarea`, `number`, `date`, `datetime`, `select`, `lookup`, `checkbox`, `json`, the values the Portal's form editor writes (§6.6). The platform doesn't check `control`, so another value is saved as sent: never send one, `toggle` and `read_only` included (P8).
+- **Choose it from the attribute's `data_type`** (P8, the table in `references/design.md`), which also lists the editor keys each control takes.
+- **Options:** a field's options come from its `picklist` binding (§6.5.3), checked at save and publish. **A dropdown is `control` `select` with that binding** (P4). In the Form App, a field whose binding resolves draws a dropdown whatever its `control`, and a `select` without one draws a text box (P8).
+- **Inert keys:** `format` and `constraints` are stored and read by nothing on the platform. Never tell the user a value limit is enforced (§6.6, §14).
+
+**Action variants (P4).** `variant` on `action` is `filled`, `outline` or `subtle`: not checked and read by nothing on the platform (§6.6); the user picks the look.
 
 **Entity types (P4, §6.5.1).** Only these 14: `field`, `pivotly:dex`, `action`, `action_group`, `pivotly:record_header`, `pivotly:stage_navigator`, `pivotly:related_tasks`, `pivotly:template_display`, `pivotly:data_extension_host`, `pivotly:stage_readiness_checklist`, `pivotly:action_bar`, `layout:divider`, `layout:spacer`, `pivotly:record_attachments`. The editor also offers `layout:tabs`, which save and publish refuse (`INVALID_FIELD_TYPE`, §6.6): never send it.
+
+**Components (P7).** On every `create`, after the fields, ask once what else the form holds. Offer these first, each with what it does:
+- **each data extension P3 read for the domain** (name and slug), as a `pivotly:dex` slot. The Form App draws its own fields and rules there when resolve returns its `resolved_dex` (§6.5.4, §10.2);
+- **a record header** (`pivotly:record_header`): the record's title and stage, on an existing record;
+- **an action bar** (`pivotly:action_bar`): the record's action buttons, from the process the page is bound to. It shows only on an app page whose form binding is a process selection; elsewhere the Form App removes it.
+
+Then, in one line, the placeholders: stage navigator (real only on a page bound to a process with stages), stage readiness checklist, related tasks, template display, record attachments, data extension host, single actions, action groups, dividers and spacers. Each draws only a dashed "rendered by the host app" placeholder in the Form App. Place one only when asked, and call it a placeholder on the card.
+
+**Actions (P7).** A single `action` draws no button in the Form App. Its non-blank `action_slug` goes into the publication's `component_manifest.actions` (§6.5.5). To fill `action_slug`, read only: `config-item_action` `get_by_slug` for a slug the user names, or `list` with `search` and `fetchType` `list` for a name. Not found → say so. Creating or changing the action belongs to the manage-action skill. The action bar takes no slug.
 
 ## Domain check (P3, strict)
 
@@ -370,7 +396,7 @@ Checked on every save and again at publish. No key is required: `{}` is a valid 
 
 - **Top level:** `form_type` `entry` | `edit` | `detail` when non-blank; `cfg_data.slug`, when non-blank, must equal the item slug (`SLUG_DENORM_MATCH`); `target_domain`, `domain` (read only by resolve, as a fallback for `target_domain`) and `process_slug` are not checked. `data_source`, `layout`, `layout.sections`, a section's `fields` and `client_rules` sent as JSON `null` fail `TYPE`. **Never send `fields` or `field_defaults`** (retired). Other top-level keys are stored as sent.
 - **`data_source`:** `{ source_type?: domain | data_view, slug? }` (publish defaults `source_type` to `domain`; `slug` not checked); `column_mapping` is retired.
-- **`layout`:** `{ layout_type?: form | table, default_columns? (P2), action_bar_position?, sections? }`; `action_bar_position` isn't checked (the editor writes `bottom`); `meta` is retired.
+- **`layout`:** `{ layout_type?: form | table, default_columns? (P2), action_bar_position?, sections? }`; `action_bar_position` isn't checked (the editor writes `bottom`); `meta` is retired. This skill always sends `layout_type` and `sections` (P6).
 - **Section:** `{ id!, name!, title?, cols?, fields? }`; `items`, `rows` and `condition` are retired (use a client rule with `target_type` `section`).
 - **Entity** (`sections[].fields[]`): `{ id!, name!, type!, col?, row?, col_span?, row_span? }`; `type` from P4's 14; `type: "dex"` fails `LEGACY_DEX_CONTROL` (use `pivotly:dex`); `kind` is retired.
   - **`field`:** `attribute!` (P3), plus `label?`, `control?` (P4), `visible?`, `required?`, `enabled?`, `default_value?`, `picklist?`, `format?`, `constraints?`, `source_attribute?` (the record key the value is read from; `null` = none), `source_locked?`. Send `visible` / `required` / `enabled` as JSON booleans: save and publish don't check them, and a value that isn't a boolean word (`"maybe"`, `2`) breaks every resolve with 400 `22P02`; the tool accepts only JSON booleans and the words `true`, `false`, `yes`, `no`, `on`, `off`, `1`, `0`. `read_only` and the flat `picklist_slug` / `picklist_parameters` / `picklist_source_type` are retired.
@@ -379,7 +405,8 @@ Checked on every save and again at publish. No key is required: `{}` is a valid 
   - **Other types** carry no checked keys. The editor writes `action_slug`, `variant` (P4), `color` and `ineligible_behavior` (`lock` | `hide`) on `action`, and `source` (`auto` | `explicit`) on `action_group`; a non-blank `action_slug` goes into the publication's `component_manifest.actions`.
 - **Unique across the layout:** every section id and entity id together (`DUPLICATE_LAYOUT_ID`), and every `dex_slug` (`DUPLICATE_DEX_SLUG`).
 - **Client rule:** `{ slug?, logic?: all | any | expression, expression?, conditions?, output? }`; with `logic` `expression`, `expression` is required and non-blank (not parsed). Condition `{ id?: ^c[0-9]+$, attribute?, op?, value? }`, `op` one of `eq`, `neq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `not_in`, `is_null`, `is_not_null`, `contains`, `starts_with`, `exists`, `not_exists`. Output `{ target_type!: section | attribute, target_id!, visible?, required?, enabled?, clear_value?, picklist? }`; a section is targeted by its `id`; `target_id` isn't checked; `clear_value` and output `picklist` are editor keys stored unchecked. The platform never evaluates client rules.
-- **Pre-flight before every validation:** walk this list; fix what you can, ask about the rest.
+- **Client rules in the Form App (P8):** a rule's target stays hidden until a matching rule shows it, and the last matching rule wins. Write "hide X when Y" as "show X when not Y", never as an output `visible: false`; use the recipes in `references/design.md`.
+- **Pre-flight before every validation:** walk this list, then P6's layout pre-flight (no overlap, `col + col_span − 1 ≤ cols`, `row_span ≤ 24`, unique ids, no `layout:tabs`). Fix what you can; ask before changing a position or width the user gave.
 
 ## Shared mechanics
 
@@ -425,14 +452,23 @@ Checked on every save and again at publish. No key is required: `{}` is a valid 
 1. A slug → `get_by_slug`. A name or part of one → `list` with `search`. One match → show name, slug, id, version, enabled, form type, areas and sections in plain words; several or none → show them and ask.
 
 **Create or update a form**
-1. **Settle the form.** Update: find it and `get` it by id (an update to an unknown id creates, §8.6). Create: collect the purpose, sections and fields (attribute, label, control, required?), slots, widgets, actions, rules, and the slug (suggest `frm-<name>`; confirm it, it is permanent).
+1. **Settle the form.** Update: find it and `get` it by id (an update to an unknown id creates, §8.6). Create: the purpose and the slug (suggest `frm-<name>`; confirm it, it is permanent).
 2. **Settle the target domain.** Create: ask for or confirm `target_domain`. Update: the stored one, unless the user changes it.
 3. **Domain check (P3).** Read the domain and its data extensions and compare. Missing references → show the list, offer drop / keep / fix names, and wait for the choice. Domain not found or without attributes → stop, ask for another domain.
-4. **Build the payload.** Create: a new `cfg_data` with `layout.default_columns: 12` (P2). Update: the read `cfgData` with only the change applied, every other key kept, stored `default_columns` kept unless asked (P2). Controls, variants and entity types only from P4. `area` only when an area is asked for, as codes from `list_published` (P1). Walk "cfg_data rules".
-5. **Validate, only if the live tool lists `validate_schema`** (otherwise go to step 6): `validate_schema` with `validate_schema_as` `"create"` or `"update"` and the exact args. Rejected → fix mechanical issues yourself; a fix that changes a value the user gave or what they asked for: show it and ask first; values you can't know: ask. Validate again; after 3 rounds, stop and report. Passed → step 6.
-6. ⚠️ Preview the same payload → Review card (render, then wait). The user requests a change → back to step 3 when fields, slots, rules or `target_domain` changed, otherwise step 5.
-7. Call `create` or `update` with exactly that payload. On error: the Errors table (P5); propose a fix, back to step 5 (step 3 when the fix touches fields). Never retry unasked.
-8. Report: create → `meta.id`, slug, version 1; update → the new version (`meta.action` `insert` means a new form was created). Say the publication is unchanged. **STOP here.** Offer: Publish a form.
+4. **Design (P6).** Create, or a redesign / rearrange: ask the design question (host's choice control when it has one), unless the user already described a layout (positions, widths, columns, sections or "your choice"). Naming the fields is not a layout. Then settle the sections and fields (attribute, label, control from P8, required?), the way the answer says. Read `references/design.md` first.
+5. **Components (P7).** Create: ask once about the domain's data extensions, a record header and an action bar, and name the placeholders in one line. An action the user names: look its slug up with `config-item_action` (read only).
+6. **Build the payload.**
+   - **Create:** a new `cfg_data` with `layout.layout_type` `"form"`, a `sections` array, `layout.default_columns: 12` (P2), every section's `cols`, and every entity's id, name and position (P6).
+   - **Update:** the read `cfgData` with only the change applied and every other key kept, plus a string `layout_type` when it was missing (P6). Keep the stored `default_columns` unless asked (P2).
+   - **Values:** controls from P8 within P4's list, variants and entity types only from P4. Client rules from P8's recipes. `area` only when an area is asked for, as codes from `list_published` (P1).
+   - **Checks:** walk "cfg_data rules", then P6's layout pre-flight.
+7. **Validate, only if the live tool lists `validate_schema`** (otherwise go to step 8): `validate_schema` with `validate_schema_as` `"create"` or `"update"` and the exact args. Rejected → fix mechanical issues yourself; a fix that changes a value the user gave or what they asked for: show it and ask first; values you can't know: ask. Validate again; after 3 rounds, stop and report. Passed → step 8.
+8. ⚠️ Preview the same payload → Review card with the form preview (P9) (render, then wait). The user requests a change:
+   - back to step 3 when fields, slots, rules or `target_domain` changed;
+   - step 6 for a layout change;
+   - otherwise step 7.
+9. Call `create` or `update` with exactly that payload. On error: the Errors table (P5); propose a fix, back to step 7 (step 3 when the fix touches fields). Never retry unasked.
+10. Report: create → `meta.id`, slug, version 1; update → the new version (`meta.action` `insert` means a new form was created). Say the publication is unchanged. **STOP here.** Offer: Publish a form.
 
 **Publish a form** (a separate request, or a separate yes after a save result)
 1. `get` the form and `get_publication` its slug, to show the saved version and the published one. Publish takes the **last saved draft** (§9.1): unsaved edits are not published.
@@ -441,7 +477,8 @@ Checked on every save and again at publish. No key is required: `{}` is a valid 
 
 **Check what is live / preview what a user sees**
 1. "Is it live?" → `get` + `get_publication`, compare versions.
-2. "What will the user see?" → `resolve` (new, empty record only); show sections, fields, required / hidden flags, picklist options and slot states in plain words. It shows the **publication**; if the versions differ, say the preview isn't the saved draft.
+2. "What will the user see?" → `resolve` (new, empty record only); show sections, fields, required / hidden flags, picklist options and slot states in plain words, and the form preview drawn from the result (P9). It shows the **publication**; if the versions differ, say the preview isn't the saved draft.
+3. "Show me the form", "what will it look like" → the form preview (P9), no write: of the payload being built, else of the stored draft (`get`), else of the publication (`resolve`). Its note says which one and the column count. Preview only (Review card section); the text grid when the widget tools are unavailable; an `.html` file only on request, or when the host can deliver files but has no widget.
 
 **Get a form onto a Form App page**
 1. The form must be **published** (Publish a form); check with `get_publication`.
@@ -460,15 +497,23 @@ Checked on every save and again at publish. No key is required: `{}` is a valid 
 |---|---|
 | "show me frm-service-request" | `get_by_slug` `{ slug }` |
 | "which forms do we have", "find the request form" | `list` `{}` / `list` `{ search }` |
-| "create a form for service requests" | Create or update a form (create) |
-| "add a status field", "place the checklist extension" | Create or update a form (update), P3 before the card |
+| "create a form for service requests" | Create or update a form (create): the design question (P6) and the component question (P7) |
+| "form only for now, using the five fields" | Create: still ask the design question, since naming fields is not a layout and "form only" is not a layout choice (P6) |
+| "let me design the layout myself", "suggest a layout" | The P6 design question's answer: I'll place the fields / Suggest a layout |
+| "put these two side by side", "make the notes full width" | Update: widths and positions (P6); the card's form preview shows the result |
+| "add a status field", "place the checklist extension" | Create or update a form (update), P3 before the card; a `pivotly:dex` slot for the extension (P7) |
+| "add the action buttons", "add a record header" | Update: a `pivotly:action_bar` (shows only on a page bound to a process) / `pivotly:record_header` (P7) |
+| "add the Approve action as a button" | `config-item_action` `list` `{ search }` for its slug (P7); say a single action is a placeholder and offer the action bar |
 | "make the status a dropdown" | Update: that field's `control` `select` with a `picklist` binding `{ slug }` (P4); ask which picklist if unknown |
 | "make it two columns" | Update: `layout.default_columns` `2` (P2); sections with their own `cols` keep them, so offer to change those too |
 | "put this form in the Sales area" | `config-item_functional-area` `list_published` → the area's `code` (P1) → Update with `area` = stored codes plus that code |
 | "the domain changed, fix the form" | Domain check (P3): list the missing references, offer drop / keep / fix names, then Update |
 | "why did my save fail" | Read `error_code`, the code in `message` and `details[]`; explain with the Errors table (P5) |
 | "is this valid?", "check it before saving" | `validate_schema` with `validate_schema_as` `create` / `update` (if the live tool lists it) |
-| "hide notes unless status is closed" | Update (`client_rules`, output on the section or attribute) |
+| "hide notes unless status is closed" | Update (`client_rules`): condition `status` `eq` `closed`, output `visible: true` on the section or attribute (P8) |
+| "hide the notes when the status is open" | Update: condition `status` `neq` `open`, output `visible: true` (P8), never an output `visible: false` |
+| "make the date required when it is closed" | Update: two rules, an always-matching show rule first, then the conditional `required: true` rule (P8) |
+| "show me the form", "what will it look like" | Check what is live / preview what a user sees, step 3 (P9), no write |
 | "limit the title to 120 characters" | Update (`constraints.max_length`), and say nothing enforces it |
 | "publish it", "make it live" | Publish a form |
 | "is it published", "why does the page show the old form" | `get` + `get_publication`, compare versions |
@@ -491,5 +536,9 @@ Checked on every save and again at publish. No key is required: `{}` is a valid 
 - **Field flags must be booleans:** `"maybe"` saves and publishes, then breaks every resolve with 400 `22P02`.
 - **Editor keys are kept, not enforced.** `format`, `constraints`, `default_value`, `variant`, `color`, `ineligible_behavior`, action group `source` are stored as sent and read by nothing on the platform (§14).
 - **`layout:tabs` is refused** (`INVALID_FIELD_TYPE`) although the editor offers it (P4).
+- **A layout without a string `layout_type` (or a `sections` array) loses keys** when a Portal user opens and saves it: the editor drops `format`, `constraints`, `source_attribute`, `source_locked`, every `picklist` and `expression` logic. Hence P6's mandatory keys.
+- **Without `cols` and `default_columns` the Form App draws 2 columns**, while the editor shows 12 (P6).
+- **A client rule hides its target** until a rule matches and shows it, so a "required when" rule alone also hides the field (P8).
+- **A single `action` draws no button** in the Form App; the action bar does, and only on a page bound to a process (P7).
 - **Two `page` meanings:** 1-based for `filter`, 0-based for `list`.
 - **An empty `expression`** with `logic` `expression` fails `EXPRESSION_REQUIRED_FOR_EXPRESSION_LOGIC`.

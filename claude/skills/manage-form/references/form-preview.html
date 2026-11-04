@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{form name} - form preview</title>
+</head>
+<body style="margin:16px;font-family:system-ui,sans-serif;background:var(--background-primary,#ffffff);color:var(--text-primary,#1f2328)">
+<!-- preview:start. In the Review card, copy from here to preview:end into the Form preview panel. -->
+<style>
+.fp{--fp-b:var(--border,#d0d7de);--fp-m:var(--text-muted,#6e7781);--fp-mono:var(--font-mono,ui-monospace,Consolas,monospace);display:flex;flex-direction:column;gap:16px;max-width:1100px;font-size:13px;line-height:1.4}
+.fp-note{margin:0;font-size:11px;color:var(--fp-m)}
+.fp-sec{border:1px solid var(--fp-b);border-radius:4px;padding:16px}
+.fp-title{margin:0 0 12px;font-size:10px;font-weight:500;line-height:1.66;letter-spacing:.5px;text-transform:uppercase;color:var(--fp-m)}
+.fp-grid{display:grid;grid-template-columns:repeat(var(--fp-n),minmax(0,1fr));gap:16px;align-items:start}
+.fp-lbl{display:flex;align-items:center;gap:4px;margin-bottom:4px;font-size:11px;font-weight:500;white-space:nowrap;overflow:hidden}
+.fp-req{color:var(--text-danger,#cf222e)}
+.fp-pill{font-size:8px;line-height:14px;padding:0 6px;border:1px solid var(--fp-b);border-radius:7px;font-weight:400;color:var(--fp-m)}
+.fp-attr{margin-left:auto;font:9px var(--fp-mono);color:var(--fp-m)}
+.fp-in{box-sizing:border-box;border:1px solid var(--fp-b);border-radius:4px;padding:6px 8px;min-height:30px;font:12px/16px var(--fp-mono);color:var(--fp-m)}
+.fp-multi{min-height:58px}
+.fp-off{background:var(--surface-1,#f6f8fa)}
+.fp-rule{margin-top:2px;font-size:9px;color:var(--text-warning,#9a6700)}
+.fp-hidden{border:1px dashed var(--fp-b);border-radius:4px;padding:6px 8px;font-size:9px;color:var(--fp-m);opacity:.6}
+.fp-chip{display:flex;align-items:center;gap:8px;padding:8px;border:1px dashed var(--fp-b);border-radius:4px;font-size:9px;color:var(--fp-m)}
+.fp-badge{font-size:9px;line-height:18px;padding:0 8px;border:1px solid var(--fp-b);border-radius:9px;white-space:nowrap;font-weight:400}
+.fp-dex{border:1px solid var(--text-success,#1a7f37);border-radius:4px;padding:12px;font-size:12px}
+.fp-head{border:1px solid var(--fp-b);border-radius:4px;padding:12px}
+.fp-ht{display:block;font-size:14px;font-weight:500;margin-bottom:6px}
+.fp-dt{font-weight:500}
+.fp-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px;border:1px dashed var(--fp-b);border-radius:4px}
+.fp-btn{font-size:12px;padding:4px 12px;border:1px solid var(--fp-b);border-radius:4px;color:var(--fp-m)}
+.fp-ctx{font-size:9px;color:var(--fp-m)}
+</style>
+<div class="fp">
+  <p class="fp-note">{Draft, or Published version n} - Form App look - {N} columns{ - rule targets show their condition}</p>
+  <!-- SECTION: one per section, in layout order. N = the section's cols, else default_columns, else 2. -->
+  <section class="fp-sec">
+    <p class="fp-title">{section title, else Untitled Section}</p>
+    <div class="fp-grid" style="--fp-n:{N}">
+      <!-- PLACE: each item below sits in a div with style="grid-column:{col} / span {min(col_span,N)};grid-row:{row} / span {row_span}".
+           No col: "grid-column:span {min(col_span,N)}". No row: leave grid-row out. -->
+      <!-- FIELD. Keep only the parts that apply: fp-req when required; the pill and fp-off when enabled is false;
+           fp-multi for textarea and json; fp-rule when a client rule targets the field. -->
+      <div style="grid-column:{col} / span {col_span};grid-row:{row} / span {row_span}">
+        <div class="fp-lbl">{label, else attribute}<span class="fp-req">*</span><span class="fp-pill">disabled</span><span class="fp-attr">{attribute}</span></div>
+        <div class="fp-in">{picklist: Select an option... &#9662; | checkbox: [ ] false | number: 0 | date: yyyy-mm-dd | datetime: yyyy-mm-dd hh:mm | other: empty}</div>
+        <div class="fp-rule">shown when {condition in plain words}</div>
+      </div>
+      <!-- HIDDEN FIELD (visible false): the Form App keeps its space blank. -->
+      <div style="grid-column:{col} / span {col_span};grid-row:{row} / span {row_span}"><div class="fp-hidden">hidden - {label}</div></div>
+      <!-- DATA EXTENSION SLOT (pivotly:dex) -->
+      <div style="grid-column:{col} / span {col_span};grid-row:{row} / span {row_span}"><div class="fp-dex"><span class="fp-dt">{data extension name}</span> <span class="fp-badge">{dex_slug}</span><div class="fp-ctx">its own fields and rules show here</div></div></div>
+      <!-- RECORD HEADER (pivotly:record_header) -->
+      <div style="grid-column:{col} / span {col_span};grid-row:{row} / span {row_span}"><div class="fp-head"><span class="fp-ht">Record title</span><span class="fp-badge">Record Header</span> <span class="fp-ctx">the record's title and stage, on an existing record</span></div></div>
+      <!-- ACTION BAR (pivotly:action_bar). One fp-btn per action when the actions are known; none otherwise. -->
+      <div style="grid-column:{col} / span {col_span};grid-row:{row} / span {row_span}"><div class="fp-bar"><span class="fp-badge">Action Bar</span><span class="fp-btn">{action name}</span><span class="fp-ctx">the process's actions, only on a page bound to a process</span></div></div>
+      <!-- PLACEHOLDER: every other widget, action, action_group, layout:divider and layout:spacer. -->
+      <div style="grid-column:{col} / span {col_span};grid-row:{row} / span {row_span}"><div class="fp-chip"><span class="fp-badge">{badge}</span>placeholder - rendered by the host app{ - context note}</div></div>
+    </div>
+  </section>
+</div>
+<!-- preview:end -->
+</body>
+</html>
