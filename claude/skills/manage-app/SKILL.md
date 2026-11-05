@@ -1,6 +1,6 @@
 ---
 name: manage-app
-description: Find, read, list, create, update, disable (soft_delete), publish and resolve Pivotly apps through the Pivotly MCP tool config-item_app, checking every save with validate_schema first and keeping each app's permission catalog (permission_codes) complete. An app is a config item of item_type app that holds an application's shell manifest (identity, built runtime package, claims, data sources, actions, page list) plus its Functional Areas. Use it whenever someone talks about a Pivotly app, a native, extended or form app, or an app manifest, even without naming Pivotly, e.g. make a new app for the support team, add an Orders page to app-order-desk, put the app in the sales functional area, publish the order desk, is the app live yet, what do I see in the app, turn off that app, the role editor doesn't show my app's permissions, the app says Access denied, why did saving my app fail, FA_NOT_PUBLISHED, APP_SLUG_MISMATCH, INVALID_PERMISSION_DEFINITION.
+description: Find, read, list, create, update, disable (soft_delete), publish and resolve Pivotly apps through the Pivotly MCP tool config-item_app, checking every save with validate_schema first and keeping each app's permission catalog (permission_codes) complete. An app is a config item of item_type app that holds an application's shell manifest (identity, built runtime package, claims, data sources, actions, page list) plus its Functional Areas. Use it whenever someone talks about a Pivotly app, a native, extended or form app, or an app manifest, even without naming Pivotly, e.g. make a new app for the support team, add an Orders page to app-order-desk, add a page to my form app, put the app in the sales functional area, publish the order desk, is the app live yet, what do I see in the app, turn off that app, the role editor doesn't show my app's permissions, the app says Access denied, why did saving my app fail, FA_NOT_PUBLISHED, APP_SLUG_MISMATCH, INVALID_PERMISSION_DEFINITION.
 category: core
 ---
 
@@ -10,7 +10,7 @@ category: core
 
 # Manage Pivotly apps
 
-Drives the MCP tool `config-item_app`. `§` numbers cite the internal app API reference (revision 2026-11-04), `app-page.md` § the app page reference, and `P1`…`P7` this skill's permission-code policies. Neither reference ships with this skill: everything needed is here and in `references/permission-codes.md`.
+Drives the MCP tool `config-item_app`. `§` numbers cite the internal app API reference (revision 2026-11-04), `app-page.md` § the app page reference, `P1`…`P7` this skill's permission-code policies and `P8`…`P11` its Form app policies (see "Form apps"). Neither reference ships with this skill: everything needed is here and in `references/permission-codes.md`.
 
 **Read `references/permission-codes.md` before every `create` or `update`, and when a save fails with `INVALID_PERMISSION_DEFINITION` or `DUPLICATE_PERMISSION_CODE`.**
 
@@ -43,6 +43,8 @@ Every ⚠️ step shows this card and waits for the reply. Never call the tool b
 **Subtitle:** `New app · {description}`, `Update · version {n} → {n+1}`, `Disable · stays published`, `Publish · version {n}`.
 
 **Visible rows** (in this order; leave out a row with nothing in it): App type · Slug · Functional areas · Restricted access · Enabled · Pages (count and labels) · Claims (count) · **Permission codes** (every `create` and `update` card, P5) · Data sources · Actions · Package (non-`form` apps) · Changes (`update` only: what differs from the stored draft).
+
+**`form` apps:** the Pages row names each page with its `path` (P8), and flags a page without the `apg-form-app-` prefix (P10); on `update`, the Changes row lists the claims P9 adds and those "no longer used by any page"; the `publish` card lists every page that goes live with the app (P11).
 
 **Permission codes row (P5):**
 - `create`: the number of codes and the list (`code` — `description`);
@@ -164,6 +166,7 @@ On request: settings as a two-column table (Setting | Value), markdown as Markdo
 - Claims checked (§3.3, §10.1): `app.view` (`get_by_slug`, `get`), `app.list` (`list`), `app.create` (`create`), `app.change` (`update`), `app.delete` (`soft_delete`), `app.publish` (`publish`), `app.resolve` then `app.access` (`resolve`). Changing `acl_required` also needs `acl.manage` (§6.1).
 - Headers are not tool inputs. The tool takes the tenant from the MCP request's `x-tenant-id` header (tool description); a non-UUID value is refused by the server before any call, as `downstream call failed: invalid_tenant_id` (the API itself would answer 500, §3.3), and a blank one is dropped. Without `x-app-slug` the claim check runs in the platform context: platform roles assigned with no app and no tenant, plus direct grants. `resolve` checks `app.resolve` in its own app's context; `publish` does not, so `app.publish` granted only through one of the app's own roles doesn't count there (§3.3, §9.1, §10.1).
 - Building the permission list reads app pages with `config-item_app-page` `get_by_slug` (P2, `references/permission-codes.md`).
+- `form` apps also read their app pages with `config-item_app-page` `get_by_slug` (P8, P9, P11) and the forms their pages name with `config-item_form` `get_by_slug` (`form_type`, P8). New Form App pages are created through the `manage-app-page` skill (P10).
 
 ## The tool: `config-item_app`
 
@@ -272,11 +275,36 @@ Checked on every `create`, `update` and `soft_delete`, never at publish. All pro
 
 **`runtime_services.actions[]`** (shell actions, §6.4.3): exactly `action_key` (unique), `action_type` (`pe_action`, `workflow`, `prompt`, `script`, `record_insert`, `record_update`, `record_delete`, `file_upload`, `file_download`, `route`), `slug` (the target; for record actions the domain) and `required_claim` (claim pattern; it decides the action's `enabled` flag at resolve). `placement`, `disabled_reason`, `api_endpoint`, `execute`, `enabled`, `domain` and any other key are rejected. Codes: `INVALID_ACTION_SHAPE`, `INVALID_CLAIM_FORMAT`, `DUPLICATE_ACTION_KEY`.
 
-**`pages[]`** (§6.6): `page_slug` and `path` (not empty, each unique), `label` (not empty), `show_in_menu` (JSON boolean), `display_order` (integer: `10` passes, and so does `10.0`, which is the same as `10`; `10.5` fails; pages keep the array order; keep it under 16 digits, see Pitfalls). `required_claims`, `claims`, `allowed_roles`, `visible`, `source_ref`, `component`, `layout`, `tabs`, `actions` are rejected: page claims belong to the app page, and `visible` is calculated at resolve. Other keys are stored, published and returned by resolve. Codes: `INVALID_PAGE_SHAPE`, `DUPLICATE_PAGE_SLUG`, `DUPLICATE_PAGE_PATH`.
+**`pages[]`** (§6.6): `page_slug` and `path` (not empty, each unique), `label` (not empty), `show_in_menu` (JSON boolean), `display_order` (integer: `10` passes, and so does `10.0`, which is the same as `10`; `10.5` fails; pages keep the array order; keep it under 16 digits, see Pitfalls). `required_claims`, `claims`, `allowed_roles`, `visible`, `source_ref`, `component`, `layout`, `tabs`, `actions` are rejected: page claims belong to the app page, and `visible` is calculated at resolve. Other keys are stored, published and returned by resolve. Codes: `INVALID_PAGE_SHAPE`, `DUPLICATE_PAGE_SLUG`, `DUPLICATE_PAGE_PATH`. For a `form` app, build each entry by P8 (Form apps).
 
 Not checked at save (§6.7): whether referenced pages, domains, views, file sets, storage locations or action targets exist; whether claims or `permission_codes` cover what pages and actions use; the format of `runtime_package.path`.
 
 Minimal `form` app `cfg_data` (no package; the list holds the three P2 platform gates): `{ "schema_version": "1.0", "app_type": "form", "identity": { "app_slug": "app-intake-forms", "name": "Intake Forms", "description": "Forms for new customer intake." }, "security": { "claims": [], "permission_codes": [ { "code": "app.resolve", "object": "app", "action": "resolve", "description": "Resolve Intake Forms and its pages" }, { "code": "app.access", "object": "app", "action": "access", "description": "Open Intake Forms" }, { "code": "app.view", "object": "app", "action": "view", "description": "Load Intake Forms" } ] }, "runtime_services": { "data": [], "actions": [] }, "pages": [] }`.
+
+## Form apps (P8–P11)
+
+For a `form` app, `pages[]` and `security.claims` are built the way the Portal's Form App editor builds them, from the app pages the app lists. These are **Portal rules**: the platform checks neither against the pages (§6.4, §6.6, §6.7).
+
+**P8 · A `pages[]` entry**, built from its app page (read with `config-item_app-page` `get_by_slug`):
+
+| Key | Value |
+|---|---|
+| `page_slug` | the app page's slug, `apg-form-app-<suffix>` (P10) |
+| `label` | the page's `identity.name` |
+| `show_in_menu` | `true`, unless the user wants the page hidden from the menu |
+| `display_order` | `10`, `20`, `30`… in page order; a new page gets the highest stored value plus `10` |
+| `path` | `/<page_slug>`; `/<page_slug>/:recordId` for a `form` page bound to a process (`render.form_binding.type` `pe_selection`) or to a form whose `form_type` is `edit` or `detail` (`config-item_form` `get_by_slug`). Never a record part on `table` / `table_form` pages |
+
+The Form App runtime builds its menu links from `page_slug`; the Portal editor reads the record part of `path` to show the page's record context. A record parameter name the user chose (for example `:orderId`) is kept. Only entries for pages the user adds or changes are rebuilt; the others stay as stored.
+
+**P9 · `security.claims`** = `app.access` plus every entry of each listed page's saved `security.required_claims`, each once, in page order. Rebuilt on every `create` and `update` of a `form` app. A stored claim no listed page requires any more is dropped and shown in the Changes row as "no longer used by any page" (it grants nothing, §6.4). A page that can't be read adds `<page_slug>.view` only, and the card says whose claims are missing. The permission codes then follow P2 / P4 as for any app.
+
+**P10 · Pages of a Form app** all start with `apg-form-app-`: the Portal opens an app page in its Form App page editor only with that prefix, and that editor won't save without it.
+- **Create a Form app** (workflow below): the app slug takes no prefix; every page the user names gets `apg-form-app-<suffix>` without being asked. The pages are created first through `manage-app-page`, then the app, then publish is offered. Each step has its own card; none is chained.
+- **Add a page to a Form app** (workflow below): the page is created first through the `manage-app-page` skill, then this skill updates the app, then it offers to publish. Each step has its own card; none is chained.
+- **A listed page without the prefix:** say so on reads and on any card, and that the Portal opens it in the general page editor. Offer the replacement through `manage-app-page` (a new prefixed page, then an update listing it instead). Never remove or replace a listed page without a yes.
+
+**P11 · Before publishing a `form` app**, read every distinct `page_slug` in `pages[]` with `config-item_app-page` `get_by_slug`. One missing page makes publish fail and publish nothing (§9.1): show it, and offer no publish card until the page is created or its entry removed.
 
 ## create ⚠️
 
@@ -380,11 +408,11 @@ A plain 403 `{"error":"Authorization failed. …"}` means the user lacks `app.re
 
 ## Workflows
 
-**Find / read an app.** Slug known → `get_by_slug`. Words only → `list` with `search`. Show name, slug, type, enabled, version, Functional areas, Restricted access, page labels and the number of permission codes, and say so when `isDeleted` is `true`. No `permission_codes` stored → say once that the role editor offers no codes for this app's roles and offer an update; never save without a yes (P6).
+**Find / read an app.** Slug known → `get_by_slug`. Words only → `list` with `search`. Show name, slug, type, enabled, version, Functional areas, Restricted access, page labels and the number of permission codes, and say so when `isDeleted` is `true`. `form` app: flag listed pages without the `apg-form-app-` prefix (P10). No `permission_codes` stored → say once that the role editor offers no codes for this app's roles and offer an update; never save without a yes (P6).
 
 **Create an app.**
 1. Collect: slug (suggest one from the name; `^[a-z][a-z0-9_-]{0,127}$`, at most 100 characters in practice), name, description, app type, package (non-`form`: the id of the folder holding the built files, and the entry file), claims, pages, data sources, actions. Functional Area codes: from the user or `config-item_functional-area` `list_published`; none → leave `area` out. Never set `acl_required: true`.
-2. Build `args.data` with `identity.app_slug` = `slug` and `schema_version: "1.0"`.
+2. Build `args.data` with `identity.app_slug` = `slug` and `schema_version: "1.0"`. A `form` app follows **Create a Form app** below instead.
 3. Build `security.permission_codes` (`references/permission-codes.md`).
 4. Validate, only if the live tool lists `validate_schema` (otherwise go to step 5): `validate_schema` with `validate_schema_as: "create"` and the exact `create` args. Rejected → fix mechanical issues; ask before changing a value the user gave; validate again; after 3 rounds stop and report. Passed → step 5.
 5. ⚠️ Show the same payload, with the Permission codes row → Review card (render, then wait). Change requested → back to step 3.
@@ -393,12 +421,24 @@ A plain 403 `{"error":"Authorization failed. …"}` means the user lacks `app.re
 
 **Update an app.**
 1. `get_by_slug` (or `get`) → `id`, `slug`, `cfgData`, `area`, `aclRequired`, `version`, `isDeleted`.
-2. Apply the change to the full stored `cfgData`. Keep `slug`. Leave `area` out unless the user changes it (then exact codes only); leave `acl_required` out unless asked. `isDeleted: true` → the card warns that saving clears the mark.
+2. Apply the change to the full stored `cfgData`. Keep `slug`. Leave `area` out unless the user changes it (then exact codes only); leave `acl_required` out unless asked. `isDeleted: true` → the card warns that saving clears the mark. `form` app: build added or changed `pages[]` entries by P8 and rebuild `security.claims` by P9.
 3. Build or refresh `security.permission_codes` (`references/permission-codes.md`): keep (disabled entries stay disabled), add, flag; never remove or fix a stored entry without a yes (P4, P6).
 4. Validate, only if the live tool lists `validate_schema` (otherwise go to step 5): `validate_schema_as: "update"` with the exact `update` args (`id` + `data`). Same fix rules and 3-round limit.
 5. ⚠️ Show the payload with a Changes row (before → after) and the Permission codes row → Review card (render, then wait). Change requested → back to step 3.
 6. Call `update` with exactly that payload. On error: report, propose a fix, back to step 3.
 7. Report the new version; say the live app is unchanged but the role editor's catalog already changed. **STOP. Offer: "Publish the app".**
+
+**Create a Form app** (P10). Pages first, then the app, so P9 can read their claims.
+1. Collect the app: slug (from the name, e.g. `app-intake-forms`; the app slug takes **no** `apg-form-app-` prefix, only its pages do), name, description, Functional Areas. Then its pages: each one's name and layout. Show the planned page slugs in one list, each `apg-form-app-<suffix>` with the suffix made from the page name (`manage-app-page` F2), and let the user change the suffixes. No pages named → create the app with `pages: []` and offer "Add a page to a Form app" after it; never invent a page.
+2. Create each page through the `manage-app-page` skill as a Form App page, one card each. Report each save before the next.
+3. Create the app: `app_type: "form"`, no `runtime_package`, `pages[]` by P8, `security.claims` by P9, `security.permission_codes` by P2 → validate → Review card (render, then wait) → `create`.
+4. **STOP. Offer: "Publish the app"** (it publishes every page with it, P11).
+
+**Add a page to a Form app** (P10).
+1. `get_by_slug` the app; confirm `app_type` is `form`.
+2. The page doesn't exist yet → create it through the `manage-app-page` skill (its Form App page rules and its own card). Report the saved page, then go on only when the user says so.
+3. Update the app by the Update workflow: add the P8 entry, rebuild `security.claims` by P9, refresh the permission codes by P4 → its own card.
+4. **STOP. Offer: "Publish the app"** (it publishes the new page with the others, P11).
 
 **Disable an app.**
 1. Read it → `id`, `enabled`.
@@ -406,7 +446,7 @@ A plain 403 `{"error":"Authorization failed. …"}` means the user lacks `app.re
 3. `soft_delete` with `args.id` only, no `cfg_data` (P7). On `FA_NOT_PUBLISHED`: show the failing stored codes; with the user's yes, show `soft_delete` with `data: { "area": [...] }` without them → Review card (render, then wait). Report `enabled: false` and the new version. Re-enable later with the Update workflow (`enabled: true`).
 
 **Publish an app.**
-1. `get_by_slug` → show what is saved now: `version`, `app_type`, `enabled`, pages (for `form`, the app pages published with it). `multi_tenant` and `area` are not published. `isDeleted: true` → publish would fail with `APP_NOT_FOUND`; offer the Update workflow first.
+1. `get_by_slug` → show what is saved now: `version`, `app_type`, `enabled`, pages (for `form`, the app pages published with it, each read first by P11). `multi_tenant` and `area` are not published. `isDeleted: true` → publish would fail with `APP_NOT_FOUND`; offer the Update workflow first.
 2. ⚠️ Show `publish` built from the **saved record**, not an earlier create payload; warn when `enabled` is false or it is a `form` app → Review card (render, then wait).
 3. `publish` with `args.app_slug`.
 4. Verify: `data.version` equals the saved `version`; for `form`, `pages_published` equals the distinct page count. Report that, and offer `resolve` to see the app as the user does.
@@ -422,6 +462,9 @@ A plain 403 `{"error":"Authorization failed. …"}` means the user lacks `app.re
 | "which apps are disabled" | `list` `filterModel` `{ items: [{ field: "enabled", operator: "is", value: false }] }` |
 | "is this app valid?", "check it before saving" | `validate_schema` with `validate_schema_as` `create` or `update` |
 | "make a new app" | Create workflow |
+| "make a form app for intake with an Orders and a Customers page" | Create a Form app workflow (P10) |
+| "add a page to my form app" | Add a page to a Form app workflow (P10) |
+| "the page doesn't show in the Form App editor" | Find / read; then P10 (page not listed, or no `apg-form-app-` prefix) |
 | "add a page / action / data source / claim", "point it at the v2 build" | Update workflow (`cfg_data` sent whole, permission codes refreshed) |
 | "which permissions can I grant for this app", "what's in the app's permission catalog" | `get_by_slug`; show `cfgData.security.permission_codes` (`code` — `description`, disabled ones marked) |
 | "add a permission to the app", "the role editor doesn't show X" | Update workflow with P2 / P4 |
@@ -454,6 +497,8 @@ A plain 403 `{"error":"Authorization failed. …"}` means the user lacks `app.re
 - **Slug longer than 100 characters:** it saves (up to 128), but `get_by_slug`, `publish` and `resolve` can't address it (§2.2).
 - **`DATA_SOURCE_UNRESOLVED`** fails the whole resolve when one shell data source can't be resolved.
 - **Page `visible: false`:** no active published app page record, or the user lacks a claim it requires. Only `form` app publishes publish pages.
+- **A Form App page the app doesn't list** is not shown in the Form App editor and is not published with the app (§9.1, P10).
+- **`path` is not how a Form app links pages:** the Form App runtime builds its menu links from `page_slug`; only the Portal editor reads `path` (P8).
 - **`version` is not a concurrency check:** two concurrent updates both succeed and the later one wins (§6.1.1).
 - **A non-UUID tenant id** is refused before any call with `downstream call failed: invalid_tenant_id`, and a blank one is dropped; the API's 500 for either never happens through this tool (§3.3).
 - **Huge `display_order`:** 16 or more digits is stored but read back as a string, after which a `soft_delete` (and an `update` that resends the read `cfgData`) fails with `INVALID_PAGE_SHAPE` (§6.6).
