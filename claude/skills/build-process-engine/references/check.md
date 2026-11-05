@@ -32,7 +32,7 @@ Every resolve returns the specification in `data` (`render` in `data.specificati
 | Key | What it tells you |
 |---|---|
 | `stage`, `stage_ordinal`, `stages`, `stage_attributes`, `is_headless` | where the record is; headless → no actions (§6.5) |
-| `field_state.<attribute>` | `visible`, `required`, `enabled`, `picklist`, and `_matched_rule` (`slug`, `topic`, `priority`, `mode`). Only attributes some rule sets are listed; unset properties are `false` (§14 #5) |
+| `field_state.<attribute>` | `visible`, `required`, `enabled`, `picklist`, and `_matched_rule` (`slug`, `topic`, `priority`, `mode`). Only attributes some `field_rules` rule touched are listed; unset properties are `false` (§14 #8) |
 | `form_slug`, `form` | the form chosen by `form_selection`; `form: null` when it is not published (§6.1) |
 | `actions[]` | per action: `authorized` (claims), `eligible` (block preconditions, related-record and data-extension gates), `preconditions`, `related_records_gate`, `dex_gates`, `_matched_rule` |
 | `data_extensions[]` | `resolution_status` `resolved`, `unresolved` or `invalid`, with `resolution_message`; `matched_rule` |
@@ -41,25 +41,29 @@ Every resolve returns the specification in `data` (`render` in `data.specificati
 | `related_records[]` | `domain`, `fulfillment`, `status` `fulfilled`/`unfulfilled`, `mode`, `record_id` |
 | `validity` | `valid`, `violation_count`, `violations` (`required`, `picklist_invalid`, `related_record_missing`, plus policy-preview entries without `type`) |
 | `transaction_policy` | the policy preview for an update of `record`; `policy_trace.rule_sets` lists the rule-set publications it used |
-| `record`, `record_source` | the working record; a `data_view` record source replaces it and drops `caller_state` (§14 #10) |
-| `stage_readiness` | keyed by stage value, `{ "<stage>": { "forward_actions": [] } }`, the list always empty; `{}` when headless: use `actions[].eligible` instead (§6.6, §14 #11) |
+| `record`, `record_source` | the working record; a `data_view` record source replaces it and drops `caller_state` (§14 #14) |
+| `stage_readiness` | keyed by the current stage value of each stage attribute: `{ "<stage>": { "forward_actions": [ … ] } }`, one entry per selected `standard` action moving to a stage with a higher authored `ordinal`: `action_slug`, `target_stage`, `ready`, `checklist` (`required_field`, `data_extension`, `precondition`, `related_record`, each with `met`). Correct only when the authored ordinals follow the order of `stages[]`; `{}` when headless, with no stage set, or on a readiness failure: use `actions[].eligible` then (§6.6, §14 #10) |
 
-**Explain from `_matched_rule`.** Say which rule produced each result by the `_matched_rule` slug (or `matched_rule` on data extensions). Rules are applied by `priority` descending, then condition count, then rule-set slug, then position; `replace` ends a topic (§6.3). `debug` changes nothing and returns no trace of skipped rules: never promise one (P7, §6.8). When nothing matches a topic, it is empty (§6.3).
+**Explain from `_matched_rule`.** Say which rule produced each result by the `_matched_rule` slug (or `matched_rule` on data extensions). Rules are applied by `priority` descending, then condition count, then rule-set slug, then position; `replace` ends a topic (§6.3). `debug` changes nothing and returns no trace of skipped rules: never promise one (P7, §6.8, §14 #15). When nothing matches a topic, it is empty (§6.3).
 
 ## Dry runs (§10.2, `simulate_action`)
 
-- A dry run checks the action's selection, type, claims, preconditions, data-extension and related-record gates, then returns the **simulated record** (stage change, derived writes, derived values applied). It skips the validity check, the write, tasks and the cleanup, so a dry run that passes can still fail for real with `validity_gate_blocked`: run `validate` with the target stage too.
+- A dry run checks the action's selection, type, claims, preconditions, data-extension and related-record gates, then returns the **simulated record** (stage change, derived writes, derived values applied). It skips the validity check, the write, tasks and the cleanup, so a dry run that passes can still fail for real with `validity_gate_blocked`: run `validate` with the target stage too (§14 #12).
 - Call: `simulate_action` with `domain`, `recordId`, `action_slug` and `dry_run: true`; optional `caller_state` (overlaid, not written), `override_notes` (acknowledges `warn` checks) and `context`. The tool refuses a missing or non-`true` `dry_run` and any `version_token` before calling (tool supplement T1).
 - Dry-run refusals are **500** with the reason as `message` and in `meta.reason` (`action_no_longer_valid`, `action_type_not_executable`, `unauthorized`, `preconditions_not_met`, `dex_gates_not_met`, `related_records_not_met`); read `message` and `meta`, not the status (§14 #2). The action's own text is in `meta.preconditions[].message`. `validity_gate_blocked` comes only from a real run.
-- **Real runs are never made with this tool:** they go through `manage-action` (`config-item_action` `run`) with its own card, after the user's approval (P7). A real run returns `data: {}`: re-resolve to read the new stage (§14 #1). A real run writes without the app scope, so app-scoped data access can refuse it with `persist_failed` where a save succeeds (§14 #12).
+- **Real runs are never made with this tool:** they go through `manage-action` (`config-item_action` `run`) with its own card, after the user's approval (P7). A real run returns `data: {}`: re-resolve to read the new stage (§14 #1). A real run writes without the app scope, so app-scoped data access can refuse it with `persist_failed` where a save succeeds (§14 #16).
 
 ## Validate (§10.4)
 
-Pass `stage` for the stage you mean; without it every stage of the primary stage attribute is checked and `violations` include stages the record is not in (§14 #7). Validate reads the stored row only, does not check picklist values and has no policy preview. Its violation types: `required`, `data_extension_required`, `data_extension_field_required`, `derived_value_missing`, `related_record_missing`. `persist` `"true"` is a write (needs a tenant, else 409 `23502`, §14 #14): only when the user asks, with its own card.
+Pass `stage` for the stage you mean; without it every stage of the primary stage attribute is checked and `violations` include stages the record is not in (§14 #11). Validate reads the stored row only, does not check picklist values and has no policy preview. Its violation types: `required`, `data_extension_required`, `data_extension_field_required`, `derived_value_missing`, `related_record_missing`. `persist` `"true"` is a write (needs a tenant, else 409 `23502`, §14 #20): only when the user asks, with its own card.
+
+## Checks only the user can make (P12)
+
+`actions[].authorized`, a permission refusal (403 `{ error }`) and data access on a write are all evaluated for the connected user without an app (§3.1, §3.2), so they don't show what another user, or the same user inside an app, gets. Don't report them as what users will see: turn each such check into a Portal test in the plan (`references/build-order.md`, "Portal tests"). When telling the user why, use plain words (P13).
 
 ## Resolve log (§10.8)
 
-Newest first; `page` (≥ 1) and `limit` (≥ 0); `from`/`to` are ignored. Each entry holds the full `spec_output` and the `caller_state` sent. The log is not scoped to the caller or tenant and is kept indefinitely (§14 #9): don't paste other users' entries unasked. `resolve_new` and dry runs are not logged here.
+Newest first; `page` (≥ 1) and `limit` (≥ 0); `from`/`to` are ignored. Each entry holds the full `spec_output` and the `caller_state` sent. The log is not scoped to the caller or tenant and is kept indefinitely (§14 #18): don't paste other users' entries unasked. `resolve_new` and dry runs are not logged here.
 
 ## Rule didn't fire: checklist
 

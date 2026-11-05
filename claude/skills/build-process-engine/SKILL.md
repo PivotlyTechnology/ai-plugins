@@ -1,6 +1,6 @@
 ---
 name: build-process-engine
-description: Coordinates a whole Pivotly process engine for one domain, planning its stages, buttons (actions), rules, forms and lookups in a Markdown plan file, building every item through that item's own skill one review card at a time, publishing the process after a readiness check, then checking records with the MCP tool operation_process-engine, dry runs first. Record simulation is this skill's too, action dry runs included, inside or outside a build. A change to one item outside a build goes to that item's skill (manage-action, manage-rule-set, manage-form, manage-process). Use it whenever someone wants a process engine, a stage workflow with buttons and rules, or to simulate or diagnose a record, even without naming Pivotly, e.g. build a process engine for orders, set up stages and buttons for service requests, plan this process spec, continue the build, simulate approve on SR-001, try this action on the record without saving, why didn't my rule fire on this record.
+description: Coordinates a whole Pivotly process engine for one domain, planning its stages, buttons (actions), rules, forms and lookups in a Markdown plan file, saving every item through its own skill and then publishing them after a readiness check (all at once with one confirmation per stage, or one at a time), then checking records with the MCP tool operation_process-engine, dry runs first. Record simulation is this skill's too, action dry runs included. A change to one item outside a build goes to that item's own skill (manage-action, manage-rule-set and the like). Use it whenever someone wants a process engine, a stage workflow with buttons and rules, or to simulate or diagnose a record, even without naming Pivotly, e.g. build a process engine for orders, set up stages and buttons for service requests, plan this process spec, continue the build, save everything at once, simulate approve on SR-001, try this action on the record without saving, why didn't my rule fire on this record.
 category: core
 ---
 
@@ -17,7 +17,7 @@ category: core
 A **governed domain** is a domain with a **published process**; there is at most one per domain (§1, `process.md` §9.1). The process names the stage attributes and stages, rule sets on the domain decide form, field state, actions, data extensions, templates, derived values and related records, and actions move a record between stages (§1). This skill is a **coordinator** for one domain, one process (F1):
 
 - **Plan** the whole implementation in a Markdown plan file (F2, F3).
-- **Build** it in a fixed order, every save and publish handed to the item's own skill (F4, P2).
+- **Build** it in two stages, every save before any publish, each write handed to the item's own skill (F4, P2), all at once with one confirmation per stage or one at a time (F7).
 - **Check** it on records with `operation_process-engine`, read-only calls and dry runs first (P7).
 - **Simulate and diagnose** records of the domain, inside or outside a build: resolving a record, validating it and dry-running an action on it with `simulate_action` (F1, P1). `manage-action` keeps authoring actions, its own pre-test and trial-run steps, and real runs (P1).
 
@@ -27,20 +27,23 @@ The workflow text names capabilities (deliver a file, ask a constrained-choice q
 
 ## Safety and gates
 
-- **One write, one approval, through its owner (P2).** Every save and publish goes through its owning skill, with that skill's pre-save checks (`validate_schema` where its tool has one; `config-item_data-extension` and `config-item_template` have none today, so `manage-data-extension` and `manage-template` go straight to their card) and its own review card: **one card per write**, never several writes on one approval, never a chain. Load the owning skill before its first write and follow its render procedure.
-- **Never advance a stage unasked.** Saving is not publishing: report each save as a draft and say which publish makes it take effect (P3, §6.1, §6.2). "Create and publish" is two cards. Approving the plan approves no write (F3).
+- **Through its owner (P2).** Every save and publish goes through its owning skill, with that skill's payload rules and pre-save checks (`validate_schema` where its tool has one; `config-item_data-extension` and `config-item_template` have none today, so `manage-data-extension` and `manage-template` go straight to the confirmation). Load the owning skill before its first write.
+- **Confirmation (P2, F7).** One at a time: one card per write, in the owning skill, following its render procedure. All: one batch card for the whole stage (**Save all** or **Publish all**, below). Never a save and a publish on the same confirmation, never several writes on one confirmation outside F7, never a chain. The save mode and the publish mode are two separate questions; a save-all yes never covers a publish.
+- **Never advance a stage unasked.** Saving is not publishing: report each save as a draft and say which publish makes it take effect (P3, §6.1, §6.2). "Create and publish" is two confirmations. Approving the plan approves no write (F3).
 - **Never claim a rule set is published without evidence (P4 #6).** Before the process is published, count it published only when its publish succeeded in this run. Once the process is published, a rule set listed in `transaction_policy.policy_trace.rule_sets`, or one whose rule slug appears in a `_matched_rule`, is published (§6.6). Otherwise ask.
 - **Dry runs first (P7).** An action dry run with `simulate_action` writes nothing and needs no card. Real test records, real action runs (through `manage-action`) and `save` happen only on the user's approval, each with its own card. `validate` with `persist` is a write too: only when the user asks, with its own card.
-- **Never `save` before the process is published (P6).** Without a process publication `save` still writes the values, then fails (§1, §10.3).
+- **Never `save` before the process publish has succeeded (P6)**, the end of Phase 9. Without a process publication `save` still writes the values, then fails (§1, §10.3).
 - **Find the record first (P11).** Users name records by a business key (`SR-001`); every record call takes the record's id (a UUID, §10). Look it up with `transact-core-data` (`operation_core-data` `read`, filtered on the key; a read, no card): one match → its id, stage and `version_token`; several → ask which; none → say so and offer a test record (P7).
-- **Errors (F6).** Follow the owning skill's error handling, record the failure in the plan, show every item already saved or published and the proposed fix, and wait. Never retry unasked.
+- **Errors (F6, F7).** Follow the owning skill's error handling, record the failure in the plan, show every item already saved or published and the proposed fix, and wait. An "all" run stops at the first error; once it is fixed, ask "Continue all" (a new card) or "One at a time". Never retry unasked.
 - **Portal-only steps (P9).** Granting claims to roles and data access changes are never done here and never reported as done.
-- **Gaps (P10).** Where neither the doc nor the owning skill settles a shape or behaviour, put it under "Open points" in the plan and ask; never invent a value.
+- **Gaps (P10).** Where neither the doc nor the owning skill settles a shape or behaviour, put it under "Open points" in the plan and ask; never invent a value. "Open points" holds only these gaps.
+- **Checks only the user can make (P12).** This skill's record calls run as the connected user and without an app (§3.1, §3.2), so they can't show what another user, or the same user inside an app, gets: an action's `authorized` flag and claims, a permission refusal, or data access on a write. Each such check in the plan becomes an unticked, plain-words test under "You do in the Portal" (who signs in, the Simulator's **App Slug**, which record or stage, what they should see). Never report the skill's own `authorized` result as what users will see, and never report these tests as done. → `references/build-order.md`, "Portal tests".
+- **Plain words for the user (P13).** The plan file and every reply say what the user sees and does; they never name tools, operations, request headers, "app scope" or "platform context" unless the user asks. Asked why a check couldn't be made here: one sentence ("my checks run as you, outside the app, so they can't show what other users get"), details only on a further ask.
 - Every ⚠️ step of this skill's own calls renders the Review card below with `show_widget`; Markdown only when that tool is unavailable or the call fails.
 
 ## Review card
 
-Used for this skill's own writes: `save` (§10.3) and `validate` with `persist` (§10.4). Item writes use the owning skill's card (P2). Never call the tool before the reply.
+Used for this skill's own writes, `save` (§10.3) and `validate` with `persist` (§10.4), and for the F7 batch cards **Save all** and **Publish all**. One-at-a-time item writes use the owning skill's card (P2). Never call the tool before the reply.
 
 **Render procedure (required, in this order):**
 1. If `mcp__visualize__read_me` / `mcp__visualize__show_widget` are deferred, load both in one call: `ToolSearch` → `select:mcp__visualize__read_me,mcp__visualize__show_widget`.
@@ -53,6 +56,8 @@ Used for this skill's own writes: `save` (§10.3) and `validate` with `persist` 
 - **`save`** (§10.3): subtitle `Save · writes now, not atomic`; summary header "Field" | "New value", one row per `caller_state` key; settings line `Version token sent` or `No version token`; warning line "Writes at once; if the re-resolve fails the values stay written"; buttons "Save record ↗" and "Request changes ↗".
 - **`validate` with `persist`** (§10.4): subtitle `Store validation result`; summary header "Setting" | "Value", rows Domain, Record and Stage (or "every stage"); warning line "Replaces the record's latest stored validation result"; buttons "Store result ↗" and "Request changes ↗".
 - **Dry runs** (`simulate_action`) get no card: they write nothing (P7).
+- **Save all** (F7): icon `ti-stack-2`; title "Save <n> items · <domain>"; summary header "Item" | "Details", one row per save in phase order (item type and slug | new or change, and "checked" or "no pre-save check"); settings line "Saved in phase order · stops at the first error"; warning line "Saving is not publishing: nothing goes live"; buttons "Save all ↗" and "Request changes ↗". The collapsed panels hold every payload in full (one JSON block per save).
+- **Publish all** (F7): icon `ti-rocket`; title "Publish <n> items · <domain>"; summary header "Item" | "Saved version", one row per publish in Phase 9's order, showing what was saved (slug and version), not the earlier payloads; settings line "Goes live in this order · stops at the first failure · the process publish copies the actions, data extensions and templates"; warning line "Each publish is live at once"; buttons "Publish all ↗" and "Request changes ↗".
 
 Values come from the user, the P11 lookup or the latest resolve, never placeholders.
 
@@ -154,46 +159,53 @@ Input `{ operation, args }`; `operation` is required. Results are the raw API re
 | `domain` | string | always | at least 1 non-blank character |
 | `recordId` | string | all but `resolve_new` | a UUID |
 | `stage_attribute` | string | no | resolve, render, resolve_with_state, resolve_new: filters `stage_attributes`; validate: ignored, not sent |
-| `debug` | string or boolean | no | resolve (only `true` counts); resolve_with_state, resolve_new: boolean. No effect on the answer (§6.8) |
-| `resolve_labels` | string or boolean | no | resolve only: fills `resolved_labels` |
+| `debug` | string or boolean | no | resolve (only `true` counts); resolve_with_state, resolve_new: boolean; render: ignored, not sent. No effect on the answer (§6.8, §14 #15) |
+| `resolve_labels` | string or boolean | no | resolve only: fills `resolved_labels`; render: ignored, not sent |
 | `action_slug` | string | simulate_action | the action to simulate, at least 1 character; may be matched through a shared `action_key` (§10.2) |
 | `dry_run` | boolean | simulate_action | exactly `true`: this tool only simulates (tool supplement T1); real runs are `config-item_action` `run`, through `manage-action` |
 | `override_notes` | object | no | simulate_action: notes acknowledging `warn` checks, keyed by a precondition's attribute (else its id) or `precondition_expression` (§10.2) |
 | `caller_state` | object | save, resolve_new | save: attributes to write; resolve_new: the whole record; resolve_with_state, simulate_action: overlay, not written |
-| `context` | object | no | save, simulate_action, resolve_with_state, resolve_new (§6.8) |
-| `version_token` | string | no | save: `record.version_token` from the latest resolve (§6.11); simulate_action: refused (T1) |
+| `context` | object | no | simulate_action, resolve_with_state, resolve_new; save: used only by the returned specification (§6.8) |
+| `version_token` | string | no | save: `record.version_token` from the latest resolve, a UUID (§6.11, §14 #7); simulate_action: refused (T1) |
 | `stage` | string | no | validate: as if at this stage; absent = every stage |
-| `persist` | string or boolean | no | validate: `"true"` stores the result |
+| `persist` | string or boolean | no | validate: `true` (or the text `"true"`) stores the result |
 | `page` / `limit` | number | no | resolve_log: integer ≥ 1 (default 1) / integer ≥ 0 (default 50) |
 | `from` / `to` | string | no | resolve_log: ignored, not sent |
 
-**Errors → next action.** 404 `RECORD_NOT_FOUND`: check the id. 500 `NO_PUBLISHED_PROCESS`: the process is not published (§10.1). 403 `{ error }`: name the missing permission (§3.2). Save: 409 `FWW_LOCK_REQUIRED` → re-resolve for a fresh `version_token` and ask again; 400 with the policy message → the transaction policy blocked it (§6.10, §10.3). `simulate_action` refusals (`action_no_longer_valid`, `unauthorized`, `preconditions_not_met`, `dex_gates_not_met`, `related_records_not_met`, …) are 500 with the reason as `message` and in `meta.reason`; several other refusals are 500 too: read the message, not the status (§10.2, §11, §14 #2). Never retry unasked.
+**Errors → next action.** 404 `RECORD_NOT_FOUND`: check the id. 500 `NO_PUBLISHED_PROCESS`: the process is not published, or the domain is misspelt (exact, case-sensitive; §10.1, §14 #3). 403 `{ error }`: name the missing permission (§3.2). Save: 409 `FWW_LOCK_REQUIRED` → re-resolve for a fresh `version_token` and ask again; 400 with the policy message → the transaction policy blocked it (§6.10, §10.3); other refused writes are 400 with the write's message and no `error_code` (`update_access denied`, `ROW_SCOPE_DENIED`, `TENANT_REQUIRED`, §14 #6) → report it, re-resolve before any retry (§10.3). `simulate_action` without a published process or record: 500 `No published process found for domain "<domain>".` / `Record not found: <recordId> in domain "<domain>".` (§10 "Shared path parameters"). `simulate_action` refusals (`action_no_longer_valid`, `unauthorized`, `preconditions_not_met`, `dex_gates_not_met`, `related_records_not_met`, …) are 500 with the reason as `message` and in `meta.reason`; several other refusals are 500 too: read the message, not the status (§10.2, §11, §14 #2). Never retry unasked.
 
 Examples: `{ "operation": "resolve_new", "args": { "domain": "work_order", "caller_state": { "status": "draft", "priority": "high" } } }` → `data.form_slug`, `data.field_state`, `data.actions`. `{ "operation": "simulate_action", "args": { "domain": "work_order", "recordId": "3f2b9c1e-8d4a-4b6f-9a12-7c5e0d1f2a3b", "action_slug": "act-approve", "dry_run": true } }` → `data` is the simulated record (§10.2).
 
 ## Pipeline
 
-Intake and inventory first (F2): ask once, as constrained choices, only what the spec leaves open, and read what already exists through the owning skills' reads. Each item is `new`, `reuse` or `change` (before → after); never recreate an item under a new slug. Then write the plan file `<domain_slug>-process-plan.md` from `references/plan-template.md` and deliver it: the single source of truth, updated after each call and re-delivered after each phase (F3). The user approves it before Phase 1. For a filled-in model of a whole build (stages, lookups, forms, actions, two rule sets, the check), read `references/worked-example.md`.
+Intake and inventory first (F2): ask once, as constrained choices, only what the spec leaves open, and read what already exists through the owning skills' reads. Each item is `new`, `reuse` or `change` (before → after); never recreate an item under a new slug. Then write the plan file `<domain_slug>-process-plan.md` from `references/plan-template.md` and deliver it: the single source of truth, updated after each call and re-delivered after each phase (F3). The user approves it before Phase 1; the save mode question follows (F7). For a filled-in model of a whole build (stages, lookups, forms, actions, two rule sets, the check), read `references/worked-example.md`.
 
-| # | Phase | Owning skill |
+**Save stage** (every save before any publish, F4). Before Phase 1 ask the **save mode** (F7): "Save all (one confirmation)" or "One at a time".
+
+| # | Saves | Owning skill |
 |---|---|---|
-| 1 | Domains: save, publish | `manage-domain` |
-| 2 | Picklists: save, publish | `manage-picklist` |
-| 3 | Data extensions and templates: save | `manage-data-extension`, `manage-template` |
-| 4 | Forms: save, publish | `manage-form` |
-| 5 | Actions: save | `manage-action` |
-| 6 | Process: save | `manage-process` |
-| 7 | Rule sets: save, then publish each | `manage-rule-set` |
-| 8 | Readiness check (P4) | this skill |
-| 9 | ⚠️ Process publish, only after P4 and the user's choice | `manage-process` |
+| 1 | Domains | `manage-domain` |
+| 2 | Picklists | `manage-picklist` |
+| 3 | Data extensions and templates | `manage-data-extension`, `manage-template` |
+| 4 | Forms | `manage-form` |
+| 5 | Actions | `manage-action` |
+| 6 | Process | `manage-process` |
+| 7 | Rule sets | `manage-rule-set` |
+
+**Publish stage** (only once every save has succeeded).
+
+| # | Step | Owning skill |
+|---|---|---|
+| 8 | Readiness check (P4), then ask the **publish mode** (F7): "Publish all (one confirmation)" or "One at a time" | this skill |
+| 9 | ⚠️ Publishes in order: domains → picklists → forms → rule sets → the process; each verified before the next. Data extensions, templates and actions have no publish of their own: the process publish copies them (§6.1) | `manage-domain`, `manage-picklist`, `manage-form`, `manage-rule-set`, `manage-process` |
 | 10 | Portal steps listed for the user (P9) | `manage-roles-permissions`, `manage-data-access-control` |
 | 11 | Check (P7) | this skill |
 
-Skip a phase whose items are all `reuse`; never start a phase before the previous one is done (F4). The order follows what the runtime reads and what process publish refuses (§6.1, §6.4). On resume, re-read each item's live state, mark what is done, continue; never rerun a finished call (F5). → read `references/build-order.md` for each phase's items, P4's checks and the plan file's sections.
+The two mode questions are separate constrained choices, never preselected and never answered by the plan approval; a stage with a single write skips its question and uses that write's own card (F7). Skip a phase whose items are all `reuse`; never start a phase before the previous one is done (F4). The order follows what the runtime reads and what process publish refuses (§6.1, §6.4). On resume, re-read each item's live state, mark what is done, ask the mode again for what remains, continue; never rerun a finished call (F5). → read `references/build-order.md` for each phase's items, the full F7 rules, P4's checks and the plan file's sections.
 
 ## Check
 
-Find the record's id by its business key first (P11). Read-only first: `resolve_new`, `resolve`, `resolve_with_state`, `validate` with `stage`, `render`, `resolve_log`, and action dry runs with `simulate_action` (`dry_run: true`, §10.2). A dry run skips the validity check, so also run `validate` with the target stage. Real records (`transact-core-data`), real runs (`manage-action`, `config-item_action` `run`) and `save` only on approval, each with its own card; list test records in the plan and offer to delete them at the end. Explain results from `_matched_rule`; `debug` adds no trace (§6.8). After a real run, re-resolve: the run returns no outcome (§14 #1). (P7, P11) → read `references/check.md`, including the "rule didn't fire" checklist.
+Find the record's id by its business key first (P11). Read-only first: `resolve_new`, `resolve`, `resolve_with_state`, `validate` with `stage`, `render`, `resolve_log`, and action dry runs with `simulate_action` (`dry_run: true`, §10.2). A dry run skips the validity check, so also run `validate` with the target stage. Real records (`transact-core-data`), real runs (`manage-action`, `config-item_action` `run`) and `save` only on approval, each with its own card; list test records in the plan and offer to delete them at the end. Explain results from `_matched_rule`; `debug` adds no trace (§6.8). Claim, permission and data-access checks for other users or inside an app become Portal tests (P12). After a real run, re-resolve: the run returns no outcome (§14 #1). (P7, P11, P12) → read `references/check.md`, including the "rule didn't fire" checklist.
 
 ## Amending after a build
 
@@ -202,7 +214,8 @@ Which change needs which publish (P8, §6.2):
 | Change | Publish |
 |---|---|
 | A rule set's rules | the rule-set publish only |
-| A rule set that starts naming a new action, picklist, data extension or template | the rule-set publish and a process republish |
+| A rule set that starts naming a new action | the rule-set publish **and** a process republish; until then the action is silently absent (§14 #13) |
+| A rule set that starts naming a new picklist, data extension or template | the rule-set publish only: the item is read from its latest saved version until a process publish copies it (§6.2, §14 #13) |
 | An action | a process republish |
 | A form | the form publish only; the Simulator's rendering bundle keeps the old form copy until the process is republished (§10.5) |
 | A picklist's options | nothing beyond the picklist's own save or publish: options are read live |
@@ -233,7 +246,10 @@ Which change needs which publish (P8, §6.2):
 | "build a process engine for the orders domain" | Pipeline from intake (F2) |
 | "set up stages, buttons and rules for service requests" | Pipeline from intake (F2) |
 | "here is my spec, plan it" | Intake, then the plan from `references/plan-template.md` (F2, F3); no write until it is approved |
-| "continue the build" | Resume (F5) |
+| "continue the build" | Resume (F5); ask the mode again for what remains (F7) |
+| "save everything at once" | F7 save mode → **Save all** card |
+| "publish all of it" | F7 publish mode → **Publish all** card, after the readiness check (P4) |
+| "do them one by one" | F7 one at a time: each write on its owning skill's card |
 | "simulate approve on SR-001" | P11 lookup, `resolve`, then `simulate_action` (this skill, not `manage-action`) (P1, P7) |
 | "try the approve action on this record without saving" | `simulate_action`, then `validate` with the target stage (P7) |
 | "why didn't my rule fire on this record" | `references/check.md`, "Rule didn't fire" |
@@ -244,16 +260,17 @@ Which change needs which publish (P8, §6.2):
 
 ## Pitfalls
 
-1. **Direction rules never fire:** `forward_stage_transitions` and `backward_stage_transitions` never apply today. Plan `stage_transitions` with a criterion on the new stage, and say so if the user asks for them (P5, §6.5, §14 #11).
+1. **Direction rules never fire:** `forward_stage_transitions` and `backward_stage_transitions` never apply today. Plan `stage_transitions` with a criterion on the new stage, and say so if the user asks for them (P5, §6.5, §14 #10).
 2. **Domain-wide rule sets** (`stage_attribute` null) use only `all_transactions` (P5, `rule-set.md` §6.3); the resolve preview shows only `all_transactions` rules (§6.5, §6.7).
 3. **One-stage rules** are selection rules with a criterion on the stage column; a rule set's `stage_attribute` is matched by column name (P5, §6.5).
 4. **No endpoint creates a record:** insert through `transact-core-data` with every not-null column, the stage included; no default stage is applied (P6, §6.9).
 5. **Save writes the stage only if `caller_state` holds it;** stage changes belong to actions (P6, §6.5).
-6. **Headless processes offer no actions** (no primary stage attribute) (P6, §6.5, §14 #6).
+6. **Headless processes offer no actions** (no primary stage attribute) (P6, §6.5, §14 #9).
 7. **First-write-wins domains:** saves and real runs need the current `version_token` (P6, §6.11).
-8. **Rule-set publish is not enough** for a newly named action: it stays silently absent until the process is republished (§6.2, §14 #8).
-9. **Validate without `stage` checks every stage** (§10.4, §14 #7).
-10. **Field-state defaults are `false`** for properties a rule leaves unset (§6.6, §14 #5).
-11. **Save is not atomic** and does not enforce resolve-time `field_state` (§10.3, §14 #3).
-12. **No process publication:** every operation except `resolve_log` fails, and `save` writes before it fails: never `save` before Phase 9 (P6, §1, §10.3).
-13. **A passing dry run can still fail for real** with `validity_gate_blocked`: the dry run skips the validity check (§10.2).
+8. **Rule-set publish is not enough** for a newly named action: it stays silently absent until the process is republished (§6.2, §14 #13). A newly named picklist, data extension or template needs no process republish.
+9. **Validate without `stage` checks every stage** (§10.4, §14 #11).
+10. **Field-state defaults are `false`** for properties a rule leaves unset (§6.6, §14 #8).
+11. **Save is not atomic** and does not enforce resolve-time `field_state` (§10.3, §14 #4, #5).
+12. **No process publication:** every operation except `resolve_log` fails, and `save` writes before it fails: never `save` before the process publish has succeeded, the end of Phase 9 (P6, §1, §10.3).
+13. **A passing dry run can still fail for real** with `validity_gate_blocked`: the dry run skips the validity check (§10.2, §14 #12).
+14. **`authorized` here is not what users see:** it is evaluated for the connected user without an app; check claims as Portal tests (P12, §3.2, §6.6).
