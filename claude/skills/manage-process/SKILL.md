@@ -10,7 +10,7 @@ category: core
 
 # Manage Pivotly processes
 
-Section numbers (§) cite the internal Process REST API reference (revision 2026-11-04). `P1`–`P8` are this skill's own policies (rules, not platform facts). The reference is not shipped with this skill; everything needed to act is below.
+Section numbers (§) cite the internal Process REST API reference (revision 2026-11-06). `P1`–`P8` are this skill's own policies (rules, not platform facts). The reference is not shipped with this skill; everything needed to act is below.
 
 ## Safety / confirmation policy
 

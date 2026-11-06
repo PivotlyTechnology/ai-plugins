@@ -13,11 +13,11 @@ Domain `je_pe_service_requests_clone` (`request_number`, `stage` not null, `work
   priority is_not_null, derived write work_status = in_progress), resolve (in_progress → resolved, confirmation,
   work_status ne blocked, warn with override note), reopen (resolved → in_progress), close (resolved → closed,
   claim `je_sr.close`), cancel (new, triage, in_progress → cancelled, derived write cancel_status = true).
-- **`rs-je-sr-selection`** (`stage_attribute` null, every rule `enforced_on` all_transactions): action_selection
+- **`rst-je-sr-selection`** (`stage_attribute` null, every rule `enforced_on` all_transactions): action_selection
   per open stage; form_selection default (priority 0) and urgent (priority 10); field_rules binding both picklists
   and `stage` enabled false; data_extension_selection from in_progress (required at resolved); template_selection
   at resolved and closed; related_records at in_progress (tasks done, fulfillment check, mode warn).
-- **`rs-je-sr-stage-policy`** (`stage_attribute` `stage`): require priority when moving into in_progress, create
+- **`rst-je-sr-stage-policy`** (`stage_attribute` `stage`): require priority when moving into in_progress, create
   the first task when moving into in_progress (an `outputs.related_records` step whose `on_missing.effect` has
   `op` insert, `rule-set.md` §6.6), work_status done when moving
   into resolved, lock description, priority and work_status in closed and cancelled. Every transition rule uses

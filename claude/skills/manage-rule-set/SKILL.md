@@ -1,6 +1,6 @@
 ---
 name: manage-rule-set
-description: Find, read, list, create, update, disable (soft_delete) and publish Pivotly rule sets (rule_set config items holding the rules for one domain, such as field rules, action, form and template selection, derived values and related records) through the MCP tool config-item_rule-set, checking every save with validate_schema first. Builds a rule set the way the Portal editor does, choosing or creating the domain first, then topic by topic with one review card per topic, and links each saved rule set to the Portal. Use it whenever someone mentions a rule set, business rules, field rules or form selection rules in Pivotly, even without naming Pivotly, e.g. make a rule set for the order domain, make po_number required for orders over 10000, show the large order form for big orders, add a Forms rule to rs-order, which tabs does this rule set use, open it in the Portal, make it live, is it working on this order, why does my rule never fire, RULE_SET_SCOPE_CONFLICT.
+description: Find, read, list, create, update, disable (soft_delete) and publish Pivotly rule sets (rule_set config items holding the rules for one domain, such as field rules, action, form and template selection, derived values and related records) through the MCP tool config-item_rule-set, checking every save with validate_schema first. Builds a rule set the way the Portal editor does, choosing or creating the domain first, then topic by topic with one review card per topic, and links each saved rule set to the Portal. Use it whenever someone mentions a rule set, business rules, field rules or form selection rules in Pivotly, even without naming Pivotly, e.g. make a rule set for the order domain, make po_number required for orders over 10000, show the large order form for big orders, add a Forms rule to rst-order, which tabs does this rule set use, open it in the Portal, make it live, is it working on this order, why does my rule never fire, RULE_SET_SCOPE_CONFLICT.
 category: core
 ---
 
@@ -10,7 +10,7 @@ category: core
 
 # Manage Pivotly rule sets
 
-Source: the internal rule set API reference (revision 2026-11-05). That doc, and the other docs cited by name (`form.md`, `process-engine.md`, `action.md`, the domain doc), are **not shipped** with this skill; `§` numbers below are citations only. `P1`–`P12` are this skill's own policies (decided rules, not platform facts), defined under Workflows. Everything needed is in this file.
+Source: the internal rule set API reference (revision 2026-11-06). That doc, and the other docs cited by name (`form.md`, `process-engine.md`, `action.md`, the domain doc), are **not shipped** with this skill; `§` numbers below are citations only. `P1`–`P12` are this skill's own policies (decided rules, not platform facts), defined under Workflows. Everything needed is in this file.
 
 ## Safety / confirmation policy
 
@@ -313,7 +313,7 @@ Only one rule set is current per domain and stage attribute (§9.1, `RULE_SET_SC
 #### P3 · Properties (step: Properties) ⚠️
 One question round, then one `create` card. The round asks only what the user decides (P12): name, slug and scope are suggested on the card, and changed only if the user wants.
 - **Name** (suggest "{domain name} rules"), **description** (from what the user described, or empty).
-- **Slug:** suggest `rs-<domain>` (or `rs-<domain>-<stage attribute>`), lowercased: a convention of this skill, not of the platform. Pattern `^[a-z][a-z0-9_-]{0,127}$`; the `sys_` prefix is reserved (§7). A slug the user gives is kept as given (it fails `validate_schema` if it breaks the pattern). It can't be changed later.
+- **Slug:** suggest `rst-<domain>` (or `rst-<domain>-<stage attribute>`), lowercased: the Portal's rule set prefix (its Properties dialog fills in `rst-<name>`), not enforced by the platform. Pattern `^[a-z][a-z0-9_-]{0,127}$`; the `sys_` prefix is reserved (§7). A slug the user gives is kept as given (it fails `validate_schema` if it breaks the pattern). It can't be changed later.
 - **Area:** functional-area **codes**, never `fa-` slugs (§6.2 `area`, `FA_NOT_PUBLISHED`). Suggest the values of the domain's `cfg_data.area` (P1) that `config-item_functional-area` `list_published` confirms as codes of published areas; a value it doesn't confirm is not suggested. One → preselect it and say why; several → ask which, by name (one, several or none); none → "Unassigned", or the published areas matching the user's words (`list_published` takes no `search`: read them all and filter yourself). Never assign silently: the card always shows Area, "Unassigned" included.
 - **Scope:** domain-wide (the default, `stage_attribute: null`), or a stage attribute chosen from the domain's attributes. Domain-wide unless the user's words tie the rules to stages ("once it's approved"); then ask in plain words which field holds the stage (P12's attribute matching). Say what the scope limits (§6.13): **rules enforced on save** in a stage-specific rule set apply only when the domain's published process declares that stage attribute, which this skill doesn't confirm (`manage-process` does); **display rules** are not limited by it: the display rules of every current publication for the domain apply at every stage, so to limit one to a stage, give it a condition on the stage attribute.
 - **Payload:** `cfg_data` with `slug`, `domain`, `stage_attribute` (always sent, `null` for domain-wide, so the definition is canonical and fully checked at save, §6.1) and `rules: []` (accepted, §6.3):
@@ -323,9 +323,9 @@ One question round, then one `create` card. The round asks only what the user de
   "operation": "create",
   "args": {
     "data": {
-      "slug": "rs-order", "item_type": "rule_set", "name": "Order rules",
+      "slug": "rst-order", "item_type": "rule_set", "name": "Order rules",
       "description": "Field and form rules for orders", "area": ["<functional-area code>"],
-      "cfg_data": { "slug": "rs-order", "domain": "order", "stage_attribute": null, "rules": [] }
+      "cfg_data": { "slug": "rst-order", "domain": "order", "stage_attribute": null, "rules": [] }
     }
   }
 }
@@ -388,12 +388,12 @@ Example: the Forms round after a Fields round (Fields enforced on save, Forms a 
   "args": {
     "id": "<id from the create result>",
     "data": {
-      "slug": "rs-order", "item_type": "rule_set",
+      "slug": "rst-order", "item_type": "rule_set",
       "cfg_data": {
-        "slug": "rs-order", "domain": "order", "stage_attribute": null,
+        "slug": "rst-order", "domain": "order", "stage_attribute": null,
         "rules": [
           {
-            "slug": "large-order-fields", "topic": "field_rules", "mode": "merge", "priority": 0,
+            "slug": "rul-large-order-fields", "topic": "field_rules", "mode": "merge", "priority": 0,
             "enforced_on": "all_transactions", "operations": ["insert", "update"],
             "criteria": { "logic": "all", "conditions": [{ "id": "c1", "left": { "source": "record", "attribute": "total_amount" }, "op": "gt", "right": { "source": "literal", "value": 10000 } }] },
             "output": [{ "attribute": "po_number", "visible": true, "required": true }],
@@ -402,7 +402,7 @@ Example: the Forms round after a Fields round (Fields enforced on save, Forms a 
               "enforcement": { "po_number": { "required": { "enforcement_mode": "block", "message": "PO number is required above 10000" } } } } }
           },
           {
-            "slug": "large-order-form", "topic": "form_selection", "mode": "replace", "priority": 0,
+            "slug": "rul-large-order-form", "topic": "form_selection", "mode": "replace", "priority": 0,
             "enforced_on": "all_transactions",
             "criteria": { "logic": "all", "conditions": [{ "id": "c1", "left": { "source": "record", "attribute": "total_amount" }, "op": "gt", "right": { "source": "literal", "value": 10000 } }] },
             "output": { "form_slug": "frm-large-order" }
@@ -419,7 +419,7 @@ Read each one; the card shows "found", "found, not published" or **NOT FOUND** p
 - Attributes in conditions and outputs → the domain's attribute names (P1). Related Records → the target domain's (found from the user's words as in P1, then `config-item_domain` `get_by_slug`).
 - Fields `picklist` → `config-item_picklist` `get_by_slug`.
 - Actions → `config-item_action` `get_by_slug`, keeping each one's `cfgData.action_key`. Also say that an action reaches records only once it is in the domain's process publication (§6.13), and run P8's `component_manifest` test on this card for each added action.
-- **Action keys** (every Actions round, and P8): collect the action slugs that the Actions rules of **every** rule set of the domain name (P2's list, with this round's rules in place of the stored ones), read each, and flag every non-empty `action_key` used by two or more actions, naming each action with its rule set and rule ("`create`: `act-create` (rs-order · actions-new), `act-dup` (rs-order · actions-gathering)"). The process publish fails on it with `DUPLICATE_ACTION_KEY`, which gives the key and a count, not the actions (§6.13; `action.md` §9.1: non-null keys only). A clash that involves an action this rule set names is a blocking name; a clash only between other rule sets' actions is a warning, not blocking: name them and offer to fix that rule set (P11), since publishing this one neither causes nor fixes it.
+- **Action keys** (every Actions round, and P8): collect the action slugs that the Actions rules of **every** rule set of the domain name (P2's list, with this round's rules in place of the stored ones), read each, and flag every non-empty `action_key` used by two or more actions, naming each action with its rule set and rule ("`create`: `act-create` (rst-order · rul-actions-new), `act-dup` (rst-order · rul-actions-gathering)"). The process publish fails on it with `DUPLICATE_ACTION_KEY`, which gives the key and a count, not the actions (§6.13; `action.md` §9.1: non-null keys only). A clash that involves an action this rule set names is a blocking name; a clash only between other rule sets' actions is a warning, not blocking: name them and offer to fix that rule set (P11), since publishing this one neither causes nor fixes it.
 - Data Extensions → `config-item_data-extension` `get_by_slug`; its `target_domain` should be the domain.
 - Derived Values with a `data_view` source → `config-item_data-view` `get_by_slug`; `workflow` and `script` sources give no value (§6.13): say so.
 - Forms → `config-item_form` `get_by_slug`, then `get_publication` with `{ slug }`; its `target_domain` should be the domain. No publication (`data: null`, `form.md` §10.1) → "found, not published": the record gets no form, and the process publish fails, until it is published (§6.13). Offer `manage-form`'s publish (its own card). Run P8's `component_manifest` test on this card for each added form.
@@ -471,7 +471,7 @@ The user is a business user: they name things in their own words and never need 
 - **Other choices** (a template's slot, the order of data extensions, a field's picklist): asked in plain words, shown exact on the card.
 - **No buttons** ("no buttons once it's cancelled"): an Actions rule with the condition, `mode: replace` and an empty list (`output: []`), with a `priority` above every other Actions rule that can match, in any rule set of the domain (P2's list; their published rules share one pool, higher ranks first, §6.13); the card says "offers no buttons".
 - **Every match is shown on the card** as "{the user's words} → `{name}`", e.g. "PO number → `po_number`", "the VIP form → `frm-customer-vip`", so the user sees what was understood.
-- **Suggested, not asked** (shown on the card; changed only when the user asks): the rule slug, from what the rule does, lowercased with hyphens (`large-order-po`), unique in the rule set (a repeat is a blocking name, P6); the priority, a plain integer, `0` for a topic's only rule, and when rules compete, ranked as the user implies (the "otherwise" rule lowest), with the card saying which one wins; the mode, P5's default for the topic.
+- **Suggested, not asked** (shown on the card; changed only when the user asks): the rule slug, `rul-` plus what the rule does, lowercased with hyphens (`rul-large-order-po`; `rul-` is the Portal rule editor's prefix, not enforced), unique in the rule set (a repeat is a blocking name, P6); the priority, a plain integer, `0` for a topic's only rule, and when rules compete, ranked as the user implies (the "otherwise" rule lowest), with the card saying which one wins; the mode, P5's default for the topic.
 - **Asked in plain words**, with the exact value only in the card's Markdown preview and JSON panels; the summary rows use the same words:
   - enforce on save: "No", "Stop the save" (`block`), "Warn but allow it" (`warn`), "Only log it" (`report`);
   - operations, for a rule enforced on save, one multi-select: "Any save" (`["insert", "update"]`: creates and changes, `upsert` included, §6.13; a delete is not a save), "When it's created" (`insert`), "When it's changed" (`update`), "When it's deleted" (`delete`); several picks send their union;
@@ -497,7 +497,7 @@ The user is a business user: they name things in their own words and never need 
 |---|---|
 | "make a rule set for the order domain" | Build a rule set: P1 (`config-item_domain` `list` `{search: "order"}`; existing preselected only when a slug or name equals it → `get_by_slug` `order`) → P2 → P3 |
 | "use the new customer domain" | P1 "New": hand over to `manage-domain`, then P2 with its slug |
-| "add a Forms rule to rs-order" | P11: `get_by_slug` `rs-order` → P5 round for Forms (`form_selection`) |
+| "add a Forms rule to rst-order" | P11: `get_by_slug` `rst-order` → P5 round for Forms (`form_selection`) |
 | "which tabs does this rule set use" | `get_by_slug` → its topics with rule counts (P11 step 1) |
 | "open it in the Portal" | P10 link from `pivotly_server_info` `portal_url` + the tab to open |
 | "make it live", "publish the order rules" | Publish a rule set (P8) |
