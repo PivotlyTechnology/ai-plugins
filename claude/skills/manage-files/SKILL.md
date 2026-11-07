@@ -175,7 +175,7 @@ On request: settings as a two-column Markdown table (Setting | Value), markdown 
 - The Pivotly MCP server is connected and `operation_files` is listed. Sign-in is handled by the connection (`Authorization: Bearer <JWT>`, §3.2); never ask for, paste or show a token.
 - The tenant comes from the MCP request's `x-tenant-id` header; request headers are not tool inputs (tool listing). `get_item` returns `data: null` for an item outside that tenant context (§10.2).
 - A signed-in user with no platform account gets 401 `Authenticated user was not found in IAM` with `meta.code` `USER_NOT_IN_IAM`: report "not provisioned", don't retry (§3.3, §3.10).
-- **Uploads and downloads** need a client that can run commands with network access to the MCP server's host (Codex: `network_access` on), and a server with file transfer enabled (`files.tool.md` S3, section 5). Without either: the Portal link (P8, `references/transfer.md` section 7).
+- **Uploads and downloads** need a client that can run commands with network access to the MCP server's host (Codex: `network_access` on), and a server with file transfer enabled (`files.tool.md` S3, section 5). The command runs in the client's shell: in a sandbox client (Claude.ai and Claude Desktop chats, Cowork) that is the client's sandbox, not the user's computer (P2). Without either, or once a command couldn't reach the server (P12): the Portal link (P8, `references/transfer.md` section 7).
 - Permissions per operation are in Shared mechanics.
 
 ## Tool `operation_files`
@@ -338,9 +338,9 @@ Upload errors (transfer codes, and the save's own answer in `result`): `referenc
 
 **Browse or find.** `folder_contents` with `folderId: "root"` (or a folder `id`); drill down with each folder row's `id`. Find by name: add `isGlobalSearch: true` and `searchKeyword`. Sort with `sortBy` / `sortDir`. Show names, folder paths and sizes, not raw rows. Details: `get_item`; full path: `get_path`; breadcrumb: `folder_breadcrumb`. What the user may do in a folder: `includeCapabilities: true`, then read `meta.folderCapabilities`.
 
-**Upload a file or content.** Follow `references/transfer.md` (sections 1–3): every upload goes through the transfer flow, content already in the conversation included, written to a workspace file first (P2); P1 for the folder, then the P3 order with one ⚠️ card → Review card (render, then wait). A taken name or a `notSynced` file: P11.
+**Upload a file or content.** Follow `references/transfer.md` (sections 1–3): every upload goes through the transfer flow, content already in the conversation included, written to a workspace file first, and in a sandbox client the file the user attached, or a request to attach it (P2); P1 for the folder, then the P3 order with one ⚠️ card → Review card (render, then wait). A taken name or a `notSynced` file: P11.
 
-**Download a file.** Follow `references/transfer.md` (section 4): P10 for the file, its folder and its location, then the P4 order.
+**Download a file.** Follow `references/transfer.md` (section 4): P10 for the file, its folder and its location, then the P4 order; in a sandbox client it ends with the file shared in the chat (P4).
 
 **Create a folder.**
 1. P1: `get_item` on the parent (`folder_id`) just before the call, and use its `storageLocation`; at the top level (`root`), the location the user named, or ask, offering every slug from `list_storage_locations` (Shared mechanics → Paging).
@@ -377,10 +377,11 @@ Upload errors (transfer codes, and the save's own answer in `result`): `referenc
 | details / size / who changed it | `get_item` |
 | full path of this file | `get_path` |
 | upload this CSV / upload the big video from my laptop | Upload workflow (`references/transfer.md`): P1 → `request_upload` → card → command → `commit_upload` |
+| upload the file I attached / put this attachment in Finance | Upload workflow; in a sandbox client find the attachment by its name in the client's upload locations (`/mnt/user-data/uploads` in Claude.ai and Claude Desktop chats; Cowork can use the session's own uploads folder) before asking the user to attach it again (P2). A file only on the user's computer there → ask them to attach it, never for a local path |
 | save this text as a file / save what you wrote as notes.md | P2: write it to a workspace file first, then the upload workflow |
-| download the invoice / get me a copy of this file | Download workflow (`references/transfer.md`): P10 → `request_download` → command |
+| download the invoice / get me a copy of this file / give me the file | Download workflow (`references/transfer.md`): P10 → `request_download` → command; in a sandbox client into `/mnt/user-data/outputs`, then shared with `present_files` where it exists; give the file's name in Pivotly, and keep the copy's `pivotly-<file id>.<ext>` name (P4) |
 | is my upload done / how far is it | `upload_status` with the `ticket_id` (P5) |
-| the upload failed / the link expired | `upload_status`, then `references/transfer.md` sections 5–6 (P6) |
+| the upload failed / the link expired | `upload_status`, then `references/transfer.md` sections 5–6 (P6); a command with no HTTP status → P12 |
 | would this name clash? / it says the name exists but I can't see the file | `check_conflicts`; a `notSynced` entry → P11 |
 | rename the file | `rename_file` (name without extension) |
 | rename the folder | `rename_folder` |
@@ -400,6 +401,9 @@ Upload errors (transfer codes, and the save's own answer in `result`): `referenc
 - **A download names the file's own folder and storage location,** and the server refuses any other (`FILE_FOLDER_MISMATCH`, `files.tool.md` T2). Hence P10.
 - **A link works once,** and must be started before `expires_at` (`files.tool.md` S4). Never run its command twice (P6).
 - **Names are compared ignoring case, and a provider file may not have synced yet** (P11). An upload, a new folder, a rename or a move is refused when an item in the same folder and storage location has that name in any letter case (§10.3, §10.6–§10.9, §10.14); on a provider-linked location the provider folder is checked too. `check_conflicts` is advisory (§10.15): a name it reports free can still clash at upload, so always handle a conflict in the upload's result. A `notSynced: true` entry is a file at the provider that Pivotly hasn't synced yet: `folder_contents` doesn't list it, and the tool can't rename, move or delete it. Offer keep both (`conflict_action: "keep_both"`, saved under a numbered name), another name, or waiting for the sync; for a folder of that name at the provider, only another name helps (§10.3). **Never offer to replace.**
+- **In a sandbox client the shell isn't the user's computer** (P2): an attached file is in `/mnt/user-data/uploads` in Claude.ai and Claude Desktop chats, but other sandbox clients (Cowork) can keep it in the session's own uploads folder, so find it by its name in the client's upload locations before asking the user to attach it again. Downloads go to `/mnt/user-data/outputs` and then to the user through the client's file-sharing tool (`present_files` where it exists). Hence never ask for a local path or folder there (P2, P4).
+- **A downloaded copy is named `pivotly-<file id>.<ext>`** (`save_as`) by design, so that no Pivotly name goes into a command (P4): tell the user the file's name in Pivotly (`filename`), and don't rename the copy in a shell command.
+- **A command that can't reach the server** (curl exit 6, 7, 28 or 35, no HTTP status) means no direct transfer in this conversation: the Portal link with the reason, never a new link (P12, P8).
 - No create returns an id (the upload's save, `create_folder`): list the folder to find the new item (§10.3, §10.7).
 - `rename_file` appends the current extension; never include it in `logical_name` (§10.6).
 - A taken name on `create_folder` fails with 500, not 409 (§10.7).
@@ -412,4 +416,4 @@ Upload errors (transfer codes, and the save's own answer in `result`): `referenc
 - Tool rules that differ from the platform (tool listing): `conflict_action` only `keep_both` (A2); `file_category` defaults to `content` (A1); `target_id` must equal `folderId`; `request_download`'s `parentFolderId` must be `root` or a UUID; an invalid `sortModel` or `excludedItemIds` is refused before any call; `fileTypeOnly` is not sent.
 - Not documented by the tool listing: an output schema and side-effect annotations. Shapes here come from the doc and the tool supplement; read the actual result before chaining.
 
-Policies used here: P1, P7, P10 and P11 (Safety, Pitfalls); P2, P3, P4, P5, P6, P8 and P9 (in `references/transfer.md`).
+Policies used here: P1, P7, P10 and P11 (Safety, Pitfalls); P2, P4, P8 and P12 (Prerequisites, Workflows, Pitfalls); P3, P5, P6 and P9 (in `references/transfer.md`, which applies P1–P12).
