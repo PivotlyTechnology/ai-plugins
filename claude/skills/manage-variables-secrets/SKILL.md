@@ -238,7 +238,7 @@ Read `references/share-as-pdf.md` before making a PDF or a Markdown handoff of a
 - **Same values** (P3): the spec is built from the draft in the conversation. Asked before there is a draft → the draft and the PDF in one reply.
 - **Requester** (P4): what the user said; otherwise the PDF keeps an empty **Requested by** field. Never ask just for the PDF.
 - **The skill's rules still apply** (P6): every item of "What the Portal can't do" goes in **Not in the Portal**, never as a step; no secret value (P5); no API routes; no invented host.
-- **Where, fallbacks, one script** (P7–P9): in `references/share-as-pdf.md`. The script and that file are the same in `manage-roles-permissions` and `manage-data-access-control`.
+- **Where, fallbacks, one script** (P7–P9): in `references/share-as-pdf.md`. The script and that file are the same in `manage-roles-permissions` and `admin-data-access-control`.
 
 What fills the spec here:
 

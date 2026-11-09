@@ -18,7 +18,7 @@ Write `<domain_slug>-process-plan.md` from `references/plan-template.md`, keepin
 | 2. Starting point | the inventory reads: each item's slug, state today and plan `reuse` / `change` / `new` (F2) |
 | 3. Components | what each phase configures; every `change` row as before → after (F2); transition rules on `stage_transitions` (P5) |
 | 4. Build order and status | one row per call of the phases below, status updated after each call (F3, F4) |
-| 5. You do in the Portal | role grants and data access steps drafted by `manage-roles-permissions` / `manage-data-access-control` (P9), and the Portal tests below (P12); all unticked, never reported done |
+| 5. You do in the Portal | role grants and data access steps drafted by `manage-roles-permissions` / `admin-data-access-control` (P9), and the Portal tests below (P12); all unticked, never reported done |
 | 6. Check script | the Check phase's steps and every test record created (P7) |
 | 7. Open points | only gaps the docs and owning skills do not settle, never guessed (P10); a check the skill can't make is a Portal test, not an open point (P12) |
 
@@ -64,7 +64,7 @@ Saves never depend on another item being published: each item's save checks only
 
 | # | Step | Owning skill | Notes |
 |---|---|---|---|
-| 10 | Portal steps | `manage-roles-permissions`, `manage-data-access-control` | Claims and data access are Portal-only; drafted, never reported done (P9) |
+| 10 | Portal steps | `manage-roles-permissions`, `admin-data-access-control` | Claims and data access are Portal-only; drafted, never reported done (P9) |
 | 11 | Check | this skill | `references/check.md` (P7) |
 
 No `save` with `operation_process-engine` before the process publish has succeeded (the end of Phase 9): without a process publication it writes the values, then fails (P6, §1, §10.3).

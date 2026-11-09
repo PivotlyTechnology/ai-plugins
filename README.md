@@ -127,8 +127,8 @@ In Claude Code, run this, then restart:
 
 ## What's included
 
-`build-native-app` · `build-process-engine` · `hello-world` · `manage-action` · `manage-app` · `manage-app-page` · `manage-connection` · `manage-data-access-control` · `manage-data-extension` · `manage-data-view` · `manage-domain` · `manage-event-rule` · `manage-files` · `manage-form` · `manage-functional-area` · `manage-picklist` · `manage-process` · `manage-prompt` · `manage-report` · `manage-roles-permissions` · `manage-rule-set` · `manage-script` · `manage-system` · `manage-template` · `manage-variables-secrets` · `manage-workflow` · `transact-core-data` · `write-script`
+`admin-data-access-control` · `build-native-app` · `build-process-engine` · `hello-world` · `manage-action` · `manage-app` · `manage-app-page` · `manage-connection` · `manage-data-extension` · `manage-data-view` · `manage-domain` · `manage-event-rule` · `manage-files` · `manage-form` · `manage-functional-area` · `manage-picklist` · `manage-process` · `manage-prompt` · `manage-report` · `manage-roles-permissions` · `manage-rule-set` · `manage-script` · `manage-system` · `manage-template` · `manage-variables-secrets` · `manage-workflow` · `transact-core-data` · `write-script`
 
 ---
 
-@pivotly/plugin 0.1.36
+@pivotly/plugin 0.1.37

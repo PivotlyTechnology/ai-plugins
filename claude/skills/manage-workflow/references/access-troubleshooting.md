@@ -46,7 +46,7 @@ Step-by-step fixes, in plain language, for the access and sign-in errors a workf
    5. Give the role to the account that needs it (here the Workflow Engine account).
    6. **System → Maintenance Tools → Clear Data Access Cache → Clear Cache**, or wait up to 15 minutes.
 
-*Verify:* `config-item_data-access-control` `get_data_group_effective_access` with the data group id shows the domain with `read`, `insert`, `update` and `write` true. Then rerun the step.
+*Verify:* `admin_data-access-control` `get_data_group_effective_access` with the data group id shows the domain with `read`, `insert`, `update` and `write` true. Then rerun the step.
 
 ## B. Script sign-in fails (401 at the token URL)
 

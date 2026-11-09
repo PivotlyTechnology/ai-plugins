@@ -5,7 +5,7 @@ tables, with step-by-step Portal instructions under each. Given to the user only
 make one, otherwise as Markdown (F39); a Markdown copy is kept with the design set. Never uploaded to Pivotly.
 
 **How to use:** keep only the sections that have something in them, in this order. The Portal steps come from
-`manage-data-access-control` (data groups) and `manage-roles-permissions` (roles, permissions, folder grants);
+`admin-data-access-control` (data groups) and `manage-roles-permissions` (roles, permissions, folder grants);
 the steps for settings, secrets, connections and the storage location are written by this skill and say when
 the Portal's exact steps aren't documented. Never write a secret's value or a credential.
 
@@ -26,7 +26,7 @@ the Portal's exact steps aren't documented. Never write a secret's value or a cr
 <the tables of section 1, as in the message>
 
 **Steps in the Portal** (Admin › Data Groups):
-1. <step, drafted by manage-data-access-control>
+1. <step, drafted by admin-data-access-control>
 
 *Data access changes take up to 15 minutes to apply.*
 

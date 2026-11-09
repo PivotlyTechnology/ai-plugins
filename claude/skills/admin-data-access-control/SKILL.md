@@ -1,6 +1,6 @@
 ---
-name: manage-data-access-control
-description: "Answer Pivotly data access control (DAC) questions with the read-only MCP tool config-item_data-access-control and draft Portal steps for every DAC change, as a fillable PDF request too: data groups, their grants and attribute exceptions, the data groups a role carries, a data group's effective access and your own, and how DAC relates to roles, user groups, data sets, functional areas, tenants, the access cache and permission claims. Use it whenever someone asks what data a group, a role or they themselves can read or change, even without saying DAC, e.g. what can finance-readers access, why can't I see the bank_account column, which data groups does this role carry, give the finance team read access to the vendor data set, hide or unmask an attribute, create or delete a data group, add a global grant, assign a data group to a role, my access change hasn't applied yet, clear the DAC cache, make this a PDF for my admin."
+name: admin-data-access-control
+description: "Answer Pivotly data access control (DAC) questions with the read-only MCP tool admin_data-access-control and draft Portal steps for every DAC change, as a fillable PDF request too: data groups, their grants and attribute exceptions, the data groups a role carries, a data group's effective access and your own, and how DAC relates to roles, user groups, data sets, functional areas, tenants, the access cache and permission claims. Use it whenever someone asks what data a group, a role or they themselves can read or change, even without saying DAC, e.g. what can finance-readers access, why can't I see the bank_account column, which data groups does this role carry, give the finance team read access to the vendor data set, hide or unmask an attribute, create or delete a data group, add a global grant, assign a data group to a role, my access change hasn't applied yet, clear the DAC cache, make this a PDF for my admin."
 category: core
 ---
 
@@ -10,7 +10,7 @@ category: core
 
 # Manage data access control (DAC)
 
-This skill answers questions about Pivotly data access control with the MCP tool `config-item_data-access-control` (seven read operations) and drafts every change as Portal steps for the user to carry out. The tool cannot change anything, and neither can this skill.
+This skill answers questions about Pivotly data access control with the MCP tool `admin_data-access-control` (seven read operations) and drafts every change as Portal steps for the user to carry out. The tool cannot change anything, and neither can this skill.
 
 `§` numbers cite the internal DAC API reference doc. That doc is not shipped with the plugin: never point a user to it. Everything needed is in this file.
 
@@ -73,7 +73,7 @@ DAC decides which **data sets** a user can reach, which operations they can perf
 
 ## Prerequisites
 
-- The MCP tool `config-item_data-access-control` is connected. Clients see it under exactly this name. The tenant comes from the MCP request's `x-tenant-id` header; headers are not tool inputs.
+- The MCP tool `admin_data-access-control` is connected. Clients see it under exactly this name. The tenant comes from the MCP request's `x-tenant-id` header; headers are not tool inputs.
 - Each operation needs a permission (§3.3). A missing one returns a 403 (see "Errors").
 
 | Operation | Permission |
@@ -87,7 +87,7 @@ DAC decides which **data sets** a user can reach, which operations they can perf
 
 - For screen links: `pivotly_server_info` (see "Screen links").
 
-## Tool: `config-item_data-access-control`
+## Tool: `admin_data-access-control`
 
 Read-only (tool description and §10: every operation is a read with no side effects). Input `{ operation, args }`; `args` omitted = `{}`. Unknown `args` keys are rejected by the tool. Results are the raw API response: `{ data, meta, status, error, pagination? }` (§4.1). The tool listing has no output schema; the shapes below are from the doc.
 

@@ -89,7 +89,7 @@ The gate says, in exactly these words: A role's scope, app and tenant can't be c
 
 **Each data view the app runs** is raised as its own `decision`, in exactly these words: Anyone with `data_view.run` gets every row this view returns, across all tenants, ignoring data access and row rules; masking is the only protection. Its answers: keep it, narrow it with a parameter (which narrows the rows but is not access control, F20), or read the domain directly so data access applies (§10.21, D-80).
 
-This skill creates no role, claim, data group or grant (`manage-roles-permissions` and `manage-data-access-control` read only and draft Portal instructions): an administrator makes them, and the closing summary lists them (F39, F40).
+This skill creates no role, claim, data group or grant (`manage-roles-permissions` and `admin-data-access-control` read only and draft Portal instructions): an administrator makes them, and the closing summary lists them (F39, F40).
 
 ## Typed attributes in LLD-1 §2
 

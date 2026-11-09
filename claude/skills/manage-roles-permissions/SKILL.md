@@ -159,7 +159,7 @@ Read `references/share-as-pdf.md` before making a PDF or a Markdown handoff of a
 - **When** (P1): only when the user asks ("share this", "make it a PDF", "send this to my admin"). When the user reports the Portal refused a step, answer it, then offer the PDF in one line, once. Never check the user's permissions first.
 - **Same values** (P3): the spec is built from the draft in the conversation. Asked before there is a draft → the draft and the PDF in one reply.
 - **Requester** (P4): what the user said; otherwise the PDF keeps an empty **Requested by** field. Never ask just for the PDF.
-- **Where, fallbacks, one script** (P7–P9): in `references/share-as-pdf.md`. The script and that file are the same in `manage-data-access-control` and `manage-variables-secrets`.
+- **Where, fallbacks, one script** (P7–P9): in `references/share-as-pdf.md`. The script and that file are the same in `admin-data-access-control` and `manage-variables-secrets`.
 
 What fills the spec here:
 

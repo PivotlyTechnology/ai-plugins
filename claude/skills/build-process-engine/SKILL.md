@@ -198,7 +198,7 @@ Intake and inventory first (F2): ask once, as constrained choices, only what the
 |---|---|---|
 | 8 | Readiness check (P4), then ask the **publish mode** (F7): "Publish all (one confirmation)" or "One at a time" | this skill |
 | 9 | ⚠️ Publishes in order: domains → picklists → forms → rule sets → the process; each verified before the next. Data extensions, templates and actions have no publish of their own: the process publish copies them (§6.1) | `manage-domain`, `manage-picklist`, `manage-form`, `manage-rule-set`, `manage-process` |
-| 10 | Portal steps listed for the user (P9) | `manage-roles-permissions`, `manage-data-access-control` |
+| 10 | Portal steps listed for the user (P9) | `manage-roles-permissions`, `admin-data-access-control` |
 | 11 | Check (P7) | this skill |
 
 The two mode questions are separate constrained choices, never preselected and never answered by the plan approval; a stage with a single write skips its question and uses that write's own card (F7). Skip a phase whose items are all `reuse`; never start a phase before the previous one is done (F4). The order follows what the runtime reads and what process publish refuses (§6.1, §6.4). On resume, re-read each item's live state, mark what is done, ask the mode again for what remains, continue; never rerun a finished call (F5). → read `references/build-order.md` for each phase's items, the full F7 rules, P4's checks and the plan file's sections.
@@ -236,7 +236,7 @@ Which change needs which publish (P8, §6.2):
 | `manage-process` | process save and publish |
 | `manage-rule-set` | rules and rule-set publish |
 | `transact-core-data` | test records (insert, delete) and the record lookup by business key (P11) |
-| `manage-roles-permissions`, `manage-data-access-control` | drafts of the Portal steps (P9) |
+| `manage-roles-permissions`, `admin-data-access-control` | drafts of the Portal steps (P9) |
 | This skill keeps | intake, the plan file, the readiness check, record checks and action dry runs with `operation_process-engine` |
 
 ## User phrasing → route
