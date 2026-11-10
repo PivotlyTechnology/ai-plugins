@@ -76,7 +76,7 @@ show its claim: `functional_area.create` for a create,
 `functional_area.change` for a re-enable, `functional_area.publish` for a publish (F42 point 6).
 
 **The hint.** Before offering a create or a publish, read the user's own claims through
-`manage-roles-permissions` (`list_my_claims`) as a hint only: it lists direct role assignments, not group
+`admin-roles-permissions` (`list_my_claims`) as a hint only: it lists direct role assignments, not group
 roles, and a publish needs `functional_area.publish` held through a platform-scope role. Both options are
 always offered, whatever the hint shows (F42 point 6).
 

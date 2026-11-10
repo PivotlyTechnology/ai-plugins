@@ -5,7 +5,7 @@ tables, with step-by-step Portal instructions under each. Given to the user only
 make one, otherwise as Markdown (F39); a Markdown copy is kept with the design set. Never uploaded to Pivotly.
 
 **How to use:** keep only the sections that have something in them, in this order. The Portal steps come from
-`admin-data-access-control` (data groups) and `manage-roles-permissions` (roles, permissions, folder grants);
+`admin-data-access-control` (data groups) and `admin-roles-permissions` (roles, permissions, folder grants);
 the steps for settings, secrets, connections and the storage location are written by this skill and say when
 the Portal's exact steps aren't documented. Never write a secret's value or a credential.
 
@@ -34,7 +34,7 @@ the Portal's exact steps aren't documented. Never write a secret's value or a cr
 <the roles table, and the note for `tenant` roles>
 
 **Steps in the Portal** (Admin › Roles):
-1. <step, drafted by manage-roles-permissions; a role's scope, app and tenant can't be changed after it is
+1. <step, drafted by admin-roles-permissions; a role's scope, app and tenant can't be changed after it is
    created>
 
 ## 3. Permissions per role
@@ -44,13 +44,13 @@ the Portal's exact steps aren't documented. Never write a secret's value or a cr
 permission above is on that list.*
 
 **Steps in the Portal:**
-1. <step, drafted by manage-roles-permissions>
+1. <step, drafted by admin-roles-permissions>
 
 ## 4. Folder grants
 <the folder grants table, and the base-folder note>
 
 **Steps in the Portal:**
-1. <step, drafted by manage-roles-permissions>
+1. <step, drafted by admin-roles-permissions>
 
 ## 5. Script settings and secrets
 <the settings and secrets table, and the note on names>

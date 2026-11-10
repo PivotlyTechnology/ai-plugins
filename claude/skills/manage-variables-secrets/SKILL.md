@@ -77,7 +77,7 @@ One screen, three tabs: **Variables**, **Allowed Secrets**, **Allowed Packages**
 | Add an allowed secret | **Add New Allowed Secret** → dialog **Create Allowed Secret** → **Save** | `variable` / `create` |
 | Change an allowed secret | Row menu **⋮ → Edit** → dialog **Edit Allowed Secret** → **Save** | `variable` / `create` |
 
-**Permissions** (§1.4, §3.3): the user must be signed in. The Portal does **not** check permissions before showing the screen or its buttons; a refused action shows as `Request failed with status code 403`. Holding either `variable` / `create` or `variable` / `change` allows both creating and editing a variable; allowed secrets need `variable` / `create`. The Portal sends no tenant or app context, so only the user's platform-scope roles and grants made directly to them or their groups count (§3.3). A claim of `*` matches any object type or action. Getting a missing permission granted is done through roles (the **manage-roles-permissions** skill).
+**Permissions** (§1.4, §3.3): the user must be signed in. The Portal does **not** check permissions before showing the screen or its buttons; a refused action shows as `Request failed with status code 403`. Holding either `variable` / `create` or `variable` / `change` allows both creating and editing a variable; allowed secrets need `variable` / `create`. The Portal sends no tenant or app context, so only the user's platform-scope roles and grants made directly to them or their groups count (§3.3). A claim of `*` matches any object type or action. Getting a missing permission granted is done through roles (the **admin-roles-permissions** skill).
 
 ### What the Portal can't do
 
@@ -238,7 +238,7 @@ Read `references/share-as-pdf.md` before making a PDF or a Markdown handoff of a
 - **Same values** (P3): the spec is built from the draft in the conversation. Asked before there is a draft → the draft and the PDF in one reply.
 - **Requester** (P4): what the user said; otherwise the PDF keeps an empty **Requested by** field. Never ask just for the PDF.
 - **The skill's rules still apply** (P6): every item of "What the Portal can't do" goes in **Not in the Portal**, never as a step; no secret value (P5); no API routes; no invented host.
-- **Where, fallbacks, one script** (P7–P9): in `references/share-as-pdf.md`. The script and that file are the same in `manage-roles-permissions` and `admin-data-access-control`.
+- **Where, fallbacks, one script** (P7–P9): in `references/share-as-pdf.md`. The script and that file are the same in `admin-roles-permissions` and `admin-data-access-control`.
 
 What fills the spec here:
 

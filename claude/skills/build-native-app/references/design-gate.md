@@ -58,7 +58,7 @@ In the build modes the design records who uses the app, and the gate settles it 
 | LLD-1 §9, "Data access per role" | each role's data access, derived from its pages |
 
 **Each role (F40).**
-- A group's role is a new role or an existing one the user names; an existing one's claims are read through `manage-roles-permissions`, and only its own claims count: what it shows through included roles is displayed, never relied on (D-85).
+- A group's role is a new role or an existing one the user names; an existing one's claims are read through `admin-roles-permissions`, and only its own claims count: what it shows through included roles is displayed, never relied on (D-85).
 - Each group gets an `app` role (scope `app`, this app): it opens the app, since opening counts no `tenant` role (P3, `app.md` §10.1).
 - An app that uses a multi-tenant domain also gives each group a `tenant` role, shown side by side with its `app` role: scope `tenant`, bound to the tenant LLD-2 records, shown with the name the user gave "as you gave it: not checked by the skill". It holds the data access for the multi-tenant domains (never on the `app` role, where it would apply to every tenant; resolve shows none of it, so pages read those domains without gating on it, F20) and a copy of the permissions of the calls that carry the tenant (`report.run`, `folder.download` and, for a report with a `data-view` source, `data_view.run`, A-30; `simulator.resolve` and a multi-tenant process-engine action's `action.run` or `simulator.run` and its own permissions; which calls and why: `baked-values.md`, "The tenant", P3). The `app` role keeps every claim, since a plain permission check carries no tenant. Each person in the group gets both, and the app manifest carries `multi_tenant: true` so the Portal's role screens offer tenant roles for the app (F17, `app.md` §6.5.2, D-85, D-96).
 - The `app` role's claims, each `allow`, in four groups: opening the app (`app.resolve`, `app.access`, `app.view`); pages (each `<page_slug>.view`); actions (each action's claim); platform services (`picklist.resolve`, `data_view.run`, `report.run`, `folder.download`, as its pages need them, F18, F30). Never `*.*` or another wildcard claim, which makes its holders platform administrators (`roles-permissions.md` §3.3); a `deny` only where the design names one.
@@ -89,7 +89,7 @@ The gate says, in exactly these words: A role's scope, app and tenant can't be c
 
 **Each data view the app runs** is raised as its own `decision`, in exactly these words: Anyone with `data_view.run` gets every row this view returns, across all tenants, ignoring data access and row rules; masking is the only protection. Its answers: keep it, narrow it with a parameter (which narrows the rows but is not access control, F20), or read the domain directly so data access applies (§10.21, D-80).
 
-This skill creates no role, claim, data group or grant (`manage-roles-permissions` and `admin-data-access-control` read only and draft Portal instructions): an administrator makes them, and the closing summary lists them (F39, F40).
+This skill creates no role, claim, data group or grant (`admin-roles-permissions` and `admin-data-access-control` read only and draft Portal instructions): an administrator makes them, and the closing summary lists them (F39, F40).
 
 ## Typed attributes in LLD-1 §2
 

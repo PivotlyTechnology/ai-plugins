@@ -38,7 +38,7 @@ For a "change" row: **before → after** for every value that changes.
 | 1 | Domains | `<slug>` | publish (manage-domain) | planned / done / failed |
 
 ## 5. You do in the Portal
-- [ ] <role grant or data access step, drafted by manage-roles-permissions / admin-data-access-control>
+- [ ] <role grant or data access step, drafted by admin-roles-permissions / admin-data-access-control>
 
 ## 6. Check script
 | # | Record | Step | Expected | Check call | Result |

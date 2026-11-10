@@ -70,7 +70,7 @@ Phase 0 (F14) and Step 9 (F17, F18) each start, once their plan is shown, with o
 | `manage-event-rule` | event rules created and published in Phase 0 (F14 step 4a) |
 | `manage-connection` | read only: the connections a script uses (F7) |
 | `manage-functional-area` | areas listed, created and published at Step 3 (F42) |
-| `manage-roles-permissions`, `admin-data-access-control` | read only, and the Portal steps for the administrator file (F39, F40); `list_my_claims` also as F42's permission hint |
+| `admin-roles-permissions`, `admin-data-access-control` | read only, and the Portal steps for the administrator file (F39, F40); `list_my_claims` also as F42's permission hint |
 | This skill keeps | what to send and when (F2): intake, the design set, the scaffold source, the build and preview, the folder and upload plan, the manifests' content, the acceptance run and the closing summary (F4, F10, F13, F16, F17, F18, F39) |
 | No skill owns | role and claim grants (`app.resolve`, `app.access`, `app.view`, `<page_slug>.view`, action claims, `report.run`, the files permissions, the `read` grant on "Report Outputs"): a Pivotly administrator, never granted or worked around here (F2); processes (behind `pe_action`) and file sets: existing ones only, each confirmed by the user (F2, F7) |
 

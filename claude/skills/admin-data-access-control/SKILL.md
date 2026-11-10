@@ -96,7 +96,7 @@ Read-only (tool description and §10: every operation is a read with no side eff
 | Property | Type | Used by | Required | Default | Notes |
 |---|---|---|---|---|---|
 | `dataGroupId` | string, full UUID | `list_data_group_grants`, `get_data_group_attribute_exceptions`, `list_data_group_exception_data_sets` | yes for these | | 8-4-4-4-12 hex, any case. From `list_data_groups` `id`. |
-| `roleId` | string, full UUID | `list_role_data_groups` | yes | | Role id; ask the user, or the caller's own roles via `config-item_roles-permissions` (`list_my_roles`) if connected. |
+| `roleId` | string, full UUID | `list_role_data_groups` | yes | | Role id; ask the user, or the caller's own roles via `admin_roles-permissions` (`list_my_roles`) if connected. |
 | `data_set` | string | `get_data_group_attribute_exceptions` | yes | | A published **domain** slug; trimmed and lowercased; data views are not supported (404). |
 | `area` | string | `list_data_group_exception_data_sets`; both effective-access ops | no | | Functional area slug (`fa-…`), exact match. On the exception list at least 1 character when sent; on effective access blank = absent. |
 | `page` | integer ≥ 0 | the four lists | no | `0` | Zero-based. |
@@ -308,7 +308,7 @@ Read `references/share-as-pdf.md` before making a PDF or a Markdown handoff of a
 - **When** (P1): only when the user asks ("share this", "make it a PDF", "send this to my admin"). When the user reports the Portal refused a step, answer it, then offer the PDF in one line, once. Never check the user's permissions first.
 - **Same values** (P3): the spec is built from the draft in the conversation. Asked before there is a draft → the draft and the PDF in one reply.
 - **Requester** (P4): what the user said; otherwise the PDF keeps an empty **Requested by** field. Never ask just for the PDF.
-- **Where, fallbacks, one script** (P7–P9): in `references/share-as-pdf.md`. The script and that file are the same in `manage-roles-permissions` and `manage-variables-secrets`.
+- **Where, fallbacks, one script** (P7–P9): in `references/share-as-pdf.md`. The script and that file are the same in `admin-roles-permissions` and `manage-variables-secrets`.
 
 What fills the spec here:
 

@@ -1,6 +1,6 @@
 ---
-name: manage-roles-permissions
-description: Draft Pivotly roles and the permissions (claims) under them with ready-to-follow Portal steps in one message, turn a draft into a fillable PDF request for someone with Portal access, explain how roles relate to permissions, users, groups, tenants, ACL grants and included roles, and read your own roles and permissions or one role's permissions through the read-only MCP tool config-item_roles-permissions. Use it whenever someone talks about Pivotly roles, permissions, claims or access, even without naming Pivotly, e.g. draft a role for invoice approvers, what permissions should a support agent role have, how do I create a role in the Portal, send this role to my admin as a PDF, what roles do I have, what am I allowed to do, what does this role grant, what is an included role, allow vs deny.
+name: admin-roles-permissions
+description: Draft Pivotly roles and the permissions (claims) under them with ready-to-follow Portal steps in one message, turn a draft into a fillable PDF request for someone with Portal access, explain how roles relate to permissions, users, groups, tenants, ACL grants and included roles, and read your own roles and permissions or one role's permissions through the read-only MCP tool admin_roles-permissions. Use it whenever someone talks about Pivotly roles, permissions, claims or access, even without naming Pivotly, e.g. draft a role for invoice approvers, what permissions should a support agent role have, how do I create a role in the Portal, send this role to my admin as a PDF, what roles do I have, what am I allowed to do, what does this role grant, what is an included role, allow vs deny.
 category: core
 ---
 
@@ -14,13 +14,13 @@ This skill does three things:
 
 1. **Draft** a role and the permissions (claims) it should hold, with the Portal steps to create them, in one complete message.
 2. **Explain** what a role is for and how it relates to permissions, permission codes, users, groups, tenants, ACL grants and included roles.
-3. **Read** the caller's own roles and permissions, or one role's permissions, with the read-only tool `config-item_roles-permissions`.
+3. **Read** the caller's own roles and permissions, or one role's permissions, with the read-only tool `admin_roles-permissions`.
 
-`§` numbers cite the internal Roles & Permissions API reference (revision 2026-10-30). That document is not shipped with this plugin: never tell the user to open it. Everything needed is in this skill.
+`§` numbers cite the internal Roles & Permissions API reference (revision 2026-11-09). That document is not shipped with this plugin: never tell the user to open it. Everything needed is in this skill.
 
 ## Safety policy
 
-- **The tool only reads.** `config-item_roles-permissions` has three read operations and nothing else. Every change (creating a role, adding or removing a permission, including a role, an ACL grant) is made by the user in the Portal. Never claim to have changed anything, and never look for another tool or an API call to make a change.
+- **The tool only reads.** `admin_roles-permissions` has three read operations and nothing else. Every change (creating a role, adding or removing a permission, including a role, an ACL grant) is made by the user in the Portal. Never claim to have changed anything, and never look for another tool or an API call to make a change.
 - **Where the Portal can't do it** (disable or enable a role, erase a group's role, delete a group; §1.1), say so and point the user to a platform administrator. Don't describe API calls instead.
 - **A draft is one message, sent straight away.** No approval round-trip before the steps, no "before you start" permission pre-check, no verify step with the read-only tool afterwards, and no user or group assignment steps in the draft.
 - **No `- [ ]` checklists** anywhere in replies: they can't be ticked in chat and print as raw text inside tables. Use numbered steps and tables.
@@ -178,7 +178,7 @@ What fills the spec here:
 
 In the spec, codes use the `code` style: the draft's backtick rule is about chat and doesn't apply to the PDF. A secret, a token or a password never goes in it (P5).
 
-## Tool: `config-item_roles-permissions`
+## Tool: `admin_roles-permissions`
 
 Read-only (§10 index: no side effects); no confirmation needed. Input `{ operation, args }`; `args` may be omitted (= `{}`). Unknown keys in `args` or at the top level are refused by the tool. Results are the raw API response. The tenant comes from the MCP request's `x-tenant-id` header, which is not a tool input; the tool has no app input.
 
