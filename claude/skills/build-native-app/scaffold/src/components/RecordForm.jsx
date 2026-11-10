@@ -6,6 +6,10 @@ import { validateRecord } from '../pivotly/schema';
 import { loadOptions, picklistOptionsKey } from '../pivotly/options';
 import { lazySource } from '../pivotly/lazyOptions';
 import { LazySelect } from './LazySelect';
+import { GatedButton } from './GatedButton';
+import { NO_PERMISSION } from '../pivotly/access';
+
+const FIELDSET_STYLE = { border: 0, padding: 0, margin: 0, minWidth: 0 };
 
 // Which fields load lazily vs. preloaded:
 //  - a dynamic picklist, an fk, an optionsSource of kind 'domain' → LazySelect: paged, searched on the server
@@ -21,7 +25,12 @@ function optionsKey(f) {
   return ['fieldOptions', f.name];
 }
 
-export function RecordForm({ fields = [], initial = {}, onSubmit, onCancel, submitLabel = 'Save' }) {
+// Permissions (D-100): submitAllowed={false} disables Save with the permission message (no create or update
+// right: the record action is not enabled, or the domain's data access refuses the write, canWrite in
+// access.js); disabled={true} disables the whole form, its fields and Save, with the same message on both (an
+// inline form whose form gate the user lacks, formGate in access.js).
+// busy={true} (a save running) disables Save, so a second click cannot write twice.
+export function RecordForm({ fields = [], initial = {}, onSubmit, onCancel, submitLabel = 'Save', submitAllowed = true, disabled = false, busy = false }) {
   const [values, setValues] = useState(initial);
   const [errors, setErrors] = useState({});
 
@@ -42,11 +51,16 @@ export function RecordForm({ fields = [], initial = {}, onSubmit, onCancel, subm
 
   return (
     <Stack maw={520}>
-      {fields.map((f) => (lazySource(f)
-        ? <LazySelect key={f.name} field={f} required={f.required} value={values[f.name]} error={errors[f.name]} onChange={(v) => set(f.name, v)} />
-        : <Field key={f.name} f={f} value={values[f.name]} error={errors[f.name]} options={opts[f.name]} onChange={(v) => set(f.name, v)} />))}
+      {/* A disabled fieldset disables every input inside it, the stock and the lazy selects alike. */}
+      <fieldset disabled={disabled} style={FIELDSET_STYLE} title={disabled ? NO_PERMISSION : undefined}>
+        <Stack>
+          {fields.map((f) => (lazySource(f)
+            ? <LazySelect key={f.name} field={f} required={f.required} value={values[f.name]} error={errors[f.name]} onChange={(v) => set(f.name, v)} />
+            : <Field key={f.name} f={f} value={values[f.name]} error={errors[f.name]} options={opts[f.name]} onChange={(v) => set(f.name, v)} />))}
+        </Stack>
+      </fieldset>
       <Group>
-        <Button onClick={submit}>{submitLabel}</Button>
+        <GatedButton allowed={submitAllowed && !disabled} disabled={busy} loading={busy} onClick={submit}>{submitLabel}</GatedButton>
         {onCancel && <Button variant="default" onClick={onCancel}>Cancel</Button>}
       </Group>
     </Stack>

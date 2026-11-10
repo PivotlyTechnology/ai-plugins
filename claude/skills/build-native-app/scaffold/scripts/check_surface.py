@@ -34,11 +34,19 @@ What it enforces (structural trace-back — docs govern the data surface):
      every app claim and every page's required_claims and action claims (a missing one is a WARN: the role
      editor would not offer it for the app's roles). The codes of the platform calls the pages make come from
      the design, not from these files, and are not checked here.
+  8. Forms (D-100): a surface page's forms[] entry is { name, kind: page | modal | inline, modes: [create, edit],
+     gated?, page? }; a name is lowercase letters, digits, - or _, unique on its page. A "page" form names a
+     surface detail page ("show_in_menu": false) in page and is never gated (its page's .view gates it); a gated
+     modal or inline form has, for each mode, a route action in its page manifest whose required_claim is
+     <page_slug>-<name>-form.<mode>, listed in app.security.claims (a missing one is a WARN); a route action
+     with such a claim that no gated form declares, a form code on another action type, and two forms of the
+     app producing the same code are ERRORs. Codes are compared across this app's pages only.
 
 Runtime behaviour (the bridge, P4–P5) and the endpoint contract (P6, native-apps.md §10) are NOT checked here — those
 are source-verified against src/pivotly/bridge.js and src/pivotly/api/. This gate only diffs the DATA surface.
 """
 import json
+import re
 import os
 import sys
 
@@ -46,6 +54,17 @@ USAGE = "usage: check_surface.py <surface.json> <app.cfg.json> <app_page.cfg.jso
 KIND_DOMAIN = "domain"
 KIND_VIEW = "view"
 SOURCE_SLUG = "source_slug"
+KEY_KIND = "kind"
+KEY_PAGE = "page"
+KEY_REQUIRED_CLAIM = "required_claim"
+KEY_SHOW_IN_MENU = "show_in_menu"
+KIND_PAGE = "page"
+FORM_KINDS = {KIND_PAGE, "modal", "inline"}
+FORM_NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
+KEY_NAME = "name"
+KEY_GATED = "gated"
+FORM_MODES = {"create", "edit"}
+FORM_GATE_SUFFIXES = ("-form.create", "-form.edit")
 
 
 def safe_json_path(path, root):
@@ -109,7 +128,7 @@ def check_data_refs(slug, sp, pc, errors, confirm):
     """3. Every domain / view the surface page reads or writes is wired in its app_page data[]."""
     dom, src = data_slugs(pc)
     for r in (sp.get("reads") or []) + (sp.get("writes") or []):
-        kind = r.get("kind", KIND_DOMAIN)
+        kind = r.get(KEY_KIND, KIND_DOMAIN)
         slug_ref = r.get("slug") or r.get(KIND_DOMAIN)
         if not slug_ref:
             continue
@@ -156,7 +175,7 @@ def check_shell(surface, app, app_claims, result):
     reads = [r for r in (shell.get("reads") or []) if isinstance(r, dict)]
     declared = {}
     for r in reads:
-        kind, slug = r.get("kind", KIND_DOMAIN), r.get("slug")
+        kind, slug = r.get(KEY_KIND, KIND_DOMAIN), r.get("slug")
         if kind not in (KIND_DOMAIN, KIND_VIEW) or not slug:
             errors.append(f"[shell] shell.reads entry {r} is not {{ kind: domain | view, slug }}.")
             continue
@@ -199,16 +218,100 @@ def check_detail_pages(surface_pages, app, errors):
         route = routes.get(slug)
         if route is None:
             continue
-        detail = sp.get("show_in_menu") is False
-        hidden = route.get("show_in_menu") is False
+        detail = sp.get(KEY_SHOW_IN_MENU) is False
+        hidden = route.get(KEY_SHOW_IN_MENU) is False
         if detail and not hidden:
             errors.append(f"[page] '{slug}' is a detail page (surface show_in_menu false) but app.pages[] shows it in the menu; set its show_in_menu to false.")
         elif hidden and not detail:
             errors.append(f"[page] app.pages[] hides '{slug}' from the menu but surface.json does not mark it as a detail page (\"show_in_menu\": false).")
 
 
+def form_problem(form, surface_pages):
+    """Why a forms[] entry is malformed, or None (every value type-checked before use)."""
+    if not isinstance(form, dict) or not isinstance(form.get(KEY_NAME), str) or not FORM_NAME.fullmatch(form[KEY_NAME]):
+        return "needs a name of lowercase letters, digits, - or _, starting with a letter or digit"
+    kind = form.get(KEY_KIND)
+    if not isinstance(kind, str) or kind not in FORM_KINDS:
+        return "has no kind page, modal or inline"
+    modes = form.get("modes")
+    if not isinstance(modes, list) or not modes or not all(isinstance(m, str) and m in FORM_MODES for m in modes):
+        return "needs modes, one or both of create and edit"
+    if KEY_GATED in form and not isinstance(form[KEY_GATED], bool):
+        return "has a gated that is not true or false"
+    if kind != KIND_PAGE:
+        return None
+    if form.get(KEY_GATED) is True:
+        return "is a page form marked gated: a form page is gated by its own <page_slug>.view, so drop gated"
+    page = form.get(KEY_PAGE)
+    target = surface_pages.get(page) if isinstance(page, str) else None
+    if not isinstance(target, dict) or target.get(KEY_SHOW_IN_MENU) is not False:
+        return "is a page form whose page is not a surface detail page (\"show_in_menu\": false)"
+    return None
+
+
+def form_gate_actions(pc):
+    """The page manifest's actions whose required_claim is a form code, as (action_type, claim)."""
+    out = []
+    for a in ((pc or {}).get("actions") or []):
+        claim = a.get(KEY_REQUIRED_CLAIM) if isinstance(a, dict) else None
+        if isinstance(claim, str) and claim.endswith(FORM_GATE_SUFFIXES):
+            out.append((a.get("action_type"), claim))
+    return out
+
+
+def declared_gates(slug, sp, ctx):
+    """The form codes a surface page's gated modal or inline forms need; reports malformed and repeated forms."""
+    surface_pages, errors, _warns, owners = ctx
+    forms = sp.get("forms", [])
+    if not isinstance(forms, list):
+        errors.append(f"[form] page '{slug}' forms is not a list.")
+        return set()
+    expected, names = set(), set()
+    for form in forms:
+        problem = form_problem(form, surface_pages)
+        if problem:
+            errors.append(f"[form] page '{slug}' forms[] entry {form} {problem}.")
+            continue
+        if form[KEY_NAME] in names:
+            errors.append(f"[form] page '{slug}' declares the form '{form[KEY_NAME]}' twice: names are unique on a page.")
+        names.add(form[KEY_NAME])
+        if form[KEY_KIND] != KIND_PAGE and form.get(KEY_GATED) is True:
+            for mode in form["modes"]:
+                claim = f"{slug}-{form[KEY_NAME]}-form.{mode}"
+                expected.add(claim)
+                owners.setdefault(claim, set()).add((slug, form[KEY_NAME]))
+    return expected
+
+
+def check_forms(slug, sp, pc, app_claims, ctx):
+    """8. One surface page's forms against its manifest's route form gates (D-100)."""
+    errors, warns = ctx[1], ctx[2]
+    expected = declared_gates(slug, sp, ctx)
+    if pc is None:
+        return
+    gates = form_gate_actions(pc)
+    for action_type, claim in gates:
+        if action_type != "route":
+            errors.append(f"[form] page '{slug}' manifest gates '{claim}' with action_type '{action_type}': a form gate is a route action.")
+    present = {claim for action_type, claim in gates if action_type == "route"}
+    for claim in sorted(expected - present):
+        errors.append(f"[form] page '{slug}' declares a gated form needing '{claim}', but its manifest has no route action with that required_claim.")
+    for claim in sorted(present - expected):
+        errors.append(f"[form] page '{slug}' manifest has a route action gating '{claim}' that no gated form in surface.json declares.")
+    for claim in sorted(expected - app_claims):
+        warns.append(f"[form] app.security.claims is missing the form code '{claim}' (F17).")
+
+
+def check_form_collisions(owners, errors):
+    """8. Two forms of the app that produce the same code (a hyphen in a page slug or form name can do it)."""
+    for claim, forms in sorted(owners.items()):
+        if len(forms) > 1:
+            listed = ", ".join(f"page '{p}' form '{n}'" for p, n in sorted(forms))
+            errors.append(f"[form] {listed} all produce the code '{claim}': rename one form.")
+
+
 APP_GATES = ("app.resolve", "app.access", "app.view")
-AUTHORING_CODES = {"app.create", "app.change", "app.delete", "app.list", "app.publish"}
+AUTHORING_CODES = {"app.create", "app.edit", "app.delete", "app.list", "app.publish"}
 
 
 def check_permission_codes(app, pages, app_claims, result):
@@ -230,8 +333,8 @@ def check_permission_codes(app, pages, app_claims, result):
     for pc in pages:
         page_security = pc.get("security") if isinstance(pc.get("security"), dict) else {}
         needed |= set(page_security.get("required_claims") or [])
-        needed |= {a.get("required_claim") for a in (pc.get("actions") or [])
-                   if isinstance(a, dict) and a.get("required_claim")}
+        needed |= {a.get(KEY_REQUIRED_CLAIM) for a in (pc.get("actions") or [])
+                   if isinstance(a, dict) and a.get(KEY_REQUIRED_CLAIM)}
     for code in sorted(needed - codes):
         warns.append(f"[codes] app.security.permission_codes does not list '{code}': the role editor would not "
                      "offer it for the app's roles (D-83).")
@@ -247,7 +350,7 @@ def main(argv):
         surface = load_cfg(argv[1], root)
         app = load_cfg(argv[2], root)
         pages = [load_cfg(p, root) for p in argv[3:]]
-    except ValueError as error:
+    except (OSError, ValueError) as error:
         print("ERROR " + str(error))
         return 2
 
@@ -263,8 +366,11 @@ def main(argv):
 
     check_page_sets(surface_pages, app_page_slugs, app_route_slugs, errors)
     check_detail_pages(surface_pages, app, errors)
+    form_owners = {}
     for slug, sp in surface_pages.items():
         check_page(slug, sp, app_page_slugs.get(slug), app_claims, (errors, warns, confirm))
+        check_forms(slug, sp, app_page_slugs.get(slug), app_claims, (surface_pages, errors, warns, form_owners))
+    check_form_collisions(form_owners, errors)
     shell_domains = check_shell(surface, app, app_claims, (errors, warns, confirm))
     check_permission_codes(app, pages, app_claims, (errors, warns, confirm))
     if shell_domains:

@@ -59,6 +59,10 @@ def fail(code, message):
     sys.exit(code)
 
 
+def walk_error(error):
+    fail(2, f"FAIL: cannot read the handoff folder: {error}")
+
+
 def within_cwd(path, what):
     """Resolve a command-line path; it must lie inside the folder the script runs from, else exit 2."""
     root = os.path.realpath(os.getcwd())
@@ -116,7 +120,7 @@ def table_rows(lines):
 def handoff_files(folder):
     """Every file under the handoff folder, as a forward-slash path relative to it (hidden and OS files skipped)."""
     out = set()
-    for here, dirs, files in os.walk(folder):
+    for here, dirs, files in os.walk(folder, onerror=walk_error):
         dirs[:] = [d for d in dirs if not d.startswith(".") and d not in SKIPPED_NAMES]
         for name in files:
             if name.startswith(".") or name in SKIPPED_NAMES:
@@ -264,8 +268,11 @@ def main():
     folder = within_cwd(a.handoff, "handoff folder")
     if not os.path.isfile(td) or not os.path.isdir(folder):
         fail(2, "FAIL: give the Technical Design file and the handoff folder (unpacked).")
-    with open(td, encoding=ENCODING) as fh:
-        lines = fh.read().splitlines()
+    try:
+        with open(td, encoding=ENCODING) as fh:
+            lines = fh.read().splitlines()
+    except (OSError, ValueError) as error:
+        fail(2, f"FAIL: cannot read the Technical Design {td}: {error}")
     problems = []
     shots = check_handoff_table(lines, folder, problems)
     mapped, waiting = check_fidelity_map(lines, problems, a.pending)

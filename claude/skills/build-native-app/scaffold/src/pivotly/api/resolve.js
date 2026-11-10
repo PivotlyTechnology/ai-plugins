@@ -1,4 +1,4 @@
-// App and app-page resolution, documented with the app and app-page references (native-apps §13 rows 5–6).
+// App and app-page resolution, documented with the app and app-page references (native-apps §13 rows 3–4).
 // The shell uses resolveApp for the visible pages, its claims and the data access of its own data sources
 // (shellData.js); a page uses resolvePage for its own data access and actions. The app slug is the baked
 // one.

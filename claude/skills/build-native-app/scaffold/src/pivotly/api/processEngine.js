@@ -46,7 +46,7 @@ export async function resolveProcessSpec(domain, recordId, { stageAttribute, deb
 
 /**
  * POST /v3/process-engine/{domain}/action/{recordId}, body { action_slug!, caller_state?, override_notes?,
- * context?, dry_run?, version_token? }. Claims: action.run or simulator.run. Updates the record unless
+ * context?, dry_run?, version_token? }. Claims: action.execute or simulator.execute. Updates the record unless
  * dryRun is true; data is {} then (re-resolve to read the new state). Never retried automatically. A refusal
  * throws a PivotlyError whose `reason` is the §10.20 reason (and `detail` the save's text for persist_failed).
  */

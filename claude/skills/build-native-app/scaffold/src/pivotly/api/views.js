@@ -1,4 +1,4 @@
-// Published data views (native-apps reference §10.21). Claim: data_view.run.
+// Published data views (native-apps reference §10.21). Claim: data_view.execute.
 // The view returns ALL its rows in one response: there is no paging, limit or column metadata, and every
 // query parameter is ignored. Page a long result through the view's own parameters, or page it in the UI.
 // Rows are not filtered by X-App-Slug / X-Tenant-Id.

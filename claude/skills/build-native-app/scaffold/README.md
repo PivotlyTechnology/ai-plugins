@@ -38,6 +38,10 @@ verifies the single-file build, and hands `dist/index.html` over for upload.
   `show_in_menu: false` is a detail page, opened only that way (`components/PageNotice.jsx`: "You don't have
   access to this page", "Choose a record first");
   `components/ConfirmDialog.jsx` replaces the blocked `window.confirm`.
+- `pivotly/access.js` and `components/GatedButton.jsx` — permission gating (D-100): opening a form (its page's
+  visibility, or a gated form's `route` action) and saving or deleting (the record action and the domain's data
+  access) are checked apart, when the page loads; a control the user may not use is disabled with "You don't
+  have permission to perform this action.", the same message a write refused by data access or row rules shows.
 - `components/TypedInput.jsx` — the input for one field by its kind (date, time, date-time, integer, decimal,
   currency, percentage, yes/no, tags, JSON, text), from its `type`, its `input` (a typed value stored as text) or
   its `format`; the stock form uses it, and page code uses it for every typed field, styled to match the design

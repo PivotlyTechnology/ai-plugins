@@ -1,16 +1,16 @@
 // Published reports (native-apps reference §10.17 run, §10.18 run status, §10.6 file download).
-// Claims: report.run (run and status); folder.download plus a read grant on the platform's "Report Outputs"
-// folder (§10.17) to download a PDF (§10.6; folder grants §3.3, levels §7.2). The app uses only `html`
+// Claims: report.execute (run and status); folder.download plus a read grant on the platform's "Report Outputs"
+// folder (§10.17) to download a PDF (§10.6; folder grants §3.4, levels §7.2). The app uses only `html`
 // reports: one published with output `html` for the preview (its htmlContent comes back inline, nothing is
 // stored) and one with output `pdf` for the download (every run stores a new file in "Report Outputs" and
 // returns its downloadUrl). An `interactive` report is never offered as a PDF: that output is rendered from
-// the report's saved definition, not from the published snapshot the other outputs use (§10.17, §14).
+// the report's saved definition, not from the published snapshot the other outputs use (§10.17; D-101).
 // Reports run as the signed-in user. The run, its status reads and the file download all carry the baked
-// tenant as X-Tenant-Id (the run's tenant, P3), so report.run and folder.download are checked in that tenant's
+// tenant as X-Tenant-Id (the run's tenant, P3), so report.execute and folder.download are checked in that tenant's
 // context on every call and the tenant role holds them; X-App-Slug only scopes the permission. A default
 // written with a macro ({{userId}}, {{tenantId}}, {{now}}, the date macros) is computed once per report
 // version and UTC day by each server process, so pass those parameters explicitly (§10.17). In wait mode a
-// failed data source, context or storage step answers a generic 500 that carries no execution id (§14).
+// failed data source, context or storage step answers a generic 500 that carries no execution id (§14.41).
 // A run is a start: never inside useQuery, never repeated automatically.
 import { post, get, fetchRaw, seg, isPreview, responseError, PivotlyError } from '../bridge';
 import { tenantHeaders } from '../config';
@@ -112,7 +112,7 @@ export async function downloadReportFile(downloadUrl, { title = 'Report' } = {})
 }
 
 /**
- * What a failed report call means for the user, from the PivotlyError: 'no-permission' (no report.run, or
+ * What a failed report call means for the user, from the PivotlyError: 'no-permission' (no report.execute, or
  * no folder.download for the file), 'no-folder-access' (no read grant on "Report Outputs"), 'parameters'
  * (with the parameter errors), 'not-published', 'not-recorded' (the run cannot be polled), or 'failed'
  * (anything else; the message says why).

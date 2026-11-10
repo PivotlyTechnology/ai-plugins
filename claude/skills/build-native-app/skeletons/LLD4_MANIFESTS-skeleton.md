@@ -63,8 +63,8 @@ then confirms these manifests match the built surface.
 - **security.permission_codes[]:** always present and never empty (the app tool refuses it otherwise). One
   `{ code, object, action, description }` per code someone needs to use the app: `app.resolve`,
   `app.access`, `app.view`, every claim above and the permission each call the pages make requires (for
-  example `data_view.run`, `report.run`, `folder.download`, `picklist.resolve`; for each process-engine action
-  `action.run` or `simulator.run` and the action's own permissions; `simulator.resolve` or `simulator.view` when a
+  example `data_view.execute`, `report.execute`, `folder.download`, `picklist.resolve`; for each process-engine action
+  `action.execute` or `simulator.execute` and the action's own permissions; `simulator.resolve` or `simulator.view` when a
   page resolves a process), each once, with a plain description. It is what the role editor offers for the
   app's own roles, `app` and `tenant` alike, so a tenant role's codes come from it too; it grants nothing (F17,
   D-83, D-85).
@@ -83,11 +83,12 @@ One subsection per page:
 - **data[]** — DataSource per source: `source_type:"domain"` uses `domain`; `view`/`file_set` uses
   `source_slug`. No duplicates on `(source_type, domain/source_slug)`.
 - **actions[]** — each keyed by `action_key` (unique, `app-page.md` §6.5), with `action_type`, target `slug` and
-  `required_claim`.
+  `required_claim`. A gated modal or inline form (D-100) adds one `route` action per mode:
+  `open_<form>_form_<mode>`, `slug` the form name, `required_claim` `<page_slug>-<form>-form.create` / `.edit`.
 
 ## 3. Surface declaration link
 Confirm each page here has a matching `surface.json` entry (page_slug · path · required_claims · reads ·
-writes) — this is what `check_surface.py` diffs at Step 7.
+writes · forms) — this is what `check_surface.py` diffs at Step 7.
 
 ## 4. Rules (referenced, not restated)
 Claim grammar (two dot-segments; page self-gate; reject `page.view`), DataSource key selection,
@@ -133,10 +134,11 @@ Per role, its claims (all `allow`; never `*.*` or another wildcard; a `deny` onl
 | Group | Claims | What they unlock |
 |---|---|---|
 | Opening the app | `app.resolve` · `app.access` · `app.view` | open the app |
-| Pages | `<page_slug>.view` …, a detail page's beside the page that opens it: `<detail_slug>.view` (opened from <page>) | <pages>; a role with a page also has the detail pages it opens (F40) |
+| Pages | `<page_slug>.view` …, a detail page's beside the page that opens it: `<detail_slug>.view` (opened from <page>) | <pages>; a role with a page also has the detail pages it opens, except a form page, which it has only when the design grants it (F40, D-100) |
+| Forms | `<page_slug>-<form>-form.create` · `<page_slug>-<form>-form.edit` (gated modal or inline forms only) | <forms they open: new, edit> |
 | Actions | `<page_slug>.<action>` … | <actions> |
-| Platform services | `picklist.resolve` · `data_view.run` · `report.run` · `folder.download` (as the pages need them) | <dropdowns, data views, reports> |
-| Calls that carry the tenant (`tenant` role, P3) | `report.run` and `folder.download` (the PDF), plus `data_view.run` for a report with a `data-view` source (A-30) · `simulator.resolve`, and a multi-tenant process-engine action's `action.run` or `simulator.run` and its own claims | <reports, actions on that tenant's records> |
+| Platform services | `picklist.resolve` · `data_view.execute` · `report.execute` · `folder.download` (as the pages need them) | <dropdowns, data views, reports> |
+| Calls that carry the tenant (`tenant` role, P3) | `report.execute` and `folder.download` (the PDF), plus `data_view.execute` for a report with a `data-view` source (A-30) · `simulator.resolve`, and a multi-tenant process-engine action's `action.execute` or `simulator.execute` and its own claims | <reports, actions on that tenant's records> |
 
 Folder grants on a role (for example `read` on "Report Outputs") are listed here too, one line per folder.
 

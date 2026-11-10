@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Alert, Button, Group, Stack, Text } from '@mantine/core';
+import { Alert, Group, Stack, Text } from '@mantine/core';
 import { useMutation } from '@tanstack/react-query';
 import { runReport, downloadReportFile, reportProblem } from '../pivotly/api/reports';
 import { saveBlob } from '../pivotly/api/attachments';
+import { GatedButton } from './GatedButton';
 
 // A published report's HTML preview and its PDF download (native-apps reference §10.17, §10.6).
 //   previewSlug  an `html` report with output `html`: its htmlContent is shown in a sandboxed frame (no
@@ -10,6 +11,8 @@ import { saveBlob } from '../pivotly/api/attachments';
 //   pdfSlug      the same template as an `html` report with output `pdf`: each download runs it, which
 //                stores a new file in "Report Outputs", then downloads that file
 //   parameters   the report parameters, sent as they are; pass {{userId}}-style values explicitly
+//   allowed      false when checkMyPermission('report.execute') returns false: both buttons are shown
+//                disabled with the permission message, never hidden (GatedButton, D-100); default true
 // Each button is one run (a start: never repeated automatically). Either slug may be omitted.
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -18,8 +21,8 @@ function problemText(error, action) {
   switch (p.kind) {
     case 'no-permission':
       return action === 'download'
-        ? 'You do not have permission to run this report or to download report files. Ask a Pivotly administrator for report.run and folder.download.'
-        : 'You do not have permission to run this report. Ask a Pivotly administrator for report.run.';
+        ? 'You do not have permission to run this report or to download report files. Ask a Pivotly administrator for report.execute and folder.download.'
+        : 'You do not have permission to run this report. Ask a Pivotly administrator for report.execute.';
     case 'no-folder-access':
       return 'The PDF was created, but you cannot open the shared Report Outputs folder. Ask a Pivotly administrator to give you read access to it.';
     case 'parameters':
@@ -31,7 +34,7 @@ function problemText(error, action) {
   }
 }
 
-export function ReportView({ title = 'Report', previewSlug, pdfSlug, parameters = {}, fileName, height = 600 }) {
+export function ReportView({ title = 'Report', previewSlug, pdfSlug, parameters = {}, fileName, height = 600, allowed = true }) {
   const [html, setHtml] = useState(null);
   const [warnings, setWarnings] = useState([]);
 
@@ -57,8 +60,8 @@ export function ReportView({ title = 'Report', previewSlug, pdfSlug, parameters 
   return (
     <Stack gap="sm">
       <Group gap="sm">
-        {previewSlug && <Button variant="light" onClick={() => preview.mutate()} loading={preview.isPending}>Preview</Button>}
-        {pdfSlug && <Button variant="default" onClick={() => download.mutate()} loading={download.isPending}>Download PDF</Button>}
+        {previewSlug && <GatedButton allowed={allowed} variant="light" onClick={() => preview.mutate()} loading={preview.isPending}>Preview</GatedButton>}
+        {pdfSlug && <GatedButton allowed={allowed} variant="default" onClick={() => download.mutate()} loading={download.isPending}>Download PDF</GatedButton>}
       </Group>
       {preview.isError && <Alert color="red" title="The preview did not run">{problemText(preview.error, 'preview')}</Alert>}
       {download.isError && <Alert color="red" title="The PDF was not downloaded">{problemText(download.error, 'download')}</Alert>}

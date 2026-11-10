@@ -45,8 +45,11 @@ create / edit / delete / search / filter. This is the guide half — concrete en
 follow it.
 
 ## 8. Trust, safety & governance
-Who can see and do what, in plain terms, tied to the claim model (a user only sees a page and its actions
-if they have the matching permission). Reference the claim vocabulary in the TD / LLD-0, don't restate it.
+Who can see and do what, in plain terms, tied to the claim model (a user sees a page only with its
+permission; an action or form they may not use stays on screen, disabled). Reference the claim vocabulary in the TD / LLD-0, don't restate it.
+A button or form the user may not use stays on screen, disabled, with "You don't have permission to perform
+this action." Opening a form and saving it are separate rights: someone may open a form and find Save disabled
+(D-100).
 
 ### Who uses the app
 One row per group of people, in plain words; the role, its claims and its data access are in LLD-4 §7 and
@@ -54,7 +57,7 @@ LLD-1 §9 (F40). Settled with the user at the design gate.
 
 | Group of people | What they do in the app | Role that gives it |
 |---|---|---|
-| <for example "Delivery team"> | <the pages they open, each detail page beside the page that opens it ("Orders, and from it Order detail"), and the actions they use, in plain words> | <role name> |
+| <for example "Delivery team"> | <the pages they open, each detail page beside the page that opens it ("Orders, and from it Order detail"), the forms they open (new, edit or both) and the actions they use, in plain words> | <role name> |
 
 ## 9. Boundaries & assumptions
 What the app deliberately does not do, and what it assumes is already in place.

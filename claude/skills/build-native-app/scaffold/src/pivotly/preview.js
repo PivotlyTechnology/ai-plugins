@@ -9,7 +9,10 @@
 //                                 sample row, { mode: 'new' }, …): verify's render walk opens it with them
 //   pages[<page_slug>]            what that page's resolve returns, and only that: { page: { identity,
 //                                 actions[] as authored }, data_access[], actions[] as evaluated ({ enabled,
-//                                 action_key }) }; a page without an entry shows a stock sample page
+//                                 action_key }) }; a page without an entry shows a stock sample page. A
+//                                 domain's data_access entry carries create / update / delete, and a gated
+//                                 form its route actions (D-100): set one false, or an action's enabled
+//                                 false, to preview a disabled button and its permission message
 //   rows[<domain or view slug>]   sample rows for every domain the pages read and every data view they run;
 //                                 rows.default is the fallback for a slug without its own rows. Build a
 //                                 domain's rows from its page's specs, rowsFor('<page_slug>'), so they
@@ -76,7 +79,7 @@ export const PREVIEW = {
           { slug: 'sample_domain', action_key: 'delete_record', action_type: 'record_delete', required_claim: 'sample_domain.delete' },
         ],
       },
-      data_access: [{ source_type: 'domain', domain: 'sample_domain', system: 'core', read: true, create: true, update: true, delete: true, read_attributes: SAMPLE_COLUMNS.map((f) => f.name) }],
+      data_access: [{ source_type: 'domain', domain: 'sample_domain', system: 'core', read: true, create: true, update: true, delete: true, read_attributes: SAMPLE_COLUMNS.map((f) => f.name), write_attributes: SAMPLE_COLUMNS.map((f) => f.name) }],
       actions: [
         { enabled: true, action_key: 'add_record' },
         { enabled: true, action_key: 'edit_record' },

@@ -1,6 +1,6 @@
-// Saved prompts (native-apps reference §10.1 invoke, §10.2 run status). Claim: prompt.run.
+// Saved prompts (native-apps reference §10.1 invoke, §10.2 run status). Claim: prompt.execute.
 // Each accepted invoke is a new AI model call (with its cost); it is never retried automatically.
-// Run replies are raw objects, not the standard envelope (§4, §4.3); a request refused before the run is queued
+// Run replies are raw objects, not the standard envelope (§4, §4.2); a request refused before the run is queued
 // (for example a 400 for a missing variable) is a standard error envelope.
 import { post, get, seg, isPreview } from '../bridge';
 import { pollUntil } from './poll';

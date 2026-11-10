@@ -1,306 +1,396 @@
-# Data layer: hooks, reads, writes, options and reports
+# Data layer
 
-How page code reads and writes Pivotly data through the scaffold's `src/pivotly/`. The rules are F20 (K-09)
-unless another id or § is named. Call shapes, claims and the async starts are in `endpoints.md`, "Endpoint and
-helper index" and "Async starts"; headers, envelopes and errors in `runtime-contract.md`, "Request rules".
+How page code reads and writes Pivotly data through the scaffold (`src/pivotly/`), and what the stock components (`RecordCrud`, `RecordForm`, `GenericPage`, `LazySelect`, `ReportView`) already do (F20, K-09).
 
-## Hooks, query keys and stale times
+## Hooks, keys and stale times
 
-Pages fetch through these hooks, or through inline `useQuery` / `useMutation` over the `api/` helpers; never a
-global store that loads whole domains (F20, K-09).
+Pages fetch through the hooks in `src/pivotly/hooks.js`, or an inline `useQuery` / `useMutation` over the `api/` helpers (F20, K-09).
 
-| Hook (file) | Query key | Stale time |
-|---|---|---|
-| `useDomainList(domain, params, opts)` (`hooks.js`) | `['records', domain, system, page, pageSize, filters ?? null, rest]` | 30 s |
-| `useView(slug, parameters, options, opts)` (`hooks.js`) | `['view', slug, parameters]` | 30 s; 60 s with `options.aggregation: true` |
-| `usePicklist(slug, picklistSpec, opts)` (`hooks.js`) | `picklistKey` (`options.js`): `['pklOptions', slug]`; `'resolve'` added for a `dynamic` or `searchable` flag; `['pklOptions', slug, parameters, search]` once parameters or a search are set (empty parameters count as none) | 5 min |
-| `useFkLabels(fkField, ids, opts)` (`hooks.js`) | `['fkLabels', target domain, system, valueField, labelField, ids]` (`system` `core`, `valueField` `id` by default; the ids sorted and joined) | 2 min |
-| `useRecordWrite(domain, { system, onSuccess })` (`hooks.js`) | a mutation; invalidates `['records', domain, system]` | — |
-| `useLazyOptions(source, search)` (`lazyOptions.js`, re-exported from `hooks.js`) | `['lazyOptions', …source, search]` | 1 min |
-| `useOptionLabels(source, values)` (same) | `['optionLabels', …source, values]` | 5 min |
-| `useShellDomainList` / `useShellView` (`shellData.js`, layout only) | as `useDomainList` / `useView`, plus `allowed` | as those |
-| `usePivotly()` (`PivotlyProvider.jsx`) | no query: the shell state (bridge status, the resolved app, claims, data access, actions, `retry`) | — |
-| `useMe()` (`src/pivotly/useMe.js`) | no query: `{ loading, me, notInIam, error }`, the signed-in user, used by the default layout for the user's name and otherwise only when the design shows or uses that user (P8) | — |
+| Hook | Module | Query key | Stale time |
+|---|---|---|---|
+| `useDomainList(domain, params, opts)` | `hooks.js` | `['records', domain, system, page, pageSize, filters, rest]` | 30 s |
+| `useView(slug, parameters, options, opts)` | `hooks.js` | `['view', slug, parameters]` | 30 s; 60 s with `options.aggregation: true` |
+| `usePicklist(slug, picklistSpec, opts)` | `hooks.js` | `picklistKey` (`src/pivotly/options.js`): see "Picklists: static and dynamic" below | 5 min |
+| `useFkLabels(fkField, ids, opts)` | `hooks.js` | `['fkLabels', targetDomain, system, valueField, labelField, ids]` | 2 min |
+| `useRecordWrite(domain, { system, onSuccess })` | `hooks.js` | a mutation; on success it invalidates `['records', domain, system]` | — |
+| `useLazyOptions(source, search)` | `lazyOptions.js`, re-exported from `hooks.js` | `['lazyOptions', …source, search]` | 1 min |
+| `useOptionLabels(source, values)` | `lazyOptions.js`, re-exported from `hooks.js` | `['optionLabels', …source, values]` | 5 min |
+| `useShellDomainList` / `useShellView` | `shellData.js` | as `useDomainList` / `useView`, plus `allowed` | as those |
+| `usePivotly()` | `PivotlyProvider.jsx` | no query: the shell state (connection status, the resolved `app`, `claims`, `dataAccess`, `actions`, `retry`) | — |
+| `useMe()` | `src/pivotly/useMe.js` | no query: `{ loading, me, notInIam, error }` | — |
 
-What is shared, and what is not (F20, F36, D-30; `hooks.js`):
+`usePivotly()` and `useMe()` hold no domain data (F20). `useMe()` is called by the default layout for the user's name and otherwise only when the design shows or uses the signed-in user; identity comes from `/me`, never from decoding the token (P8, §10.15).
 
-- Static picklist options share their cache entries with the stock table (`RecordCrud`) and form (`RecordForm`): the same key (`picklistKey`) and 5 min.
-- A dynamic picklist's options are keyed by `useLazyOptions`, its labels by the label lookup (F36); the stock table keeps those labels under its own key (see "Lazy option lists" below).
-- FK labels share their entry with the stock table: the same key parts, 2 min.
-- A record list does not: `RecordCrud` keys its own with its applied search text, `['records', domain, system, page, pageSize, applied]`, with a 15 s stale time; `useDomainList` uses 30 s. Every write refreshes both through the same `['records', domain, system]` invalidation.
-- The stock form keys a preloaded list that is not a picklist `['fieldOptions', name]` (5 min, `RecordForm.jsx`).
+What shares a cache entry with the stock components (`hooks.js`, F20, F36):
 
-The query client (`src/main.jsx`) defaults to a 30 s stale time, keeps unused entries 5 min, does not refetch
-on window focus, never retries a 4xx and retries a 5xx or a network error once (K-09).
+| Data | Shared with the stock table and form? |
+|---|---|
+| Static picklist options | Yes: `usePicklist` keys them as `RecordCrud` and `RecordForm` do (`picklistKey`), so a plain static picklist is one fetch for all three (D-30) |
+| A dynamic picklist's options and labels | No: keyed by `useLazyOptions` and the label lookup (`useOptionLabels`); the stock table keeps its own label key (F36) |
+| FK labels | Yes, with the stock table (`useFkLabels` builds the same key) |
+| A record list | No: `RecordCrud` keys its own with its search text and a 15 s stale time; `useDomainList` 30 s |
+
+Every write refreshes both kinds of record list through the same `['records', domain, system]` invalidation (`hooks.js`).
 
 ## What a write refreshes
 
-- `useRecordWrite` invalidates only its own query family, `['records', domain, system]`, never a blanket refetch. Views and FK labels stay stale with their cached data: when the page shows them, invalidate their keys in `onSuccess` (F20).
-- A failed write through `useRecordWrite` rejects with a `PivotlyError` (status, code and body kept), so `onError` and the mutation's error state see it, and lists refresh only after a write that succeeded. `coreDataWrite` itself answers `{ ok: false, … }` instead of throwing, so code that calls it directly checks `ok` (F20).
-- A write answered with `meta.skipped` wrote nothing (§10.3: for example no sent attribute matches the domain, the values equal the stored ones, or the record is already deleted). It is reported as not saved, with the platform's message: `coreDataWrite` answers `ok: false`, `skipped: true`, code `SKIPPED` and the error "Nothing was saved: <message>" ("Nothing was saved." when there is none); `useRecordWrite` then rejects, and `RecordCrud` keeps its form open or reports the delete as not done (D-94).
-- A queued write (202 with `meta.tx_id`) refreshes the lists before it has run: follow it with `followTransaction` (claim `transaction.view`) and invalidate again when it completes (§10.3, §10.5). A `staged` transaction is never run by this API: following stops there and returns it as is (§10.5).
+- `useRecordWrite(domain)` invalidates only `['records', domain, system]`, never a blanket refetch, and only after a write that succeeded; a failed write rejects with a `PivotlyError` (status, code and body kept), so `onError` and the mutation's error state see it (F20, K-09).
+- What stays stale: views, FK labels, picklist options, lazy option pages and option labels keep their cached data. When the page shows them, invalidate their keys in `onSuccess` (F20).
+- `coreDataWrite` itself answers `{ ok: false, … }` instead of throwing: code that calls it directly checks `ok` (F20).
+- A write answered with `meta.skipped: true` (HTTP 201: nothing was written, for example "skipping because no writeable columns were being set") is reported as not saved: `coreDataWrite` returns `ok: false`, `skipped: true`, code `SKIPPED`, and `error` "Nothing was saved: " followed by the platform's message; `useRecordWrite` rejects with it (§10.3, D-94). Never show it as saved.
+- A queued write (202 with `meta.tx_id`) refreshes the lists before it has run: follow it with `followTransaction(tx_id)` (claim `transaction.view`) and invalidate again when it completes (§10.3, §10.5, F20).
+- A refused write shows the permission sentence: see "Permission gating" below.
 
-## Search text in `like`
+```jsx
+import { Alert, Button } from '@mantine/core';
+import { useRecordWrite } from '../pivotly/hooks';
+import { writeErrorText } from '../pivotly/access';
 
-A search is sent as a `like` filter, and `like` reads `*`, `?`, `%` and `_` as wildcards, also when the user
-types them: a typed `%` matches any text and `_` any one character (§5.4). The stock table searches its
-`searchField` with `{ like: '*<text>*' }` (F20).
+export function CloseOrder({ orderId }) {
+  const write = useRecordWrite('order');
+  const close = () => write.mutate({ parameters: { operation: 'update', core_record_id: orderId }, data: { status: 'closed' } });
+  return (
+    <>
+      <Button onClick={close} loading={write.isPending}>Close order</Button>
+      {write.isError && <Alert color="red">{writeErrorText(write.error, 'The order was not saved.')}</Alert>}
+    </>
+  );
+}
+```
 
-## Start calls stay outside queries
+## Wildcards and cached access
 
-`runWorkflow`, `runScript`, `invokePrompt`, `runProcessAction`, `runReport`, `startReport` and writes run from
-an event handler or a `useMutation`, never inside `useQuery`: queries are retried and refetched, and no start
-has an idempotency key, so a repeat is a second run (§10 intro table, F20).
+- Search text sent in a `like` filter reads `*`, `?`, `%` and `_` as wildcards, also when the user types them (§10.4, §7.4). The stock search sends `{ like: '*<text>*' }`.
+- A plain string filter value holding `*` or `?` is a pattern too (`*` any run of characters, `?` one character), and no escape is documented (§10.4): a value the user types into an equality filter can match more than itself.
+- A data-access decision is cached for up to 15 minutes, so a changed grant can take up to 15 minutes to apply (§10 intro table, §10.4).
 
-## On-demand loading and the shell rule
+## Start calls
 
-- Each page loads its own data on demand, when it is shown; the shell (`App.jsx`, `src/shell/`) reads no page data (F20, K-09).
-- What the layout shows comes only from declared shell reads, through `useShellDomainList` / `useShellView`, as `frontend.md`, "The layout (`src/shell/Shell.jsx`)", says (F29, D-54).
-- `verify` fails a file in the shell or router parent that makes domain, view or picklist reads, a `createContext` store that reads domains, and `all: true` passed to `coreDataRead`; it warns on a file above the pages that fans out three or more reads and joins their loading state (F20, K-09). Their opt-outs: see "Exception pragmas" below.
+`runWorkflow`, `runScript`, `invokePrompt`, `runProcessAction`, `runReport`, `startReport` and every write run from an event handler or `useMutation`, never inside `useQuery`: queries are retried and refetched, and no start has an idempotency key, so a repeat is a second run (§10 intro table, F20). Their waits and follow-ups are in `endpoints.md`, "Async starts".
+
+## On-demand loading and the shell
+
+- Each page loads its own data when it mounts; no global store loads whole domains (F20, K-09).
+- The shell reads no page data. Data the layout shows (a list in the menu, counts, totals) is a declared shell read, read only in `src/shell/` through `useShellDomainList` / `useShellView`, as `frontend.md`, "The layout (`src/shell/Shell.jsx`)", says (F29, D-54).
 
 ## Paging and bounded reads
 
-Paging, counts and filters follow §5; the default page sizes are F20's:
-
-| Reader | Default page (F20) |
+| Reader | Default page |
 |---|---|
-| `useDomainList`, `coreDataRead` | 100 rows (the scaffold's value; the API's own default is 25, §5.1) |
-| the stock table `RecordCrud` | 25, with 10, 25, 50 or 100 to choose |
-| `GenericPage`'s read-only table (no record actions) | the first 25 rows, unpaged |
+| `useDomainList`, `coreDataRead` | 100 rows (F20) |
+| The stock table `RecordCrud` | 25 rows, with 10, 25, 50 or 100 to choose (F20) |
+| `GenericPage`'s read-only table (no record actions) | the first 25 rows, unpaged (F20) |
 
-- No read is unbounded: Core Data read has no `all` option (unknown parameters are dropped) and its `limit` has no maximum (§10.4, §5.1), so never an `all` and never a very large `limit`. `verify` catches only `all: true` passed to `coreDataRead` (F20).
-- `total` may be null: with `count_mode: none`, or with `estimate` when no estimate could be made; the default `auto` may give an estimate (§5.2). Page on `hasMore`, and show a count only when `total` is a number (F20).
-- The stock table numbers its pages only for an exact count (`meta.count_mode` `exact`); otherwise it shows Previous / Next on `hasMore` and an estimate as "about N" (F20).
-- Data views and picklist values come in one answer, unpaged (§5.5). Aggregations come from a data view (F20).
+- No read is unbounded: Core Data read has no `all` option (unknown parameters are dropped) and its `limit` has no maximum (§10.4), so never an `all` and never a very large `limit`. `verify` catches only `all: true` passed to `coreDataRead` (F20).
+- `total` is null with `count_mode: none`, or with `estimate` when no estimate could be made, and the default `auto` may give an estimate (§10.4): page on `hasMore`, and show a count only when `total` is a number (F20).
+- The stock table numbers its pages only when `meta.count_mode` is `exact`; otherwise it shows Previous / Next on `hasMore`, and an estimate as "about N" (F20, §5).
+- Aggregations come from a data view, never a reduce over raw rows (F20).
 
-## A page's actions
+## Page actions
 
-A page resolve returns each action twice: as authored in `page.actions` (with `action_type`) and as evaluated
-in `actions` (`{ enabled, action_key }`) (`app-page.md` §10.1). Read them through `pageActions(resolved)` from
-`api/resolve.js`, which joins the two by `action_key`, so `action_type` and `enabled` travel together; an
-authored action with no evaluated twin is disabled (F20).
+A page resolve returns each action twice: as authored in `page.actions` (with `action_type`, `slug`, `required_claim`) and as evaluated in `actions` (`{ enabled, action_key }`, `app-page.md` §10.1). Read a page's actions through `pageActions(resolved)` from `src/pivotly/api/resolve.js`, which joins them by `action_key`; an authored action with no evaluated twin gets `enabled: false` (F20). `GenericPage` does this.
 
 ## Server-side search
 
-Search runs on the server (`like`, see "Search text in `like`" above); only small static sets are filtered in
-the browser. A select over a domain or a data view searches and pages on the server too (see "Lazy option
-lists" below) (F20, F36).
+Search is server-side: a `like` with `*` / `?` wildcards on the search field (F20). Only small static sets filter in the browser. `RecordCrud` searches its `searchField` and restarts at page 1; a select over a domain or a data view searches on the server too (see "Lazy option lists" below, F36).
 
 ## Picklists: static and dynamic
 
-| Kind | Marked by | Loads through | Claim |
-|---|---|---|---|
-| static | nothing | `usePicklist`, whole: the published values (`/values`), then resolve when that read fails or is empty | `picklist.view` for the values (§10.22); `picklist.resolve` for resolve (`picklist.md` §3) |
-| dynamic | the `dynamic` flag (`"dynamic": true`) with the `source` it carries from Phase 0: `{ "type" }`, and for `domain_query` also `domain`, `value_attribute` and `label_attribute` | resolve only, paged (see "Lazy option lists" below) | `picklist.resolve` (`picklist.md` §3) |
+- A static picklist loads its published values whole: `usePicklist(slug)` (F20).
+- A dynamic picklist's field spec is marked `"dynamic": true` and carries its `source` from Phase 0 (`{ "type" }`, and for `domain_query` also `domain`, `value_attribute` and `label_attribute`); it loads lazily through resolve only, never through `/values`, since `/values` can keep values left from an earlier static publication (§10.22, F36). In page code it goes through `LazySelect`, `useLazyOptions` and `useOptionLabels`, never `usePicklist` with a search (F20).
+- `usePicklist` keys (`picklistKey`): `['pklOptions', slug]` with no parameters, no search and no `dynamic` (or `searchable`) flag (empty parameters count as none); the flag adds `'resolve'`; parameters or a debounced search term take its place: `['pklOptions', slug, parameters, search]`. So a resolve-only load never shares an entry with a `/values` load, and a parameterized list fetches again when its parameters change (F20).
+- A static picklist whose `/values` read fails or is empty is then resolved, and resolve's failure counts (F20).
 
-- A dynamic picklist loads through resolve only, never through `/values`, which can keep values left from an earlier static publication (§10.22, F20). In page code it goes through `LazySelect`, `useLazyOptions` and `useOptionLabels`, never `usePicklist` with a search (F36).
-- **Load errors:** a load that fails (401, 403, …; for a static picklist, a `/values` read that fails or is empty is then resolved, and resolve's failure counts) puts `usePicklist` in its error state instead of an empty list. `usePicklist` has no fallback; an answered but empty picklist gives no options. The helpers log every failure (F20).
-- **The stock form and table's silent fallback:** only `RecordForm` and `RecordCrud` use a field's `optionsSource`. A picklist field with no options, or whose load failed, falls back to it and shows no error; an `optionsSource` that fails leaves the select empty but usable. The fallback is kept in its own cache entry (`picklistOptionsKey`, D-30), so its options never reach `usePicklist`, which shows its error state (F20).
-- The form's lazy fields never use `optionsSource`: an empty answer shows "No matches", a failed one "The options could not be loaded" (F20, F36). The table's labels do fall back.
-- **A field without an `optionsSource`** is keyed as `usePicklist` keys the same load (`picklistKey`): the table and the form's preloaded select share the entry only with a `usePicklist` call that loads the same way (the same parameters, search and `dynamic` flag); a plain static picklist is one fetch for all three (F20, D-30). Without an `optionsSource` there is no error either: the form's select stays empty and the table shows the raw values. A page that must show a failed load uses `usePicklist` (F20).
+| Load error | What shows |
+|---|---|
+| `usePicklist`, any failure (401, 403, …) | its error state, never an empty list; it has no fallback (F20) |
+| `usePicklist`, answered but empty | no options |
+| Stock form and table, field with an `optionsSource` | silent fallback to the `optionsSource`, no error; a failing `optionsSource` leaves the select empty but usable. The fallback is kept in its own cache entry (`picklistOptionsKey`, D-30), so its options never reach `usePicklist`, which shows its error state |
+| Stock form, lazy field (F36) | never uses `optionsSource`: "No matches" for an empty answer, "The options could not be loaded" for a failed one |
+| Stock table labels | fall back to the `optionsSource` |
+| Field without an `optionsSource` | no error either: the form's select stays empty and the table shows the raw values. A page that must show a failed load uses `usePicklist` |
 
-## FK labels and the fk field shape
+- A picklist field without an `optionsSource` is keyed as `usePicklist` keys the same load: the table and the form's preloaded select share the entry only with a `usePicklist` call that loads the same way (same parameters, search and `dynamic` flag) (F20, D-30).
+- The helpers log every failure (`console.warn` with slug, status and code) (F20).
+- Claims: `picklist.view` for the values (§10.22), and `picklist.resolve` for resolve, a static picklist's resolve fallback included: the resolve that follows when its `/values` read comes back empty or fails, which needs `picklist.resolve` too (`picklist.md` §3).
 
-- An fk field is `{ "fk": { "targetDomain", "valueField", "labelField", "system" } }`; `target_domain` and `domain` are read too (`fkTargetDomain`, F20). `valueField` defaults to `id`, `system` to `core` (`options.js`).
-- Labels come from one filtered read of the target domain for the ids on screen, not one read per row. There is one cache entry per target domain, system, value field, label field and set of ids, shared with the stock table (`useFkLabels`, F20).
-- A failed label read shows the raw ids (`options.js`). In a select, an fk field loads lazily (see "Lazy option lists" below, F36).
+## FK labels
 
-## Tenant on multi-tenant domains
+- An fk field: `{ name, fk: { targetDomain, valueField, labelField, system } }`; `valueField` defaults to `id` and `system` to `core`; `target_domain` and `domain` are also read for the target (F20, `options.js`).
+- Labels come from one filtered read of the target domain for the ids on the page, one cache entry per target domain, system, value field, label field and set of ids, shared with the stock table (`useFkLabels`, F20). A failed lookup shows the raw ids.
+- An fk select pages lazily (see "Lazy option lists" below).
 
-Core Data read and write ignore `X-Tenant-Id` (§10.3, §10.4).
+## Multi-tenant domains
 
-- A domain whose schema has `multi_tenant: true`, or whose FK targets one, is listed in `surface.json` `multi_tenant_domains` (F20).
-- The helpers add `tenant_id` (`DATA_TENANT_ID` from `src/pivotly/config.js`) to every Core Data call on those domains only (F20, P3, D-24); on other domains a tenant would change which roles count and which reference-key generator an insert default uses (`core-data.md` §3.3, §6.7). Page code never passes it: `verify` fails page or layout code that sets `X-Tenant-Id`, uses `tenantHeaders()` or passes `tenant_id` (P3; the check is in `scripts/verify.mjs`).
-- A listed domain with no tenant baked fails the build and `verify` (P15); gap analysis raises it first (F7, D-24).
-- Resolve's `data_access` counts no tenant role, so a domain in `multi_tenant_domains` is read without gating on it, in `GenericPage` and in the shell reads: the read decides (rows, none, or a refusal shown as an error) (F20, F29, F40).
-- Which other calls carry the baked tenant (as `X-Tenant-Id`) and the permission checks for them: `baked-values.md`, "The tenant" (P3).
+- Core Data read and write ignore `X-Tenant-Id` (§10.3, §10.4). A domain whose schema has `multi_tenant: true`, or whose FK targets one, is listed in `surface.json` `multi_tenant_domains`, and the helpers add `tenant_id` to every Core Data call on those domains, and on those only; page code never passes it (F20). On other domains a tenant changes which roles count and which reference-key generator an insert default uses (`core-data.md` §3.3, §6.7, F20).
+- `verify` fails page or layout code that sets `X-Tenant-Id`, uses `tenantHeaders()` or passes `tenant_id` (F20). A listed domain with no tenant baked fails the build and `verify`; gap analysis raises it first (F7, D-24).
+- The baked tenant, when it is baked and which calls carry it: `baked-values.md`, "The tenant" (P3).
+- A domain in `multi_tenant_domains` is read without gating on resolve's `data_access`, which counts no tenant role: `GenericPage` and the shell reads never gate on it, and the read decides (rows, none, or a refusal shown as an error) (F20, F29).
 
 ## Data views
 
-- A view returns every row its query selects, unpaged (`executeView` → `{ rows, total }`); keep a view behind a list small or parameterized (§10.21).
-- Its rows are not filtered by the caller's identity, `X-App-Slug` or `X-Tenant-Id`: it returns them for all tenants, unless the view filters on a parameter. A badge or aggregation shows what the view selects, not what this user may see (§10.21, F20).
-- A parameter narrows the rows but is not access control: `data_view.run` covers every published view with any parameters (§10.21, F20).
+- `executeView(slug, parameters)` (`useView`) returns every row the view selects in one answer, with no paging (§10.21).
+- A view's rows are not filtered by the caller's identity, `X-App-Slug` or `X-Tenant-Id`: it returns every row its query selects, for all tenants, unless the view filters on a parameter (§10.21, F20). A badge or aggregation shows what the view selects, not what this user may see.
+- A parameter narrows the rows but is not access control: `data_view.execute` covers every published view with any parameters (§10.21, F20).
 
-## Record id and Select safety
+## Record ids and selects
 
-- Read rows carry the record id as `id` (a meta column, returned while `force_meta` is on, the default) and have no `core_record_id` (§6.4, §10.4).
-- Write responses carry both, with the same value; updates and deletes send it as `parameters.core_record_id` (§10.3, F20).
-- Select options never carry an undefined value (F20; `options.js` drops them).
+- Read rows carry the record id as `id` (a system column, returned unless a read with `select_cols` sets `force_meta: false`; without `select_cols`, `force_meta` has no effect) and have no `core_record_id` (§6.6, §10.4).
+- Write responses carry both `id` and `core_record_id`, with the same value; updates and deletes send it as `parameters.core_record_id` (§10.3, F20).
+- Select options never carry an undefined value: the option loaders drop them (F20, `options.js`).
 
 ## Attachments
 
-- `listAttachments(domain, coreRecordId, { page, pageSize })` pages with a 0-based `page` and a `pageSize` of 1–100 (default 10); the total is `data.rowCount`, returned as `total` (§5.5, §10.8).
-- A delete with `core_record_id` detaches the record's attachments (and deletes files no longer attached anywhere) before the write runs, and this is not undone when the write fails, is refused or is queued (§10.3; §14, "Partial effects"). A delete confirmation on a record with attachments says so, as `RecordCrud`'s does: "its attachments are detached for good" (F20).
+- `listAttachments(domain, coreRecordId, { page, pageSize })` pages with a 0-based `page` and a `pageSize` of 1–100 (default 10); the total is `data.rowCount`, returned as `total` (§5, §10.8).
+- A delete with `core_record_id` detaches the record's attachments (and deletes files no longer attached anywhere) before the write runs, and this is not undone when the write fails, is refused or is queued (§10.3; §14.21, "Delete and purge side effects"). A delete confirmation on a record with attachments says so (F20); `RecordCrud`'s does.
+- The download takes the list row's `fileId`: see `endpoints.md`, "Endpoint and helper index".
 
 ## Typed inputs and display formatting
 
-- Form inputs and table cells follow the attribute type, named as in `domain.md` §7.5 (`timestamp with time zone`, `time with time zone`, `serial`, …) and mapped in `RecordForm.jsx` (through `TypedInput`) and `format.js` (F20, F41).
-- Any other type (`interval`, `uuid`, network, geometric and range types) gets a text input whose value the write casts; a value that does not cast fails with 400 (§10.3). It is displayed as returned (F20).
-- How each kind is entered and shown: see "The field spec's `input` and `format`" below.
+Form inputs and table display follow the attribute type, named as in `domain.md` §7.5, and mapped in `src/components/TypedInput.jsx` (which `RecordForm.jsx` uses) and `src/pivotly/format.js` (F20, F41):
 
-## GenericPage's field specs and disabled actions
+| `domain.md` §7.5 type | Kind (`fieldKind`) |
+|---|---|
+| `date` | date picker |
+| `timestamp`, `timestamp with time zone` | date-time picker (tested before `time*`) |
+| `time`, `time with time zone` | time input |
+| `integer`, `smallint`, `bigint`, `serial` | integer |
+| `numeric`, `decimal`, `real`, `double precision` | decimal |
+| `money` | currency |
+| `boolean` | checkbox |
+| `text[]` | tags |
+| `jsonb` | JSON |
+| `text` and every other type (`interval`, `uuid`, network, geometric and range types) | text |
 
-- A page with no entry in `src/pages/index.js` renders with `GenericPage`. It takes each page's typed fields and search field (else its first text field) from `src/pivotly/pageFields.json`, in live and preview mode alike; a page that file does not list shows its source's `read_attributes` as text fields (F20, D-49).
-- With a readable domain source and `record_*` actions it shows `RecordCrud`; otherwise a read-only table with every action disabled, each titled as F20 says:
-  - an action that is not a record action: "Non-record action — needs its run endpoint";
-  - a record action on a page with no readable domain source: "Record action — needs a readable domain source on this page".
-- Its `pageFields.json` entry may name `"detailPage"` and `"formPage"` (F31).
+A text-input fallback writes the typed value as is and the write casts it: a value that does not cast fails with 400 (§10.3); it is displayed as returned (F20). Page code uses `TypedInput` for every field whose kind is not text, as `frontend.md`, "Typed fields", says (F41).
+
+## GenericPage's field specs
+
+- A page with no entry in `src/pages/index.js` renders with `GenericPage` (F20).
+- `GenericPage` takes each page's typed fields and search field (else its first text field) from `src/pivotly/pageFields.json`, keyed by `page_slug`, in live and preview mode alike (F20, D-49). An entry holds `fields` (each `{ name, label, type, required, input, format, picklist | options | fk | optionsSource }`), `searchField`, and may also hold `"detailPage"`, `"formPage"` and `"form"` (see "Permission gating" below).
+- A page that file does not list shows its source's `read_attributes` as text fields (`write_attributes` when the user cannot read the domain, for the New form) (F20, D-49).
+- When the page has `record_*` actions it shows `RecordCrud` for a declared domain source, readable or not; otherwise a read-only table of the first readable domain or view (see "Disabled action titles" below) (F20, D-100).
+
+## Permission gating
+
+Opening a form and saving it are checked apart, from what the app and page resolves answered when the page loaded; only the domain's data access is enforced by the server, on the write (F20, D-100).
+
+**Forms.** Every form a page shows is declared in `surface.json` `forms[]` as `{ name, kind, modes, gated?, page? }` (F20):
+
+| Field | Values |
+|---|---|
+| `kind` | `page` (its own detail page, named in `page`, F31), `modal` or `inline` |
+| `modes` | `create`, `edit` or both |
+| `name` | lowercase letters, digits, `-` or `_`, starting with a letter or digit, unique on its page; no two forms of the app may produce the same code. `check_surface.py` checks it, comparing this app's pages only (it cannot see other apps' pages, though page slugs are unique across the platform) |
+
+**Opening.**
+- A form page opens for those who can see it: its opener is disabled when `pageVisible(app, <form page>)` (`src/pivotly/access.js`, `app` from `usePivotly()`) is false, and its own Save reads its own page resolve, so its manifest carries the domain source and the `record_insert` / `record_update` actions for the modes it has (F20, F31).
+- A modal or inline form is gated only when the design says so (`gated: true`, a `decision` at the design gate, F40). Its page then has one `route` action per mode: `action_key` `open_<form>_form_<mode>`, `slug` the form's name, `required_claim` `<page_slug>-<form>-form.create` or `.edit` (F17). `formGate(actions, pageSlug, form, mode)` answers `{ gated, allowed }` from that action's `enabled`; a form the user may not open has its opener disabled or, inline, the whole form (fields and Save, `RecordForm`'s `disabled`).
+- An ungated form opens for everyone who can see the page.
+- A page `GenericPage` renders wires its forms through its `pageFields.json` entry: its gated modal form must be the entry's `"form"` and its form page the entry's `"formPage"`. A page with two gated modal forms, or a gated inline form, gets its own component, which calls `formGate` (or passes `form` and `pageSlug` to `RecordCrud`).
+
+**Saving and deleting.**
+- Save is enabled only when the record action (`record_insert` or `record_update`) is `enabled` and the page resolve's `data_access` entry for its domain allows `create` or `update` (`canWrite`); Delete only when `record_delete` is `enabled` and it allows `delete` (F20).
+- For a domain in `multi_tenant_domains` only the action is checked: `canWrite` skips those domains, since resolve counts no tenant role and the write decides.
+- The stock table's domain source, as F20 picks it: the one the record actions write to (their `slug`), else the first the user can read, else the first declared (D-100).
+- A user who cannot read the page's domain (`data_access` `read` false): no list is loaded; New, which needs no record, still opens and saves by the rules above; Edit and Delete, which need a selected record, are disabled with the permission message; the New form's fallback fields come from `write_attributes` instead of `read_attributes` (F20).
+
+**Disabled, never hidden.** A control the user may not use is disabled, never hidden, through `GatedButton` (`src/components/GatedButton.jsx`) with `allowed={false}`; `disabled` alone disables it for other reasons (nothing selected, a save running), without the message. `RecordForm` takes `submitAllowed={false}` for Save and `disabled` for the whole form. The tooltip says, in these words:
+
+You don't have permission to perform this action.
+
+**Refused writes.** A write refused by data access or row rules shows the same sentence (`writeErrorText`, `isForbidden` from `src/pivotly/access.js`), never which check failed (F20). `isForbidden(errorOrResult)` returns a boolean; `writeErrorText(errorOrResult, fallback)` returns the sentence for a refusal, else the failure's own text. `isForbidden` matches the codes `insert_access denied`, `update_access denied`, `delete_access denied`, `purge_access denied`, `upsert requires insert and update access` and `ROW_SCOPE_DENIED` at any status (§10.3 gives them 403, `core-data.md` §10.1 gives 500, A-31); a read refused by data access, `READ_ACCESS_DENIED` (400 with the generic code `P0001`, §10.4; a list shows the sentence in place of its rows); and any other 403 except `domain disabled`.
+
+Every other failure, a disabled domain included, keeps its own text: shown inside the open dialog when the write came from it (a Save's), and on the page for a refused Delete, since its confirmation closes; closing the dialog clears it (F20).
+
+**Components.** Form gates are never drawn as buttons (`isFormGate`). `GenericPage` passes `access`, `pageSlug` and `form` to `RecordCrud`, and page code that uses `RecordCrud` passes the same (F20):
+
+```jsx
+import { RecordCrud } from '../components/RecordCrud';
+import { pageActions } from '../pivotly/api/resolve';
+
+export function OrdersTable({ resolved, fields, navigate }) {
+  const access = (resolved.data_access || []).find((a) => a.source_type === 'domain' && a.domain === 'order');
+  return (
+    <RecordCrud domain="order" fields={fields} actions={pageActions(resolved)} access={access}
+      pageSlug="orders" form="order" navigate={navigate} />
+  );
+}
+```
+
+**What `verify` and `check_surface.py` check** (F20, D-100):
+
+| Check | Result |
+|---|---|
+| App code (every source file under `src/` except the scaffold's own helpers in `src/pivotly/`) that writes a record through `coreDataWrite` or `useRecordWrite`, under any local name, without calling `writeErrorText` or `isForbidden` from `src/pivotly/access.js` (named, aliased or through a namespace import) | `verify` fails; a file whose writes another file reports carries `// pivotly-permission-exception: <why>`, with a reason |
+| Forms not wired as `surface.json` declares them on a page `GenericPage` renders, checked both ways | `verify` fails |
+| A `RecordCrud` without `access`, or with `form` and no `pageSlug` | `verify` warns |
+| A page whose own component declares gated forms but never calls `formGate` or passes `form` to `RecordCrud` | `verify` warns |
+| `forms[]` against the page manifests' `route` actions, both ways | `check_surface.py` fails (F15) |
+
+## Disabled action titles
+
+`GenericPage` with no domain source or no record actions shows a read-only table with every action disabled, as `RecordCrud` shows a non-record action, titled as F20 says, in these words:
+
+| Action | Title |
+|---|---|
+| Not a record action | Non-record action — needs its run endpoint |
+| A record action on a page with no domain source | Record action — needs a readable domain source on this page |
+
+The title's words stay as they are. A record action on a page whose domain source the user cannot read never gets the second title: that page gets `RecordCrud`, with Edit and Delete showing the permission message (F20, D-100).
 
 ## Core Data required parameters
 
-| Call | Required in `parameters` |
+| Call | Required parameters |
 |---|---|
-| read (`coreDataRead`, §10.4) | `domain`; `system` (`core` unless the domain uses another; it must not be empty unless the domain's access model is `all_systems`, 400; the helpers send `core` when it is omitted); `tenant_id` on a multi-tenant domain (`TENANT_REQUIRED` without it), added by the helpers (F20) |
-| write (`coreDataWrite`, §10.3) | `domain`, `system`, `operation`, `latency` (the helper sends `core` and `synchronous` when they are omitted); for an update or delete, the target, which page code sends as `core_record_id` (F20); `tenant_id` on a multi-tenant domain, added by the helpers |
+| Read (§10.4) | `domain` (non-empty); `system` (`core` unless the domain uses another; the helpers send `core` when it is omitted); `tenant_id` on a multi-tenant domain, added by the helpers |
+| Write (§10.3) | `domain`, `system`, `operation`, `latency` (the helpers send `synchronous` when it is omitted); `core_record_id` for updates and deletes |
 
-The helpers also send `app_slug` in `parameters`, since both endpoints ignore `X-App-Slug` (P2).
+`system` must be a string: an empty one passes and counts as `core` in the data-access decision, whatever the domain's access model (§10.4). The helpers also fill `parameters.app_slug` (§10.3, §10.4).
 
 ## Persistent dialogs
 
-Modals that hold input do not close on an outside click (`closeOnClickOutside={false}`, as `RecordCrud`'s
-form does, F20); a delete runs only after the in-app `ConfirmDialog` (P9).
+Modals that hold input do not close on an outside click (`closeOnClickOutside={false}`; only the X or Cancel closes them) (F20). Confirmations are in-app dialogs: a delete runs only after `ConfirmDialog`, never `confirm` (P9).
 
 ## Lazy option lists
 
-A select whose options come from a domain or a data view loads lazily (F36, D-63; `src/pivotly/lazyOptions.js`,
-`src/components/LazySelect.jsx`).
+F36 in full (D-63). A select whose options come from a domain or a data view loads lazily (`src/pivotly/lazyOptions.js`, `src/components/LazySelect.jsx`).
 
-**What pages lazily, and what loads whole**
+**What pages lazily, what loads whole.**
 
-- Lazy: a dynamic picklist, an fk field, and an `optionsSource` of kind `domain`; in the stock form (`RecordForm`, as a multi-select with `multiple`) and in page code through `LazySelect` or `useLazyOptions(source, search)` (re-exported from `hooks.js`), the source taken from `lazySource(field)`.
-- A picklist loads lazily when its field spec marks it `"dynamic": true` or `"searchable": true`, gives it `parameters`, or names a `source` whose `type` is not `static` (`lazySource`, D-63). A dynamic picklist is always marked `"dynamic": true`, with its `source` from Phase 0: `{ "type" }`, and for `domain_query` also `domain`, `value_attribute` and `label_attribute`.
-- Whole: static picklists, static `options` and a data-view `optionsSource` (`usePicklist`, `loadOptions`).
+| Lazy (paged) | Whole (`usePicklist`, `loadOptions`) |
+|---|---|
+| a dynamic picklist, an fk field, an `optionsSource` of kind `domain` | a static picklist, static options, a data-view `optionsSource` |
 
-**The page size and the search**
+A picklist loads lazily when its field spec marks it `"dynamic": true` or `"searchable": true`, gives it `parameters`, or names a `source` whose `type` is not `static` (`lazySource`, D-63). A dynamic picklist is always marked `"dynamic": true`, with its `source` from Phase 0: `{ "type" }`, and for `domain_query` also `domain`, `value_attribute` and `label_attribute`.
 
-- Nothing loads until the select opens; then 50 options at a time (`OPTION_PAGE`), the next page when the list scrolls near its end, until a page comes back short.
-- Typing searches on the server, debounced, and restarts the paging. The search is "contains": it matches anywhere in the label.
-- The debounce (250 ms in `LazySelect`) and the helpers' page size (100 rows; the API's own default is 25, §5.1) are the scaffold's values, not policy.
+**Paging.** Nothing loads until the select opens; then 50 options at a time (`OPTION_PAGE`), the next page when the list scrolls near its end, until a page comes back short. The debounce (250 ms in `LazySelect`) and the helpers' page size (100 rows; the API's own default is 25, §10.4) are the scaffold's values, not policy.
 
-**Browsing with `*` or without a search**
-
-- Picklist resolve applies `limit` and `offset` only to a search, except for a `data_view` source (`picklist.md` §10.1). So a `data_view` source browses without a search, and any other with the search `*`, which matches every option, an empty one included (F36).
-- On a `domain_query` source, though, a record whose label is null does not match, unless the picklist has a `description_attribute` and that record's description is not null: the search compares the label and the description without treating null as empty (A-19). So the browse never offers such a record; F7 keeps those labels from being null (D-79).
-- A typed search is sent with a leading `*`, so it matches anywhere.
+**Browsing and searching.**
+- Typing searches on the server (debounced), matching anywhere in the label ("contains"), and restarts the paging.
+- Picklist resolve applies `limit` and `offset` only to a search, except for a `data_view` source (`picklist.md` §10.1): a `data_view` source browses without a search; any other browses with the search `*`, which matches every option, an empty one included.
+- On a `domain_query` source a record whose label is null does not match, unless the picklist has a `description_attribute` and that record's description is not null (the search compares the label and description without treating null as empty, A-19), so the browse never offers it: F7 keeps such labels from being null (D-79).
+- A typed picklist search is sent with a leading `*`, so it matches anywhere.
 - An fk or domain source pages through Core Data reads (`limit`, `offset`, `hasMore`), sorted and searched (`like`) on its label field.
 
-**The saved value's label**
+**In code.** Lazy loading covers those fields in the stock form (`RecordForm`), as a multi-select with `multiple` (a `LazySelect` prop), and in page code through `LazySelect` or `useLazyOptions(source, search)` (re-exported from `hooks.js`, the source from `lazySource(field)`), keyed `['lazyOptions', …source, search]` (1 min).
 
-- A saved value outside the loaded pages shows its label from one lookup: the target record for an fk or domain source, and for a `domain_query` picklist the record its `source` names. That is a read of that domain, so its read grant is raised as a `decision`.
-- A `data_view` picklist's value shows as stored, which the Technical Design's §4 names. Opening the select then browses: the value shown in its box is never taken as a search.
-- The stock table's labels for a dynamic picklist come from the same lookup, for the values on the page. In page code a value shown outside a select (a detail page, a custom table) uses `useOptionLabels(source, values)` (re-exported from `hooks.js`, key `['optionLabels', …source, values]`, 5 min).
-- The stock table caches its labels under its own key, `['optionLabels', slug, values]` (2 min), so the two never share an entry. `useLazyOptions` keys `['lazyOptions', …source, search]` (1 min).
+**The saved value's label.** A saved value outside the loaded pages shows its label from one lookup:
 
-**The preview**
+| Source | Label from |
+|---|---|
+| fk or domain source | the target record |
+| `domain_query` picklist | the record its `source` names: a read of that domain, so its read grant is raised as a `decision` |
+| `data_view` picklist | none: the value shows as stored, named in the Technical Design's §4 |
 
-`resolvePicklist` searches and pages the sample options as resolve does, a browse without a search paged too,
-and `coreDataRead` filters and sorts the sample rows (F36, F13).
+Opening the select then browses: the value shown in its box is never taken as a search. The stock table's labels for a dynamic picklist come from the same lookup, for the values on the page, cached under its own key (`['optionLabels', slug, values]`, 2 min). In page code the lookup is `useOptionLabels(source, values)` (re-exported from `hooks.js`, key `['optionLabels', …source, values]`, 5 min), for a value shown outside a select (a detail page, a custom table); the two never share an entry.
 
-**What `verify` fails and warns on (F15)**
+**Messages.** `LazySelect` shows "Type to search…" before it opens, then "Loading…", "No matches" or "The options could not be loaded".
 
-- Fails: page or layout code that calls `resolvePicklist` directly.
-- Warns: `usePicklist` with `dynamic: true`; a `pageFields.json` picklist whose `source` is `domain_query` or `data_view` without `"dynamic": true`, or that is dynamic without a `source`. That warning is about the missing marker: such a field still loads lazily by its `source`.
+**Preview.** `resolvePicklist` searches and pages the sample options as resolve does, a browse without a search paged too, and `coreDataRead` filters and sorts the sample rows.
+
+**`verify`** (F15):
+- fails page or layout code that calls `resolvePicklist` directly;
+- warns on `usePicklist` with `dynamic: true`;
+- warns on a `pageFields.json` picklist whose `source` is `domain_query` or `data_view` without `"dynamic": true`, or that is dynamic without a `source`; that warning is about the missing marker, since such a field still loads lazily by its `source`.
 
 ## A page's params and navigate
 
-- Every page gets `pageSlug`, `params`, `navigate(page_slug, params)` and `back()` from `App.jsx` (F31). Params are plain values, in memory only, so a reload starts at the first menu page.
-- A detail page (`show_in_menu: false`) reads its params in its own component (`GenericPage` does not read params); opened without the params it needs, it shows `ChooseRecordFirst` (F31).
-- `RecordCrud` and `DataTable` open a detail page through `detailPage`, and `RecordCrud`'s `formPage` replaces its form dialog (F31).
-- The rest is in `frontend.md`, "Detail pages and navigation".
+Every page gets `pageSlug`, `params`, `navigate(page_slug, params)` and `back()` (F31):
+
+- `navigate` opens a page with plain values (a record id, a mode such as `new`): a menu page starts a new history, any other page is pushed onto it, and `back()` returns to the page before it with its params. Params live in memory only, so a reload starts at the first menu page.
+- A detail page (`show_in_menu: false`) has its own component (`GenericPage` does not read params); opened without the params it needs, it shows `ChooseRecordFirst` (`src/components/PageNotice.jsx`).
+- `RecordCrud` and `DataTable` take `navigate` with `detailPage` (a row click opens it with `{ id }`), and `RecordCrud` also `formPage` (New and Edit open it with `{ mode: 'new' }` or `{ mode: 'edit', id }`); a form page's opener is disabled with the permission message when the user cannot see it (D-100).
+
+The full rules are in `frontend.md`, "Detail pages and navigation".
 
 ## Reports
 
-A page may preview a published report as HTML and download it as a PDF, at run time, as the signed-in user
-(F30, D-56).
+F30 in full (D-56). A page may preview a published report as HTML and download it as a PDF, at run time, as the signed-in user.
 
-**The `html` pair**
+**The pair.** Each printable view is a pair of published `html` reports from the same template (§7.7): one with output `html` for the preview (§10.17 returns its `htmlContent` inline and stores nothing) and one with output `pdf` for the download (each run stores a new file in a platform folder, "Report Outputs", and returns its `downloadUrl`). No other report type or output is offered: an `interactive` report's `pdf` output is rendered from the report's saved definition, which can differ from the published snapshot (§10.17; §14.41, "Report runs"), and the other report routes are not called (§13 rows 28–36, P7; `endpoints.md`, "Must not call").
 
-- Each printable view is a pair of published `html` reports from the same template (§7.7): one with output `html` for the preview (§10.17 returns its `htmlContent` inline and stores nothing), one with output `pdf` for the download (each run stores a new file in a platform folder, "Report Outputs", and returns its `downloadUrl`).
-- No other report type or output is offered: an `interactive` report's `pdf` output is rendered from the report's saved definition, which can differ from the published snapshot (§10.17, §14, "Reports"), and the other report routes are not called (§13 rows 29–37, P7).
-- Pages use `src/components/ReportView.jsx` (`previewSlug`, `pdfSlug`, `parameters`, `fileName`) or the helpers in `src/pivotly/api/reports.js`: `runReport`; `startReport` and `followReportRun` for a run too long to wait for (§10.18); `downloadReportFile`; `reportProblem`. Each button is one run, a start (F20).
+**The code.** Pages use `src/components/ReportView.jsx` (`previewSlug`, `pdfSlug`, `parameters`, `fileName`, `title`, `height`, `allowed`) or the helpers in `src/pivotly/api/reports.js` (`runReport`; `startReport` and `followReportRun` for a run too long to wait for, §10.18; `downloadReportFile`; `reportProblem`). Each button is one run, a start (F20).
+- The preview's HTML is shown only in an `<iframe sandbox="" srcDoc>` (no scripts, no access to the app), never put into the app's own page.
+- The PDF is fetched from the file id in `downloadUrl` on the baked API base (§10.6), never from the URL's own host, and saved as `<fileName>-<YYYY-MM-DD>.pdf` (the file name header is not readable cross-origin, §3.5).
 
-**The sandboxed preview frame and the PDF download**
+**Permissions.** `report.execute` for every run (§7.2, §3.4); a report with a `data-view` source also needs `data_view.execute` (D-80), copied onto the tenant role too when the run carries a tenant (P3, A-30; `baked-values.md`, "The tenant"). A report is not a page data source (`app_page` `data[]` takes `domain`, `view` or `file_set`) and not an action type, so the page resolve says nothing about it. `checkMyPermission` returns a boolean: `false` for the endpoint's `isAuthorized: false` (§10.16).
+`ReportView` takes `allowed`: pass `false` when `checkMyPermission('report.execute')` returns `false`, and both buttons are shown disabled with the permission message
+(D-100; `GatedButton` with `allowed={false}`, never hidden; a page with its own buttons over `runReport` and `downloadReportFile` uses `GatedButton` the same way). Every call still handles the 403. When a tenant is baked every report call carries it, so the check passes `{ withTenant: true }`; without a baked tenant it is called without that option (P3; which calls carry it: `baked-values.md`, "The tenant"):
 
-- The preview's HTML is shown only in an `<iframe sandbox="" srcDoc>` (no scripts, no access to the app), never put into the app's own page (F30).
-- The PDF is fetched from the file id in `downloadUrl` on the baked API base (§10.6), never from the URL's own host, and saved as `<fileName>-<YYYY-MM-DD>.pdf`, since the file name header is not readable cross-origin (§3.8).
+```jsx
+import { useQuery } from '@tanstack/react-query';
+import { checkMyPermission } from '../pivotly/api/permissions';
+import { ReportView } from '../components/ReportView';
 
-**`report.run`, `folder.download` and the "Report Outputs" grant**
+export function InvoicePrint({ invoiceId, issuedOn }) {
+  const canRun = useQuery({
+    queryKey: ['permission', 'report.execute', 'tenant'],
+    queryFn: () => checkMyPermission('report.execute', { withTenant: true }),
+  });
+  return (
+    <ReportView title="Invoice" previewSlug="rpt-invoice-html" pdfSlug="rpt-invoice-pdf"
+      parameters={{ invoice_id: invoiceId, as_of: issuedOn }} fileName="invoice" allowed={canRun.data !== false} />
+  );
+}
+```
 
-- `report.run` is needed for every run (§7.1, §3.3). A report with a `data-view` source also needs `data_view.run` (D-80), which the tenant role holds too when the run carries a tenant, as `baked-values.md`, "The tenant", says (P3, A-30).
-- A report is no page data source (`app_page` `data[]` takes `domain`, `view` or `file_set`) and no action type, so the page resolve says nothing about it: a design that hides the buttons checks `checkMyPermission('report.run')` (§10.16; with `{ withTenant: true }` when a tenant is baked, since every report call then carries it, P3), and every call still handles the 403 (F30).
-- A PDF also needs `folder.download` and a `read` grant on "Report Outputs" (§10.6, §7.2, §3.3), which this skill never grants: an administrator must (only a holder of `*.*` passes folder checks without it, §3.3). Without the grant the user receives 403 `You do not have access to this folder` on the file of their own run (F30).
-- A `read` grant on that folder lets a user download any report file in it whose id they hold (§10.6), and any holder of `report.run` can read any run of the report by id (§10.18, §14, "Scope of reads"). Raise both as one `decision` per report at the design gate, naming both risks; the grants are an administrator's (F2, F18).
+**The folder.** A PDF also needs `folder.download` and a `read` grant on "Report Outputs" (§10.6, §7.2, §3.4), which this skill never grants: an administrator must (only a holder of `*.*` passes folder checks without it, §3.4). Without the grant the user receives 403 `You do not have access to this folder` on the file of their own run. A `read` grant on that folder lets a user download any report file in it whose id they hold (§10.6), and any holder of `report.execute` can read any run of the report by id (§10.18; §14.25, "Run, job and transaction reads are not scoped to the caller"): raise both as one `decision` per report at the design gate, naming both risks; the grants are an administrator's (F2, F18).
 
-**Explicit parameters and the first-caller defaults**
+**Parameters.** Sent explicitly: a default written `{{userId}}`, `{{tenantId}}` or `{{now}}` takes the first caller's value, per report version, server process and UTC day (§10.17), so the page sends those values itself.
 
-Parameters are sent explicitly: a default written `{{userId}}`, `{{tenantId}}` or `{{now}}` takes the first
-caller's value, per report version, server process and UTC day (§10.17), so the page sends those values
-itself (F30).
+**Sources and their identities** (§10.17; §10.21; §14.42, "Data views run without the caller's data access"):
 
-**Sources and their identities**
+| Source | Runs as |
+|---|---|
+| Data view | without the user's identity or tenant |
+| Record | the user's data access and the run's tenant (`X-App-Slug` is not used by the run itself); which app-scope data access counts there is not stated, so it is raised at the design gate (F40) |
+| Script | the user |
 
-- A data-view source runs without the user's identity or tenant (§10.21; §14, "Scope of reads").
-- A record source runs with the user's data access and the run's tenant (`X-App-Slug` is not used by the run itself), so which app-scope data access counts there is not stated; each is raised at the design gate (F40).
-- A script source runs as the user.
-- Any failing source fails the run (§10.17).
+Any failing source fails the run (§10.17).
 
-**Declaring and sampling each report**
+**Declaring and sampling.** Each report a page runs is declared in that page's `surface.json` reads as `{ "kind": "report", "slug": … }` and has a sample in `preview.js` (F13, F15). Both reports, and the scripts, domains and data views their sources run, are found at gap analysis and brought to a published state in Phase 0 through `manage-report` (F7, F14). The Technical Design's §4 records each pair, its parameters and where each value comes from, its sources and the grants it needs.
 
-- Each report a page runs is declared in that page's `surface.json` reads as `{ "kind": "report", "slug": … }` and has a sample in `preview.js` (F13, F15). `verify` fails a `srcDoc` frame whose `sandbox` is not empty and a report slug the code runs that no page declares, and warns on a declared report with no sample (F15).
-- Both reports, and the scripts, domains and data views their sources run, are found at gap analysis and brought to a published state in Phase 0 through `manage-report` (F7, F14).
-- The Technical Design's §4 records each pair, its parameters and where each value comes from, its sources and the grants it needs (F30).
-
-**What the user sees for each failure** (`reportProblem`, `ReportView`; F30)
+**What the user sees** (`reportProblem`, `ReportView`):
 
 | Failure | Shown |
 |---|---|
-| no `report.run` (or no `folder.download` on the download) | ask an administrator |
-| no folder grant | the PDF was created but cannot be opened: ask an administrator for `read` on "Report Outputs" |
+| No `report.execute` (or, on the download, no `folder.download`) | ask an administrator for the permission |
+| No folder grant | the PDF was created but cannot be opened: ask an administrator for `read` on "Report Outputs" |
 | 400 `Parameter validation failed` | the parameter errors |
-| 404 `Report has not been published` | publish it (a publish-only fix, D-28) |
-| a 500 | its message: a source or the rendering service failed (§10.17, §11.1) |
-| a wait-mode 500, which carries no execution id | the run is started queued (`startReport`) to read its error |
-| an `executionId` of `""` | the run could not be recorded |
+| 404 `Report has not been published not found` | publish it (a publish-only fix, D-28) |
+| A 500 | its message (a source or the rendering service failed, §10.17, §11) |
+| A wait-mode 500 | carries no execution id: start the run queued (`startReport`) to read its error |
+| An `executionId` of `""` | the run could not be recorded (`reportProblem` kind `not-recorded`) |
 
 ## Exception pragmas
 
-A justified exception is written under TD § Exceptions and marked in the source file, with its reason after
-the colon (F20):
+A justified exception is written under TD § Exceptions and marked in the source file (F20):
 
-| Pragma | Opts the file out of |
+| Comment | Lets the file pass |
 |---|---|
-| `// pivotly-datalayer-exception: <reason>` | the context-store and `all: true` checks |
-| `// pivotly-eager-load-exception: <reason>` | the shell-read and aggregator checks |
+| `// pivotly-datalayer-exception: <reason>` | the context-store check and the `all: true` check |
+| `// pivotly-eager-load-exception: <reason>` | the shell-read check and the aggregator check |
 | `// pivotly-ui-exception: <reason>` | the UI checks |
+| `// pivotly-permission-exception: <why>` | the refused-write check, for a file whose writes another file reports (D-100) |
 
-## The field spec's `input` and `format`
+## Field kinds in tables
 
-A field's input and display follow its kind, never only the look the design draws (F41, D-74). `fieldKind`
-(`format.js`) takes the kind from the field spec (`pageFields.json`, or the spec a page passes):
+The field spec (in `pageFields.json`, or the spec a page passes) picks the kind, in this order: its `input`, for a typed value an attribute stores as text (`date`, `time`, `timestamp`, `integer`, `decimal`, `money`, `percent`; the input then writes the text form: `YYYY-MM-DD`, `HH:mm`, an ISO date-time, a number as a string); its `format` (`{ "currency": "<ISO code>" }`, `{ "percent": true }`, `{ "decimals": <n> }`); else its data `type` (F41, D-74).
 
-1. its `input`, for a typed value an attribute stores as text: `date`, `time`, `timestamp`, `integer`, `decimal`, `money`, `percent`; the input then writes the text form (`YYYY-MM-DD`, `HH:mm`, an ISO date-time, a number as a string);
-2. else its `format`: `{ "currency": "<ISO code>" }` makes it money, `{ "percent": true }` a percentage; `{ "decimals": <n> }` fixes the decimals;
-3. else its data `type` (`domain.md` §7.5): `date`; `timestamp…` (tested before `time…`); `time…`; `integer`, `smallint`, `bigint`, `serial`; `numeric`, `decimal`, `real`, `double precision`; `money`, `boolean`, `text[]`, `jsonb`; any other is text.
+How tables show each kind (`format.js`, `formatValue`):
 
-```json
-{ "name": "fee", "label": "Fee", "type": "text", "input": "money", "format": { "currency": "EUR", "decimals": 2 } }
-```
-
-| Kind | Input (`TypedInput`) | Table (`format.js`) |
-|---|---|---|
-| `date` | date picker, writes `YYYY-MM-DD` | `MMM D, YYYY` |
-| `time` | time input, writes `HH:mm` | `h:mm A` |
-| `timestamp` | date-time picker, writes an ISO date-time | `MMM D, YYYY, h:mm A` |
-| `integer` | number input, whole numbers | a grouped number |
-| `decimal` | number input, `decimals` sets the scale | a grouped number, its decimals fixed when `decimals` is given (else up to 6) |
-| `money` | number input, with the currency's symbol when `format` names one; 2 decimals unless `decimals` | the currency's symbol only when its `format` names one, else a plain number; 2 decimals unless `decimals` |
-| `percent` | number input with `%` | the number with `%` (up to 2 decimals unless `decimals`) |
-| `boolean` | checkbox | Yes / No |
-| `text[]` | tags | the values joined with commas |
-| `jsonb` | JSON | JSON, shortened past 60 characters |
-| `text` | text | as returned |
-
-A number is written as a number, or as a string when the attribute stores text (`storedAsText`). An empty value
-shows `—`, and a value that does not parse shows as returned (`format.js`, F41). Page code uses `TypedInput`
-for every field whose kind is not text, styled to match the design; the rest of that rule is in
-`frontend.md`, "Typed fields" (F41).
+| Kind | Shown as |
+|---|---|
+| date | `MMM D, YYYY` |
+| date-time | `MMM D, YYYY, h:mm A` |
+| time | `h:mm A` |
+| currency | the currency's symbol only when its `format` names one; 2 decimals unless `decimals` says otherwise |
+| percentage | the number with `%` |
+| decimal, percentage | fixed decimals when `decimals` is set |
+| integer | grouped digits |
+| boolean | Yes / No |
+| tags | the values joined with `, ` (`DataTable` shows them as chips) |
+| JSON | its text, cut at 60 characters (`DataTable` shows a JSON preview) |
+| empty | `—` |
+| text and other types | as returned |

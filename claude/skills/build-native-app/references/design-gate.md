@@ -1,193 +1,243 @@
-# Step 4: the design set and its gate
+# Design gate (Step 4)
 
-## The 14 documents and their skeletons
+Before any code (no scaffold copy, no install, no build), author the full design set and take it through the delivery gate (F10, K-01). Steps 1–3, the storage location and folder included, are done before the gate starts (F10). Index.html mode skips the documents, not the wiring: it writes the intake record instead (F21, F26).
 
-Before any code (no scaffold copy, no install, no build), the full design set is written and approved (F10, K-01). Steps 1–3, including the storage location and folder, are done before the gate starts. Index.html mode skips the documents, not the wiring: it keeps the intake record instead (F10, F21, F26).
+## The 14 documents
 
-The documents are written in this order, each from its skeleton in `skeletons/`, as files `01_<…>`–`14_<…>` in `<docset>`, plus the tracker `pivotly-open-issues.md`, created first (see "Close-out passes and the tracker" below) (F10). Every document is Markdown except the decks 03 and 06 (see "Decks" below, F12).
+Write them in this order, each from its skeleton in `skeletons/`, as files `01_…`–`14_…` in `<docset>` (F10):
 
-| # | Document | Skeleton | What this step fills |
-|---|---|---|---|
-| 00 | Source Analysis (a port only: written at Step 1b, first in the set, as `00_SOURCE_ANALYSIS.md`) | `SOURCE_ANALYSIS-skeleton.md` | the study of the source; §8 "Feature choices" and §9 "What the user told us" hold no placeholder, and §11 "Check list" feeds the Testing Strategy's §8 (F43) |
-| 01 | Technical Design | `TECHNICAL_DESIGN-skeleton.md` | §4 "Pages" (with §4.1 "Handoff files" and §4.2 "Design fidelity map"), §5 "§ Data & capability mapping", §6 "Runtime contract & configuration", §7 "Security & claims model", §10 "§ Exceptions (auditable)", §11 "Open questions to close the design" |
-| 02 | Scenario Walkthrough | `SCENARIO_WALKTHROUGH-skeleton.md` | the step-by-step run, its "Final state" and "Appendix — API-call ledger"; the acceptance run replays it (F18) |
-| 03 | Technical Design deck | `presentation-skeletons.md`, "A. Technical Design deck — audience: technical leads — MEDIUM (~12–18 slides)" | the outline for technical leads (F12) |
-| 04 | Functional Design | `FUNCTIONAL_DESIGN-skeleton.md` | §8 "Trust, safety & governance", with "Who uses the app" (F40) |
-| 05 | Functional Walkthrough | `FUNCTIONAL_WALKTHROUGH-skeleton.md` | the business twin of 02 |
-| 06 | Functional Design deck | `presentation-skeletons.md`, "B. Functional Design deck — audience: end users and executives — SHORT (~6–10 slides)" | the outline for end users and executives (F12) |
-| 07 | LLD-0 Keystone | `LLD0_KEYSTONE-skeleton.md` | the bound contracts: C0, C4, C1, C5, C7, C10, and the "Appendix — Consumed-by matrix" |
-| 08 | LLD-1 Data Layer | `LLD1_DATA_LAYER-skeleton.md` | §1 "Scope & dependencies" (the Phase-0 plan), §2 "Domains", §3 "Picklists", §4 "Data views", §5 "Scripts", §6 "Workflows, prompts and user-confirmed items" (§6.1 "Workflows", §6.2 "Prompts", §6.3 "Processes and file sets (user-confirmed, no owning skill)"), §9 "Data access per role", §10 "Automatic reactions (event rules)" |
-| 09 | LLD-2 Client Runtime | `LLD2_CLIENT_RUNTIME-skeleton.md` | the runtime rules, §6a "Baked values", §9 "Offline" |
-| 10 | LLD-3 API Consumption | `LLD3_API_CONSUMPTION-skeleton.md` | §2 "Endpoint contract", §3 "Request/response shapes", §4 "Auth & base", §5 "Error & status handling" |
-| 11 | LLD-4 Manifests | `LLD4_MANIFESTS-skeleton.md` | §1 "App manifest (`app` cfg_data)", §2 "Per app_page (`app_page` cfg_data)", §6 "Change log", §7 "Roles (who uses the app)", §8 "Functional Area" |
-| 12 | Implementation Checklist | `IMPLEMENTATION_CHECKLIST-skeleton.md` | §3 (the Phase-0 items, in LLD-1's order), §5 "Gates": §5.1 "Before the design approval", §5.2 "Before the build (after Phase 0 has authored and published the §3 items)" (F11, F14) |
-| 13 | App Maintainer Guide | `APP_MAINTAINER_GUIDE-skeleton.md` | §2 "Project layout", §3 "Adding or modifying a page" (the four-in-sync rule), §6 "Build & ship workflow" |
-| 14 | Testing Strategy | `TESTING_STRATEGY-skeleton.md` | the build gate, the trace-back gate, the acceptance run, §8 "Port parity" in a port, §9 "Offline (F44)" |
+| # | Document | Skeleton |
+|---|---|---|
+| 00 | Source Analysis (a port only) | `SOURCE_ANALYSIS-skeleton.md` |
+| 01 | Technical Design | `TECHNICAL_DESIGN-skeleton.md` |
+| 02 | Scenario Walkthrough | `SCENARIO_WALKTHROUGH-skeleton.md` |
+| 03 | Technical Design deck | `presentation-skeletons.md`, outline A |
+| 04 | Functional Design | `FUNCTIONAL_DESIGN-skeleton.md` |
+| 05 | Functional Walkthrough | `FUNCTIONAL_WALKTHROUGH-skeleton.md` |
+| 06 | Functional Design deck | `presentation-skeletons.md`, outline B |
+| 07 | LLD-0 Keystone | `LLD0_KEYSTONE-skeleton.md` |
+| 08 | LLD-1 Data Layer | `LLD1_DATA_LAYER-skeleton.md` |
+| 09 | LLD-2 Client Runtime | `LLD2_CLIENT_RUNTIME-skeleton.md` |
+| 10 | LLD-3 API Consumption | `LLD3_API_CONSUMPTION-skeleton.md` |
+| 11 | LLD-4 Manifests | `LLD4_MANIFESTS-skeleton.md` |
+| 12 | Implementation Checklist | `IMPLEMENTATION_CHECKLIST-skeleton.md` |
+| 13 | App Maintainer Guide | `APP_MAINTAINER_GUIDE-skeleton.md` |
+| 14 | Testing Strategy | `TESTING_STRATEGY-skeleton.md` |
+| — | `pivotly-open-issues.md` (the tracker) | created first, with `issues.py init --feature <app_slug>` (F27) |
 
-In a port (F43), `00_SOURCE_ANALYSIS.md` comes first and the set is delivered with `python3 <skill>/scripts/check_docset.py <docset> --port`, which then requires it and lists it first (F11, F43).
+In a port (F43), `00_SOURCE_ANALYSIS.md`, written at Step 1b, comes first in the set and is delivered with `check_docset.py <docset> --port`, which then requires it (and fails while its "Feature choices" or "What the user told us" section still holds a skeleton placeholder) (F11, F43).
 
-**What the Technical Design's §4 records**, besides one row per page:
+**What the Technical Design's §4 records** besides the pages:
 
-- **Layout (F29, D-53, D-55).** In generate mode, the `src/pivotly/shell.json` settings: `layout` (`header`: a top bar with the app name and the menu on the left; `sidebar`: a full-height menu with the logo and app name at its top), `logo` (`null`, or the user's logo embedded as a `data:image/…` URI, never a link), `icons` (`page_slug` → a name `src/pivotly/icons.jsx` offers) and `user` (the signed-in user's name at the foot of the menu, or `false` to hide it). Any other layout wish is recorded as a gap in the open items, and handoff mode is offered, in exactly this sentence: Describe mode builds the standard layout: a top bar or a full-height side menu, your logo, an icon beside each page, and your name in the menu; anything else in the layout needs a design, a Claude Design handoff or a source with its own layout. In the other build modes: each element of the design's layout (menu, branding, top bar or none, user block, data in the menu, the phone layout) and where it is built under `src/shell/`, and every shell read with its source, what the layout shows from it and its claim (a view read always declares one, `<app_slug>.<name>`, listed in the app's `security.claims`). A layout element not built is explained by its own reason, never by the platform or the Portal's frame (F29).
-- **Reports (F30, D-56).** Each pair of published `html` reports from one template (output `html` for the preview, `pdf` for the download), its parameters and where each value comes from (never a `{{userId}}`, `{{tenantId}}` or `{{now}}` default, §10.17), its sources and the grants it needs: `report.run`, `data_view.run` for a `data-view` source, and for the PDF `folder.download` and a `read` grant on "Report Outputs". The "Report Outputs" grant and the run-by-id exposure are raised as one `decision` per report, naming both risks: a `read` grant on that folder lets a user download any report file in it whose id they hold (§10.6), and any holder of `report.run` can read any run of the report by id (§10.18). The grants are an administrator's (F2, F18).
-- **Detail pages (F31, D-58).** Each page with `show_in_menu: false`: what opens it (the page, and the row click or action) and its params (`id`, `mode`), the same as in `surface.json` and `preview.js`.
-- **The look, in handoff mode (F35, D-62).** The font and its source (`@fontsource/<font>` with the subsets and weights used, the handoff's font files under `src/styles/fonts/`, the user's upload, or the named stand-in when declined); the colour scheme (`light`, `dark` or `auto`); what goes in `src/styles/app.css` and in each CSS module; and `src/pivotly/design.json` (`colorScheme`, `width`, `expect`), which `verify` compares with the rendered app. An icon replaced or left out is named here (F35).
-- **The "Handoff files" table, in handoff mode (the Technical Design's §4.1, F32, D-59).** One row per file of the handoff, every file read in full first (a large file in chunks, every screenshot viewed): the file (its path inside the handoff), its kind (`design source`, `static html`, `screenshot`, `screenshot (rendered)`, `readme`, `asset` or `other`), how it was read (`yes — <how>`), what was taken from it, and for a screenshot the page or pages it shows. The README's screens table is a summary, never the page list; files that disagree are open items with the design source's version as the default; a screen with no screenshot gets one rendered from the static HTML at the design's width (F32).
-- **The design fidelity map, in handoff mode (the Technical Design's §4.2, F33, D-60).** One subsection per page, detail pages included, headed by its `page_slug` in backticks; one row per element of the screen, with the columns Element, In the design, Built with (in F35's order), Status (`exact`, `same look, other means`, `substitute`, `not built`), Reason and Accepted. Only a forced change is a substitute or not built; a scaffold limit that forces one is raised as a `decision`. Each substitute and element not built is written with Accepted `pending` and delivered so; it is settled with the design decisions after receipt, never asked about before the documents are delivered; Accepted reads `yes` only on the user's answer; a refused one is built as designed or logged as a `decision` (F33).
-- **Dynamic picklists (F36, D-63).** Each one a page uses, with its source type: a `data_view` one's saved value outside the loaded pages is shown as stored; a `domain_query` one's label is read from its domain, and that read grant is raised as a `decision`.
+1. **The layout (F29, D-53, D-55).** Generate mode: the `src/pivotly/shell.json` settings, filled from the description and confirmed here: `layout` (`header`: a top bar with the app name, the menu on the left; `sidebar`: no top bar, a full-height menu with the logo and the app name at its top), `logo` (`null`, or a logo file the user gives, embedded as a `data:image/…` URI, never a link), `icons` (`page_slug` → a name `src/pivotly/icons.jsx` offers) and `user` (`true` by default: the signed-in user's name at the foot of the menu). Any other layout wish (a user block, data in the menu, another arrangement) is recorded as a gap in the open items, and handoff mode is offered, in this sentence:
+   Describe mode builds the standard layout: a top bar or a full-height side menu, your logo, an icon beside each page, and your name in the menu; anything else in the layout needs a design, a Claude Design handoff or a source with its own layout.
+   The other build modes: each element of the design's layout (menu, branding, top bar or none, user block, data in the menu, the phone layout) and where it is built under `src/shell/`, and every shell read with its claim: `{ "kind": "domain" | "view", "slug": …, "claim": … }`; a view read always declares one, `<app_slug>.<name>`, listed in the app's `security.claims`, and each shell domain is published before the app (F14, F29). A layout element that is not built is explained by its own reason (describe mode's standard layout, a gap the user accepted, or a runtime rule), never by the platform or the Portal's frame. When the user asks why the layout differs from the design, say this sentence first (F29):
+   The layout around the pages is this app's own code (`src/shell/Shell.jsx`); the Portal's frame adds no header, menu or breakpoint.
+   How the layout is built: `frontend.md`, "The layout (`src/shell/Shell.jsx`)".
+2. **Each report pair (F30, D-56).** The two published `html` reports from one template (§7.7): output `html` for the preview, output `pdf` for the download; their parameters and where each value comes from (a `{{userId}}`, `{{tenantId}}` or `{{now}}` default takes the first caller's value, per report version, server process and UTC day, so the page sends those values itself, §10.17); their sources; and the grants they need: `report.execute` for every run (§7.2, §3.4), `data_view.execute` too for a `data-view` source (D-80), and for the PDF `folder.download` plus a `read` grant on "Report Outputs" (§10.6), which this skill never grants. Raise one `decision` per report that names both risks: a `read` grant on "Report Outputs" lets a user download any report file in it whose id they hold (§10.6), and any holder of `report.execute` can read any run of the report by id (§10.18, §14.25, "Run, job and transaction reads are not scoped to the caller"); the grants are an administrator's (F30).
+3. **Each detail page (F31, D-58).** What opens it (the page, and the row click or action) and its params (`id`, `mode`), the same as in `surface.json` (`"show_in_menu": false`, `"params"`) and `preview.js` (`params[<page_slug>]`). A form the design shows as a page is a detail page; a role gets its `<page_slug>.view` only when the design grants it (F31, F40, D-100).
+4. **Each form a page shows (D-100):** its name, its kind (`page`, `modal` or `inline`), its modes (`create`, `edit` or both) and whether it is gated or open, the same as in `surface.json` `forms[]` (F20). How each modal or inline form is settled: see "Who uses the app: roles and data access" below.
+5. **In handoff mode, the look (F35, D-62):** the font and its source (in this order: an open font on npm, `@fontsource/<font>` subset files of the weights used; the handoff's font files under `src/styles/fonts/`; the user's upload; else a named stand-in, also named in the fidelity map), the colour scheme (`design.json` `colorScheme` `light` or `dark` for a design with only that one, `auto` otherwise), what goes in `src/styles/app.css` (only the `@font-face` rules, Mantine CSS variables per colour scheme and `body` basics) and in each CSS module, and `src/pivotly/design.json` (`colorScheme`, `width`, and `expect`: `pageBackground`, `bodyFont`, `headingFont`, `primaryColor`, `radius`, `menuWidth`, F34). Every icon replaced or left out is named too (F35). The font question and the styling order: `frontend.md`, "Fonts, icons and styling".
+6. **In handoff mode, the "Handoff files" table (F32, D-59)**, the Technical Design's §4.1: every file of the handoff is listed first, then read in full (a large file in chunks, every screenshot viewed; nothing sampled), one row each: | File | Kind | Read | Taken from it | Page |. File is its path inside the handoff; Kind is `design source`, `static html`, `screenshot`, `screenshot (rendered)`, `readme`, `asset` or `other`; Read is `yes — <how>`; Page names, for a screenshot, the page or pages it shows. The design source (`.dc.html`) and the static HTML are the authority for the layout, menu, colours, CSS values, fonts, icon SVGs and styling; the README gives intent, roles and notes, and its screens table is never the page list. A screen with no screenshot gets one rendered from the static HTML at the design's width with Playwright, listed as `screenshot (rendered)`. Files that disagree are open items, each with the design source's version as the default (F32).
+7. **In handoff mode, the design fidelity map (F33, D-60)**, the Technical Design's §4.2: one subsection per page, detail pages included, headed by its `page_slug` in backticks, one row per element of the screen (layout parts, page background, headings, fonts, colours, icons, tables with their headers, density and row actions, forms as a page or a dialog, sections or tabs, cards, badges, empty states, buttons), with the columns | Element | In the design | Built with | Status | Reason | Accepted |.
+   - Status is `exact`, `same look, other means`, `substitute` or `not built`; `exact` and `same look, other means` count as matching. A date, time, number or amount drawn as a plain text box is built with `TypedInput` styled to match: `same look, other means` (F41).
+   - Only a forced change is a substitute or not built: what Mantine, the theme or CSS can build as designed is built so, and a scaffold limit that forces a change is raised as a `decision` (F10).
+   - Each substitute and each element not built is written with its reason and `Accepted` reading `pending`, and delivered so. It is never asked about before the documents are delivered; the user answers among the design decisions, after receipt (F11 phase 3). `Accepted` reads `yes` only on the user's answer; a refused one is built as designed or, when it cannot be, logged as a `decision` (F10, F33).
+   - Describe mode has no map (there is no design); the source and index.html modes keep their own code (F33).
+8. **Each dynamic picklist a page uses (F36, D-63)**, with its source type. A saved value outside the loaded pages shows its label from one lookup: a `data_view` picklist's value is shown as stored (named here); a `domain_query` picklist's label is read from its domain, the record its `source` names, so that read grant is raised as a `decision` (F36).
 
-**The handoff check.** In handoff mode, `python3 <skill>/scripts/check_handoff.py <docset>/01_<…>.md --handoff <handoff folder> --pending` passes before the documents are first delivered, and the same command without `--pending` passes at the review before approval, a line of the Implementation Checklist's §5.1 (F11, F33).
+**The handoff check (F33).** Before the documents are first delivered (F11 phase 1), this passes:
 
-**The manifest check before LLD-4 is presented.** Run the check in `publish.md`, "Check before every card", on LLD-4's manifests; it is not restated here (F17). `runtime_package.path` is as F6 says: LLD-4 records the base folder's id at design time and the `v<N>/` folder's id after each landing check that passes, on a first upload and on each amend's upload; never a folder path (F6, D-04).
+```
+python3 <skill>/scripts/check_handoff.py <docset>/01_<…>.md --handoff <handoff folder> --pending
+```
 
-## Missing workflows and prompts, and lazy-select labels
+At the review before approval (F11 phase 4) the same command runs without `--pending`; that run is a line of the Implementation Checklist's §5.1 (F27, F33). It fails (exit 1) when a file of the handoff is not in §4.1 or not marked as read, a row names a file the handoff lacks (other than a rendered screenshot), a kind is unknown, a screenshot names no page or a page with no section, a map row has an unknown status, a substitute or element not built has no reason or no acceptance (`pending` passes only with `--pending`, which counts and names it as awaiting the user), or a section has no rows. Exit 2: bad usage, a missing or unreadable file, or a path outside the working folder (F27, F33). At Step 7 it runs again with `--surface` and `--design` (F33).
 
-- **A workflow or prompt the app needs that is missing** is designed in LLD-1 §6 as F7 says (D-77): a workflow's steps (each one connector operation, with the connection it uses), its triggers and what the app sends and reads; a prompt's template, variables, output contract and model; built as `manage-workflow` / `manage-prompt` define them, never restated. It is settled here and created in Phase 0 (F14).
-- **The label attribute of each `domain_query` picklist a lazy select browses** is `nullable: false`, or raised as F7's `decision` with its three answers: make it `nullable: false` (a domain update in Phase 0; records already null stay out of the dropdown until their label is filled), name a `description_attribute` that is always filled, or accept that such records cannot be picked from the dropdown (A-19, D-79).
+## The manifest check before LLD-4
+
+Before LLD-4 is presented, the app and page manifests it holds pass the check in `publish.md`, "Check before every card" (F17), not restated here. `runtime_package.path` follows F6 (D-04): LLD-4 records the base folder's id at design time; the saved `path` is the id (a UUID) of the `v<N>/` folder the file is uploaded into, written into LLD-4 after every landing check that passes (first upload and each amend's upload); never a folder path and never the base folder's id in a saved manifest, and no self-check or later review turns the UUID into a folder path (F6).
+
+## Workflows and prompts the app needs
+
+A workflow or prompt the app needs that is missing is designed in LLD-1 §6 and settled at the design gate (F7, D-77):
+
+- **A workflow:** its steps (each one connector operation, with the connection it uses), its triggers and what the app sends and reads. Each step's connection is read through `manage-connection` (exists, active, its connector); a missing or inactive one is raised as a `decision` here (F7).
+- **A prompt:** its template, variables, output contract and model.
+
+Both are built in Phase 0 as `manage-workflow` / `manage-prompt` define them, never restated; neither is run or invoked by this skill (F2, F14). A workflow counts as usable only when published; a prompt once it exists, since it has no publication step (F7). Processes and file sets, which no skill owns, are listed in LLD-1 §6 with the state they need and confirmed by the user; until then they are `[to-confirm]` (F7, F8). For the settings each script reads (`selection-and-gaps.md`, "Settings, secrets and connections"), the design gate says, in exactly these words (F7):
+A script reads a setting by its name whatever its scope, so two active settings with the same name make its value unpredictable.
+
+## The label attribute of a lazily browsed picklist
+
+For every `domain_query` picklist a lazy select browses (F36), the label attribute must never be null: the browse sends `*`, and a record whose label is null does not match unless the picklist has a `description_attribute` and that record's description is not null (`picklist.md` §10.1, A-19, D-79). In a domain this skill designs, the label attribute is `nullable: false`. In an existing domain whose label attribute is not `nullable: false`, raise a `decision` with three answers (F7):
+
+1. make it `nullable: false` (a domain update in Phase 0; records already null stay out of the dropdown until their label is filled);
+2. name a `description_attribute` that is always filled;
+3. accept that such records cannot be picked from the dropdown.
 
 ## Who uses the app: roles and data access
 
-In the build modes the design records who uses the app, and the gate settles it with the user as one `decision` item (F40, D-71). Index.html mode has no design set: F18 asks who must open the app before the acceptance run (F40).
+In the build modes the design records who uses the app, and the design gate settles it with the user as one `decision` item (F11 phase 3, F40, D-71). In index.html mode there is no design set: F18 asks who must open the app before the acceptance run (F40).
 
-**Where it is written.**
+**Where it is written.** The Functional Design's §8 "Who uses the app" (plain words), LLD-4 §7 "Roles" and LLD-1 §9 "Data access per role" (F40). The first two list each group of people (from the design, the handoff's personas or the user), the pages and actions it uses, and the role that gives them: a new role, or an existing one the user names, whose claims are read through `admin-roles-permissions`; only its own claims count, and what it shows through included roles is displayed but never applied, so the design never relies on it (F40, D-85). Both lists show a detail page beside the page that opens it: "Orders, and from it Order detail" in "Who uses the app"; `<detail_slug>.view` (opened from <page>) in LLD-4 §7's Pages row (F40).
 
-| Document | What it holds |
+**Each role:**
+
+- **Scope.** Each group's role is an `app` role (scope `app`, this app): it opens the app, since opening counts no `tenant` role (P3, `app.md` §10.1). For an app that uses a multi-tenant domain (F7), each group also gets a `tenant` role beside it (scope `tenant`, bound to the tenant LLD-2 records, shown with the name the user gave once, as "as you gave it: not checked by the skill"). The tenant role holds the data access for the multi-tenant domains (never on the `app` role, where it would apply to every tenant) and a copy of the permissions of the calls that carry the tenant (`report.execute`, `folder.download` for its PDF and `data_view.execute` for a report with a `data-view` source; `simulator.resolve` and a process-engine action's `action.execute` or `simulator.execute` and its own permissions on a multi-tenant domain); the `app` role keeps every claim, since a plain permission check carries no tenant. Which calls carry it and why: `baked-values.md`, "The tenant" (P3, D-32, D-85). Resolve shows none of the tenant role's data access, so pages read those domains without gating on it (F20). Each person in the group gets both roles, and the app manifest then carries `multi_tenant: true`, which makes the Portal's role screens offer tenant roles for the app (F17, `app.md` §6.5.2, D-96).
+- **Claims, in five groups, each `allow`** (F40): opening the app (`app.resolve`, `app.access`, `app.view`); pages (each `<page_slug>.view`); actions (each action's claim); forms (each gated form's `<page_slug>-<form>-form.create` / `.edit`, F20, D-100); platform services (`picklist.resolve`, `data_view.execute`, `report.execute`, `folder.download`, as its pages need them, F18, F30). Never `*.*` or another wildcard claim: it makes its holders platform administrators (`roles-permissions.md` §3.3). A `deny` only where the design names one.
+- **Folder grants:** for example `read` on "Report Outputs" (F30).
+- **Detail pages.** A role that gets a page also gets every detail page that page opens (F31): its `<page_slug>.view` and the data access it needs (LLD-1 §9), unless the design says otherwise, which is raised as a `decision`. A form page (a `page` form) is the exception: its `<page_slug>.view` is granted per role only when the design says so (F40, D-100).
+- **Modal and inline forms.** Each is raised as a `decision`: gated, with its `.create` / `.edit` codes granted per role, or open to everyone who can see the page (F20, F40, D-100), in these words:
+  A form code only decides who can open the form; saving is still decided by the record action and the data access. Gate this form, or leave it open to everyone who can see the page?
+  A gate covers only the modes it names: a form gated for `create` alone leaves its edit mode open to everyone who can see the page, so the design gates both modes when both need it (D-100).
+- **Assignment.** An `app` role to a group; a `tenant` role to each person directly, each a member of that tenant, since a group's `tenant` roles never count for permission checks and a group's `app` roles do not count when a tenant is sent (`roles-permissions.md` §3.3). When the record names only a team: "each person in <team>" (F40).
+
+The design gate says, in exactly these words:
+A role's scope, app and tenant can't be changed after it is created, so they are settled now.
+
+**Data access per role (LLD-1 §9)**, derived from the pages each role uses; a data set is a published domain or data view (`data-access-control.md` §1, F40):
+
+| The pages… | Grant |
 |---|---|
-| Functional Design §8, under "Who uses the app" | each group of people in plain words, the pages and actions it uses (a detail page beside the page that opens it: "Orders, and from it Order detail"), and the role that gives them |
-| LLD-4 §7, "Roles (who uses the app)" | each role: its scope, app or tenant, data group and assignment; its claims in four groups; its folder grants; a detail page in the Pages row as `<detail_slug>.view` (opened from <page>) |
-| LLD-1 §9, "Data access per role" | each role's data access, derived from its pages |
+| read a domain | Read on it |
+| run a data view (the app's helper, §10.21, or a report's `data-view` source, D-80) | none: only the claim `data_view.execute`, since that run checks no data access |
+| use a data view that feeds a form, a `data_view` picklist or a process-engine source | Read on the view (that read checks it; column grants narrow what it returns) |
+| use a view's source domains for the view's sake | nothing (A-20, D-80) |
+| add records | Insert and Direct Write |
+| edit records | Update and Direct Write |
+| delete records | Delete |
+| show a `domain_query` picklist's label (F36) | Read on its domain |
+| run a report with a record source, or a process-engine action that writes | a `decision` each: the reference does not say which app-scope data access counts (§10.17, §10.20); options: platform-scope data access, the source's mapping setting `app_slug`, or a data-view source instead (D-85, D-94) |
+| need Purge, Override or Suppress Events | never, unless the design names them; then a `decision` naming them as elevated rights (`data-access-control.md` §1.2) and recommending them on as few data sets and roles as possible |
 
-**Each role (F40).**
-- A group's role is a new role or an existing one the user names; an existing one's claims are read through `admin-roles-permissions`, and only its own claims count: what it shows through included roles is displayed, never relied on (D-85).
-- Each group gets an `app` role (scope `app`, this app): it opens the app, since opening counts no `tenant` role (P3, `app.md` §10.1).
-- An app that uses a multi-tenant domain also gives each group a `tenant` role, shown side by side with its `app` role: scope `tenant`, bound to the tenant LLD-2 records, shown with the name the user gave "as you gave it: not checked by the skill". It holds the data access for the multi-tenant domains (never on the `app` role, where it would apply to every tenant; resolve shows none of it, so pages read those domains without gating on it, F20) and a copy of the permissions of the calls that carry the tenant (`report.run`, `folder.download` and, for a report with a `data-view` source, `data_view.run`, A-30; `simulator.resolve` and a multi-tenant process-engine action's `action.run` or `simulator.run` and its own permissions; which calls and why: `baked-values.md`, "The tenant", P3). The `app` role keeps every claim, since a plain permission check carries no tenant. Each person in the group gets both, and the app manifest carries `multi_tenant: true` so the Portal's role screens offer tenant roles for the app (F17, `app.md` §6.5.2, D-85, D-96).
-- The `app` role's claims, each `allow`, in four groups: opening the app (`app.resolve`, `app.access`, `app.view`); pages (each `<page_slug>.view`); actions (each action's claim); platform services (`picklist.resolve`, `data_view.run`, `report.run`, `folder.download`, as its pages need them, F18, F30). Never `*.*` or another wildcard claim, which makes its holders platform administrators (`roles-permissions.md` §3.3); a `deny` only where the design names one.
-- Its folder grants, for example `read` on "Report Outputs" (F30).
-- A role that gets a page also gets every detail page that page opens: its `<page_slug>.view` and the data access it needs, unless the design says otherwise, which is raised as a `decision` (F31, F40).
-- Assignment: an `app` role to a group; a `tenant` role to each person directly, each a member of that tenant, since a group's `tenant` roles never count for permission checks and a group's `app` roles do not count when a tenant is sent (`roles-permissions.md` §3.3). When the record names only a team: "each person in <team>".
+Grants are at Data Set level only, never Global; no Area grant on the app's Functional Area code while the Portal saves area grants under the `fa-` slug, which never matches (F42, D-85). An attribute a role must not see gets an attribute exception that takes its read right away (on an `include` grant, the exception's Read ticked, since a ticked flag flips the grant's default, `data-access-control.md` §1.2, §6.2); a masked attribute stays masked unless the design says otherwise. Roles whose grants and exceptions are identical share one data group; otherwise each role has its own (F40).
 
-The gate says, in exactly these words: A role's scope, app and tenant can't be changed after it is created, so they are settled now. (F40, D-71)
+**Each data view the app runs** is raised as its own `decision`, in exactly these words (F40, D-80):
+Anyone with `data_view.execute` gets every row this view returns, across all tenants, ignoring data access and row rules; masking is the only protection.
+Its answers: keep it; narrow it with a parameter (which narrows the rows but is not access control, F20); or read the domain directly so data access applies (§10.21, D-80).
 
-**Data access per role (LLD-1 §9).** A data set is a published domain or data view (`data-access-control.md` §1). Derived from the pages each role uses (F40):
+This skill creates no role, claim, data group or grant: `admin-roles-permissions` and `admin-data-access-control` draft Portal instructions and read only; an administrator makes them, and the closing summary lists them (F39, F40).
 
-| What the role's pages do | Its data access |
-|---|---|
-| Read a domain | Read on it |
-| Run a data view (the app's helper, §10.21, or a report's data-view source) | no grant: only the claim `data_view.run`, since that run checks no data access (D-80) |
-| A data view feeds a form, a `data_view` picklist or a process-engine source | Read on the view (that read checks it; column grants narrow what it returns) |
-| A view's source domains | nothing for the view's sake (A-20, D-80) |
-| Add records | Insert and Direct Write |
-| Edit records | Update and Direct Write |
-| Delete records | Delete |
-| A `domain_query` picklist's label lookup (F36) | Read on its domain |
-| A report's record source; a process-engine action's write | the reference does not say which app-scope data access they use (§10.17, §10.20): each raised as a `decision` (platform-scope data access; the source's mapping sets `app_slug`; a data-view source instead) (D-85, D-94) |
-| Purge, Override, Suppress Events | never, unless the design names them; then a `decision` that names them as elevated rights (`data-access-control.md` §1.2) and recommends granting them on as few data sets and roles as possible |
+## Typed fields
 
-- Grants are at Data Set level only, never Global; no Area grant on the app's Functional Area code is offered while the Portal saves area grants under the `fa-` slug, which never matches (D-85).
-- An attribute a role must not see gets an attribute exception that takes its read right away (on an `include` grant, the exception's Read ticked, since a ticked flag flips the grant's default, `data-access-control.md` §1.2, §6.2); a masked attribute stays masked unless the design says otherwise.
-- Roles whose grants and exceptions are identical share one data group; otherwise each role has its own.
+LLD-1 §2 records each attribute's input and format: from its data type and the currency, percentage and decimals the design shows; the field specs carry them as `input` (`date`, `time`, `timestamp`, `integer`, `decimal`, `money`, `percent`, for a typed value an attribute stores as text) and `format` (`{ "currency": "<ISO code>" }`, `{ "percent": true }`, `{ "decimals": <n> }`) (F41, D-74). A `text` attribute whose label, placeholder or sample values say it holds a date, a time, a date-time, a number, an amount or a percentage is raised as a `decision` (F41):
 
-**Each data view the app runs** is raised as its own `decision`, in exactly these words: Anyone with `data_view.run` gets every row this view returns, across all tenants, ignoring data access and row rules; masking is the only protection. Its answers: keep it, narrow it with a parameter (which narrows the rows but is not access control, F20), or read the domain directly so data access applies (§10.21, D-80).
-
-This skill creates no role, claim, data group or grant (`admin-roles-permissions` and `admin-data-access-control` read only and draft Portal instructions): an administrator makes them, and the closing summary lists them (F39, F40).
-
-## Typed attributes in LLD-1 §2
-
-LLD-1 §2 records each attribute's input and format in its "input / format" column: from its data type, and the currency, percentage and decimals the design shows; the field specs carry them (F41, D-74). A `text` attribute whose label, placeholder or sample values say it holds a date, a time, a date-time, a number, an amount or a percentage is raised as a `decision`: change the attribute's type (in a new domain's design; for an existing one an update in Phase 0, warning that the values already stored must convert), or keep it as text with its `input` set (F41).
+1. change the attribute's type (for a new domain in its design; for an existing one an update in Phase 0, with the warning that the values already stored must convert);
+2. keep it as text with its `input` set.
 
 ## LLD-2's baked values
 
-LLD-2's baked values (its §6a) are read or asked at this step and recorded there with their sources, as `baked-values.md` says: read it then, "The values and their sources" and "How LLD-2 records them" (P1–P3, D-32). They are the API base (P1), the app slug (P2) and, when the app uses a multi-tenant domain, the tenant given at Step 3: `baked-values.md`, "The tenant" (P3).
+Read `baked-values.md` at this step: LLD-2's baked values are read or asked now and recorded with their sources as it says (P1–P3). The API base (`VITE_PIVOTLY_API_BASE`) is read from `pivotly_server_info` `api_base_url`, or asked (P1); the app slug (`VITE_PIVOTLY_APP_SLUG`) is the app manifest's (P2); the tenant is recorded only when the app uses a multi-tenant domain, as `baked-values.md`, "The tenant" says (P3, D-32). Steps 5 and 7 bake exactly the values LLD-2 records, never a fresh read; a recorded value the build refuses is corrected in LLD-2 first (an amend, F19), never only in the build (P1, P3).
 
-## This step's stops
+## This step's stop besides the gate
 
-Besides the gate's own stops (see "The delivery gate" below), Step 4 stops only for the API base when it must be asked: `pivotly_server_info` gives no `api_base_url`. It is asked and checked as `baked-values.md`, "The values and their sources", says (P1).
+The API base, when `pivotly_server_info` has no `api_base_url`: asked once per app, as `baked-values.md` says (P1). It is an open answer, asked in text, never through the choice control (F37). The answer is checked before it is recorded, as the build checks it: an absolute URL that does not end in `/v<digits>` and names neither `localhost` nor `127.0.0.1` (the public address a browser reaches); an answer that fails is pointed out and asked again, never changed silently (P1). The question ends with F37's **Next** block: **Reply:** the base address without the version, for example `https://<host>/<prefix>/api`. **Then:** I record it in LLD-2 and go on with the design set.
 
 ## Single-owner facts
 
-Every fact has one owning document and is cited elsewhere, never restated differently (F10):
+Every fact has one owning document and is cited elsewhere (F10):
 
 | Fact | Owner |
 |---|---|
-| Slugs and values | LLD-0 |
-| Endpoints | LLD-3 |
-| Runtime | LLD-2 (the baked values and their sources in its §6a, as `baked-values.md` says, D-32) |
-| Manifests | LLD-4 |
-| What backs each screen and field | TD §5 "§ Data & capability mapping", the traceability spine |
-| A waiver | TD § Exceptions, the only waiver path |
+| slugs and values | LLD-0 |
+| endpoints | LLD-3 |
+| runtime | LLD-2 |
+| manifests | LLD-4 |
+
+The Technical Design's data and capability mapping is the traceability spine, and TD § Exceptions the only waiver path (F10). A contract change lands in LLD-0 first, then in every document that cites it (`skeletons/issue-taxonomy.md`). Dropping or substituting an approved config item is always a decision for the user (F10).
 
 ## Close-out passes and the tracker
 
-**The tracker** is created first: `python3 <skill>/scripts/issues.py init --feature <app_slug>` (with `--file <docset>/pivotly-open-issues.md` when `<docset>` is not the working folder, F27).
+The tracker `pivotly-open-issues.md` is created first, with `issues.py init --feature <app_slug>` (F10, F27). After the LLDs, run the close-out passes (guide compliance, security review, reconcile) and log each finding with `issues.py add --class <class> --source <where found> --title "…"`, where `--source` names the document or pass that found it, never `<src>`, which names the app source (F27). Decks 03 and 06 are required and built with the pptx capability when the host has it; a .pptx counts as built only when that capability's own validation passes it (`check_docset.py` checks only the zip signature: the optional `scripts/office/validate.py` it calls is not shipped) (F12).
 
-**After the LLDs**, run the close-out passes (guide compliance, security review, reconcile) and log each finding with `python3 <skill>/scripts/issues.py add --class <class> --source <where found> --title "…"`; `--source` names where it was found (a document), never `<src>`, which names the app source (F10, F27). Findings fall in the three tiers of `skeletons/issue-taxonomy.md` (F10):
+Every `issues.py` command in this file is called as `python3 <skill>/scripts/issues.py …`, with `--file <docset>/pivotly-open-issues.md` when `<docset>` is not the working folder (see "Where the scripts run from" below).
 
-| Tier | Which finding | What happens |
+The three tiers of `skeletons/issue-taxonomy.md` (F10):
+
+| Tier | Finding | What happens |
 |---|---|---|
-| Mechanical | exactly one correct fix | fixed, and its item closed |
-| Recommendation | a consistency, propagation or alignment fix with a likely-correct answer, confidence above 90 % | applied, logged as `recommendation` with the confidence and reason, and closed: `issues.py close <id> --resolution "auto-applied recommendation (confidence NN%): <what>"`, so the user can review or override it |
-| Decision | any other judgment finding, and every design decision or security risk acceptance whatever the confidence | logged as `decision` and escalated with a recommended default, never applied |
+| mechanical | exactly one correct fix | fixed, its item closed |
+| recommendation | a consistency, propagation or alignment fix with a likely-correct answer, confidence above 90 % | applied, logged as `recommendation` with the confidence and reason, and closed: `issues.py close <id> --resolution "auto-applied recommendation (confidence NN%): <what>"`, so the user can review or override it |
+| everything else | any other judgment finding, and every design decision or security risk acceptance whatever the confidence | logged as `decision` and escalated with a recommended default, never applied |
 
-Fixes land keystone-first: LLD-0, then every document that cites it, and the passes run again until nothing mechanical and no high-confidence recommendation remains (F10; `skeletons/issue-taxonomy.md`, "The iteration rule"). Dropping or substituting an approved config item is always a decision for the user (F10).
+Rerun the passes after each fix until nothing mechanical and no high-confidence recommendation remains (`skeletons/issue-taxonomy.md`); `issues.py gate` exits 1 while an open mechanical issue remains.
 
 ## The consistency check
 
-Then the consistency check (F10): every mapped data source, picklist, claim and action is a checklist item and resolves to a published or `[to-author]` item, and `issues.py phase0` shows nothing open except the `decision` items that phase 3 of the delivery gate settles; it shows nothing open before the approval (F10, F11).
+After the close-out passes (F10): every mapped data source, picklist, claim and action is a checklist item and resolves to a published or `[to-author]` item, and `issues.py phase0` shows nothing open except the `decision` items that phase 3 of the delivery gate settles; before the approval it shows nothing open (F10, F11). A Markdown deck's `confirm` item is logged only after this check (F12).
 
 ## Decks
 
-Decks 03 and 06 are required (F12, D-09):
+Decks 03 and 06 are required (F12, D-09); outlines are in `skeletons/presentation-skeletons.md`.
 
-1. **.pptx first**, built with the host's pptx capability. A .pptx counts as built only when that capability's own validation passes it: `check_docset.py` checks only the zip signature, and the optional `scripts/office/validate.py` it calls is not shipped.
-2. **The Markdown fallback** (`03_<…>.md` / `06_<…>.md`, one slide per section, separated by `---`) only after trying a .pptx build on this host and showing that it fails; never assumed from the host's name.
-3. **Its `confirm` item.** Whenever a Markdown deck is used, log one `confirm` item per Markdown deck in the gate's presentation turn, after the consistency check (an open `confirm` makes `phase0` non-empty, so logging it earlier fails the check): `python3 <skill>/scripts/issues.py add --class confirm --source deck --title "Deck 03 is Markdown: <why .pptx failed>"`. In that turn, say which format was used, what was tried for .pptx and why it failed, and ask whether the Markdown deck is accepted through F37's deck variant of the receipt question (see "The delivery gate" below), so the item is settled in that turn: it is not counted in <n> and not gone through again in phase 3 (F11, F12). On a yes, close it (`issues.py close <id> --resolution "user accepted the Markdown deck"`) before asking for approval; an open item blocks the approval. If not accepted, it stays open and the gate cannot pass: offer to retry the .pptx, for example on a host with a presentation capability. If no file can be written at all, stop and say so: the gate cannot pass.
-4. `check_docset.py` accepts either form, exactly one per deck.
-5. **On amends** a deck keeps its format and is never switched silently: on a host that can build a .pptx, offer to upgrade a Markdown deck and replace it only on a yes. When an amend changes a .pptx deck and this host cannot build one (shown as above), say so and ask: replace it with a Markdown deck (its `confirm` item and acceptance, as for a new build), or keep the .pptx unchanged and out of date as a deferred item: `issues.py add --class confirm --source deck --title "Deck 03 .pptx is out of date: <why it was not rebuilt>"`, then `issues.py defer <id> --note "rebuild on a host that builds .pptx"` (a deferred item does not block the gate). On a later amend on a host that can build a .pptx, offer to rebuild it, and close the item on a yes (D-09).
-
-Outlines: `skeletons/presentation-skeletons.md` (F12).
+1. **.pptx first:** built with the pptx capability when the host has it; it counts as built only when that capability's own validation passes it (F12).
+2. **Markdown fallback** only after trying a .pptx build on this host and showing that it fails, never assumed from the host's name: `03_….md` / `06_….md`, one slide per section, separated by `---`. `check_docset.py` accepts either form, exactly one per deck. If no file can be written at all, stop and say so: the gate cannot pass (F12).
+3. **Its `confirm` item:** log one per Markdown deck in the gate's presentation turn, after the consistency check (an open `confirm` makes `phase0` non-empty, so logging it earlier fails the check): `issues.py add --class confirm --source deck --title "Deck 03 is Markdown: <why .pptx failed>"`. In that turn, say which deck format was used, what was tried for .pptx and why it failed, and ask whether the user accepts the Markdown deck through F37's deck variant of the receipt question (see "The delivery gate" below, phase 1), so the item is settled in that turn: it is not counted in <n> and not gone through again in phase 3. On a yes, close it (`issues.py close <id> --resolution "user accepted the Markdown deck"`) before asking for approval. If the user does not accept, it stays open and the gate cannot pass: offer to retry the .pptx, for example on a host with a presentation capability (F11, F12).
+4. **On amends** a deck keeps its format and is never switched silently. On a host that can build a .pptx, offer to upgrade a Markdown deck; only on a yes replace the Markdown file with the .pptx. When an amend changes a .pptx deck and this host cannot build one (shown as above), say so and ask: replace it with a Markdown deck (the `confirm` item and its acceptance, as for a new build), or keep the .pptx unchanged and out of date as a deferred item: `issues.py add --class confirm --source deck --title "Deck 03 .pptx is out of date: <why it was not rebuilt>"`, then `issues.py defer <id> --note "rebuild on a host that builds .pptx"` (a deferred item does not block the gate). On a later amend on a host that can build a .pptx, offer to rebuild it, and close the item on a yes (F12, D-09).
 
 ## The delivery gate
 
-**Not approvable** while a mapping row is unmapped, `issues.py phase0` lists an open `decision` or `confirm` item, a line of the Implementation Checklist's §5.1 is unchecked, or the tracker has an open mechanical issue (`issues.py gate` exits 1). The checklist's §5.2 lines (every reference published) are not part of the approval: they are checked before the build (F11, F14). A successful delivery call is not receipt; if delivery fails, retry, then fall back (an index file, or the paths); never continue on undelivered documents (F11, K-02).
+Run `python3 <skill>/scripts/check_docset.py <docset>` (with `--port` in a port, so `00_SOURCE_ANALYSIS.md` is required and delivered first) and deliver exactly the files it lists (F11, F27, F43, K-02). On exit 0 it prints the absolute paths to deliver; on exit 1 it names every missing, empty or invalid file: fix them, never present a partial set. A successful delivery call is not receipt. If delivery fails, retry, then fall back (an index file, or the paths); never continue on undelivered documents (F11).
 
-F11's five phases, in full (D-65):
+**Not approvable while** a mapping row is unmapped, `issues.py phase0` lists an open `decision` or `confirm` item, a line of the Implementation Checklist's §5.1 is unchecked, or the tracker has an open mechanical issue. The checklist's §5.2 lines (every reference published) are not part of the approval; they are checked before the build (F11, F14).
 
-1. **Present.** Run `python3 <skill>/scripts/check_docset.py <docset>` (with `--port` in a port) and deliver exactly the files it lists, in their own turn, asking only whether they all opened (and, when a Markdown deck is used, whether that format is acceptable, F12). In handoff mode `check_handoff.py` has passed with `--pending` first: the fidelity map's substitutes and elements not built are delivered with Accepted reading `pending`, and none is asked about before this turn (F33). The turn ends, in exactly these words, with the counts filled in:
+The gate runs in five phases (F11, D-65):
 
+1. **Present.** The files `check_docset.py` lists, in their own turn, asking only whether they all opened. In handoff mode `check_handoff.py` has passed with `--pending` first, and the fidelity map's substitutes and elements not built are delivered with `Accepted` reading `pending`, none asked about before this turn (F33). The turn ends, in exactly these words, with <n> and <m> filled in (F37):
    **Next** — **Reply:** 'opened', or name any file that didn't open. **Then:** I'll go through the <n> open design decisions and the <m> places where the build differs from the design with you, update the documents with your answers, review them again and present the updated set for your approval.
-
-   <m> counts the fidelity map's `pending` rows; when <m> is 0, or outside handoff mode, the words "and the <m> places where the build differs from the design" are left out; when <n> is 0 and <m> is not, the words "<n> open design decisions and the" are left out; with no open item, its **Then:** line is exactly "**Then:** I'll ask you to approve the design." When a Markdown deck is used, the **Reply:** part is instead exactly "**Reply:** 'opened, and the Markdown deck is fine', or name any file that didn't open, or say 'I want a .pptx'." (through the choice control: 'Opened, and the deck is fine', 'Something didn't open', 'I want a .pptx'); that answer settles each Markdown deck's `confirm` item, which is not counted in <n> (F37, D-98).
+   <m> counts the fidelity map's `pending` rows. When <m> is 0, or outside handoff mode, leave out "and the <m> places where the build differs from the design"; when <n> is 0 and <m> is not, leave out "<n> open design decisions and the". With no open item, the **Then:** line is exactly:
+   **Then:** I'll ask you to approve the design.
+   When a Markdown deck is used (F12), the **Reply:** part is instead exactly:
+   **Reply:** 'opened, and the Markdown deck is fine', or name any file that didn't open, or say 'I want a .pptx'.
+   (through the choice control: 'Opened, and the deck is fine', 'Something didn't open', 'I want a .pptx'); that answer settles each Markdown deck's `confirm` item, which is not counted in <n> (F37).
 2. **Receipt.** The user confirms; a file that did not open is delivered again (F11).
 3. **The design decisions.** The open `decision` and `confirm` items, and in handoff mode the fidelity map's `pending` rows (F33), are gone through with the user. One message summarises them, one block per item as F37 lays it out, never one line or one paragraph per item, and never an item's id, decision and answer on one line:
    - the bold numbered title "<n>. OI-<k> · <short title>";
    - **Found:** what must be decided, and the document and section that raised it (for a `confirm`, the fact to check and how it was found);
    - **Default:** the suggested answer, and what it changes where;
-   - **Other option:** (or **Other options:**) only when there is a real alternative;
-
-   each on its own line. In handoff mode the message has two groups, each under its own bold heading, "Design decisions" (the OI items) and "Where the build differs from the design" (each `pending` row, titled "<n>. <page>: <element>", then **Found:** what the design shows and where, **Default:** substitute or not built, with what is built instead and why, and **Other option:** only when the element can be built as designed at a cost the user may choose), numbered on across both groups (F11, F33). It ends with one **Next** block for both groups, in exactly these words:
-
+   - **Other option:** (or **Other options:**), only when there is a real alternative;
+   each on its own line. In handoff mode the message has two groups, each under its own bold heading, "Design decisions" (the OI items) and "Where the build differs from the design" (each `pending` row, titled "<n>. <page>: <element>", then **Found:** what the design shows and where, **Default:** substitute or not built, with what is built instead and why, and **Other option:** only when the element can be built as designed at a cost the user may choose), numbered on across both groups, with one **Next** block for both (F11, F33). It ends with exactly this **Next** block:
    **Reply:** 'one at a time' to go through them one by one, 'apply all' to accept every suggested answer, or change some first, for example 'OI-3: B, then apply all'. **Then:** I'll update the documents with your answers, review them again and present the updated set for your approval.
-
-   One at a time: each item in its own turn, with why it matters and its options, the suggested one first, **Reply:** 'accept', another option or the user's own answer, **Then:** the next item (k of n). A suggested answer is never applied without the user's reply (F10).
-4. **Review.** Each answer is applied: the documents it changes updated keystone-first, the item closed with `issues.py close <id> --resolution "<the answer>"`, a deferred one with its note as the Implementation Checklist's §5.1 allows. Then the documents are reviewed again: the close-out passes and the consistency check until `issues.py phase0` shows nothing open (a new decision they raise goes back to phase 3), and `check_docset.py` passes; in handoff mode each fidelity-map answer is written in its row (`yes`, or the row rebuilt as designed, or logged as a `decision`) and `check_handoff.py` passes without `--pending` (F33).
-5. **Present again, for approval.** The whole set `check_docset.py` lists, delivered again with one line per document saying what changed (or "unchanged"); this time the turn asks for approval and waits for 'approve' or changes, ending with exactly this **Next** block:
-
+   One at a time: each item in its own turn, with why it matters and its options, the suggested one first; **Reply:** 'accept', another option or the user's own answer; **Then:** the next item (k of n). A suggested answer is never applied without the user's reply (F10, F11).
+4. **Review.** Each answer is applied: the documents it changes updated keystone-first, the item closed with `issues.py close <id> --resolution "<the answer>"`, a deferred one with its note as the Implementation Checklist's §5.1 allows. Then the documents are reviewed again: the close-out passes and the consistency check until `issues.py phase0` shows nothing open (a new decision they raise goes back to phase 3), and `check_docset.py` passes. In handoff mode each fidelity-map answer is written in its row (`yes`, or the row rebuilt as designed, or logged as a `decision`) and `check_handoff.py` passes without `--pending` (F11, F33).
+5. **Present again, for approval.** The whole set `check_docset.py` lists, delivered again with one line per document saying what changed (or "unchanged"); this turn asks for approval and waits, ending with exactly this **Next** block:
    **Reply:** 'approve', or tell me what to change. **Then:** after 'approve', the frontend and the preview on sample data; after a change, I update the documents, review them and present the set again.
+   Wait for 'approve' or changes. A change the user asks for goes through phases 4 and 5 again (through phase 3 when it raises a decision) (F11).
 
-   A change the user asks for goes through phases 4 and 5 again (through phase 3 when it raises a decision).
+With no open item (no open `decision` or `confirm` item and no `pending` fidelity-map row), phases 3 to 5 are skipped and the approval is asked right after receipt, with the same approval **Next** block (F11).
 
-With no open item (no open `decision` or `confirm` item and no `pending` fidelity-map row), phases 3 to 5 are skipped and the approval is asked right after receipt, with the same **Next** block (F11).
-
-**Through the choice control.** The delivery, design-decision and approval stops are asked through the host's constrained-choice control when it has one, as F37 says (D-67): everything the choice depends on (the files delivered, the item blocks, what changed) is shown in full first, in a message the user sees (on a host that shows only a summary of the text written between tool calls, through its message-to-user capability), never only inside the control; then one question whose options are the **Reply:** line's fixed answers in its order and words, the recommended option first and marked as recommended, each with a one-line description of what it does; a single fixed answer gets its other case as a second option ('Opened' and 'Something didn't open'; 'Approve' and 'Change something'); the host's free-text answer takes anything else (a file that did not open, 'OI-3: B'). The question ends with the **Then:** line, and the **Reply:** line is left out. Without such a control the **Next** block is written in text, as dictated (F37).
+**The choice control (F37, D-67).** The delivery, design-decision and approval stops are asked through the host's constrained-choice control when it has one: one question, its options the **Reply:** line's fixed answers in its order and words, the recommended one first and marked as recommended, each with a one-line description of what it does, and the host's free-text answer for anything else (an item number with its option, a change to make, a file that did not open). A single fixed answer gets its other case as a second option ('opened' → 'Opened' and 'Something didn't open'; 'approve' → 'Approve' and 'Change something'). The question ends with the **Then:** line, and the **Reply:** line is left out of the message. Everything the choice depends on (the item blocks, the files delivered, what changed) is shown in full first, in a message the user sees (on a host that shows only a summary of the text written between tool calls, through its message-to-user capability), never only inside the control. Through the control the delivery options are 'Opened' and 'Something didn't open', the design-decision options 'One at a time' and 'Apply all', and the approval options 'Approve' and 'Change something'. Without such a control the **Next** block is written in text, as dictated (F37).
 
 ## What approval unlocks
 
-The approval, first or after a change, unlocks only the preview (F11). The preview approval (5a) and a completed Phase 0 (the Implementation Checklist's §5.2) come before the build; each Phase 0 save and publish, and every later write, has its own approval, unless the user confirms a "Save and publish all" run of the plan (F11, F13, F14, F38). The build has no approval of its own. A "Save and publish all" run is F38's, confirmed in its own turn (D-68).
+The approval, first or after a change, unlocks only the preview (F11); the build has no approval of its own.
+
+The preview approval (5a) and a completed Phase 0 (the Implementation Checklist's §5.2) come before the build; each Phase 0 save and publish, and every later write, has its own approval, unless the user confirms a "Save and publish all" run of the plan (F11, F13, F14, F38).
+
+That run, its confirmation and its note: `SKILL.md`, "Running a plan: one at a time or all" (F38, D-68). Index.html mode has no design set and no preview; there Phase 0 gates Step 9 (F14, F21, F26).
 
 ## Where the scripts run from
 
-Every script is called with `python3`, the interpreter its first line names (F27). `check_docset.py`, `issues.py`, `check_delta.py`, `kit.py` and `check_handoff.py` run from the local working directory (F24) that holds the docset and the app source, each called by its full path (`python3 <skill>/scripts/check_docset.py <docset>`); every path they take (`<docset>`, `--src`, `--file`, a kit file, `--into`) must be inside that folder. Here `<skill>` is this skill's folder (the one holding `SKILL.md`), `<docset>` the folder holding the design set and `pivotly-open-issues.md`, `<app folder>` the scaffold copy and `<src>` is `<app folder>/src`; `kit.py`'s `--src` is `<app folder>` itself, never `<src>`. `issues.py` reads `./pivotly-open-issues.md` unless given `--file`: when `<docset>` is not the working directory itself, pass `--file <docset>/pivotly-open-issues.md`, the tracker `check_delta.py` reads. `check_surface.py` runs from the app folder (`python3 scripts/check_surface.py …`), every argument an existing `.json` file inside it. Each script stops with exit 2 on a bad call: missing or wrong arguments, a path outside the folder it runs from, and for `check_docset.py`, `check_handoff.py`, `check_surface.py` and `kit.py` also an input file or folder that is missing or cannot be read (a kit that is not a readable zip is exit 1: the kit itself is wrong). A path outside that folder stops the script with exit 2: say so and move the file or change folder; never work around the check (F27).
+Call every script with `python3`, the interpreter its first line names (many hosts have no `python`) (F27). Run `check_docset.py`, `issues.py`, `check_delta.py`, `kit.py` and `check_handoff.py` from the local working directory (F24) that holds the docset and the app source, calling each by its full path (`python3 <skill>/scripts/check_delta.py <docset>`); every path they take (`<docset>`, `--src`, `--file`, a kit file, `--into`) must be inside that folder (F27).
 
-## Offline in LLD-2
+| Placeholder | Means |
+|---|---|
+| `<skill>` | this skill's folder, the one holding `SKILL.md` |
+| `<docset>` | the folder holding the design set and `pivotly-open-issues.md` |
+| `<app folder>` | the scaffold copy (F13), the folder holding `package.json` |
+| `<src>` | `<app folder>/src` |
 
-LLD-2's "Offline" section (its §9) records the level (online-only, the default; offline reading; offline edits) with the `decision` that chose it, what the user sees offline in plain words, and, for offline reading or edits, the answer to the shared-device question and the risk it leaves, all taken from `offline.md`: "Levels" and "Shared devices" (F44). The app manifest's `offline` in LLD-4 follows the level (`offline.md`, "The app manifest's `offline`", D-95). Read `offline.md` when offline comes up; online-only is written even when offline was never raised (F44).
+`kit.py`'s `--src` is `<app folder>` itself, never `<src>`. `issues.py` reads `./pivotly-open-issues.md` unless given `--file`: when `<docset>` is not the working directory itself, pass `--file <docset>/pivotly-open-issues.md`, the tracker `check_delta.py` reads. Run `check_surface.py` from the app folder (`python3 scripts/check_surface.py …`); every argument must be an existing `.json` file inside it (F27).
+
+Exit codes (F27):
+
+- **Exit 2, every script:** a bad call: missing or wrong arguments, as its argument parser refuses them (but `issues.py add` without `--class`, `--source` or `--title`, or an `issues.py` call naming an unknown issue id, stops with exit 1), and a path outside the folder it runs from (each resolves its path arguments).
+- **Exit 2, for `check_docset.py`, `check_handoff.py`, `check_surface.py` and `kit.py` also:** an input file or folder that is missing or cannot be read. `check_delta.py` stops with exit 2 when `<docset>` is not a folder. A kit that is not a readable zip is exit 1: the kit itself is wrong.
+- `issues.py` reads a missing tracker as empty, so `phase0` and `gate` pass on it: pass `--file <docset>/pivotly-open-issues.md` whenever `<docset>` is not the working folder.
+
+A path outside that folder stops the script with exit 2: say so and move the file or change folder; never work around the check (F27).
+
+## LLD-2's "Offline" section
+
+LLD-2's "Offline" section names the offline level (online-only, the default for every app; offline reading; offline edits), the `decision` that chose it, and says in plain words what the user sees offline (for online-only, what the platform alone gives) (F44 point 2). For offline reading or edits it also records the answer to the shared-device question, "Will more than one person use this app in the same browser?", asked once before either is built: a yes keeps the app online-only, saying why; a no builds the level, and the answer and that risk are recorded in LLD-2 (F44 point 3). The app manifest's `offline` follows the level, recorded in LLD-4 (F44 point 2). Offline is raised only when the description or a change asks for it, a port finds offline features, a user reports offline behaviour, or a live `offline: true` is not in the design; it is never an intake field (F44). The levels, the question's answers and what each level builds: `offline.md` (F44).

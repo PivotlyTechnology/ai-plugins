@@ -1,5 +1,5 @@
-// Published scripts (native-apps reference §10.10 run, §10.11 status, §10.12 long-poll; job handles §6.5).
-// Claims: script-job.run / script-job.view.
+// Published scripts (native-apps reference §10.10 run, §10.11 status, §10.12 long-poll; job handles §7.6).
+// Claims: script_job.execute / script_job.view.
 // Two job shapes: the run's data.row and the /wait answer are the full job record (camel case: id, status,
 // result, resultData, …); GET /v3/python-jobs/{id} answers a summary (snake case: job_id, status, result,
 // result_data, error?, …). The preview samples below follow the same shapes.

@@ -176,7 +176,7 @@ model), or any process or file set lacks its §6.3 row. Fix the document before 
 
 ## 9. Data access per role
 Derived from the pages each role uses (F40): read a domain → Read on it; run a data view (the app's helper,
-a report) → no grant, only the claim `data_view.run`; a data view feeding a form, a `data_view` picklist or a
+a report) → no grant, only the claim `data_view.execute`; a data view feeding a form, a `data_view` picklist or a
 process-engine source → Read on the view; a view's source domains get nothing for the view's sake (D-80); add
 records → Insert + Direct Write; edit → Update + Direct Write; delete → Delete; a `domain_query` picklist's label lookup → Read
 on its domain; a report's record source or a process-engine action's write → a `decision` (F40). Purge, Override and Suppress Events only when the design names them (a `decision` naming them as
@@ -194,7 +194,7 @@ administrator does.
 |---|---|---|---|---|
 | `<attribute>` | `<domain slug>` | — | — | — |
 
-Each data view the app runs is its own design-gate `decision` (F40): anyone with `data_view.run` gets every
+Each data view the app runs is its own design-gate `decision` (F40): anyone with `data_view.execute` gets every
 row it returns, across all tenants, ignoring data access and row rules; masking is the only protection.
 
 ## 10. Automatic reactions (event rules)

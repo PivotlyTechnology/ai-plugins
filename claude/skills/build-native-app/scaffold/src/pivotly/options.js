@@ -147,7 +147,7 @@ export async function searchFkOptions(field, search, limit = 50) {
   }
   const vf = fk.valueField || 'id';
   const lf = fk.labelField || vf;
-  // `like` (native-apps reference §5.4): `*`, `?`, `%` and `_` are all wildcards, also when the user types them.
+  // `like` (native-apps reference §10.4, §7.4): `*`, `?`, `%` and `_` are all wildcards, also when the user types them.
   const filters = (search && lf !== vf) ? { [lf]: { like: `*${search}*` } } : undefined;
   try {
     const { rows } = await coreDataRead({ domain: fkTargetDomain(fk), system: fk.system || 'core', filters, limit, offset: 0 });

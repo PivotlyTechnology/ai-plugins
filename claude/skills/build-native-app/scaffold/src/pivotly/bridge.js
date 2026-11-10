@@ -1,7 +1,7 @@
 // The Portal bridge — the ONLY module that holds the access token. Everything else calls
 // request() / get() / post() / … and never sees the token.
 //
-// Contract (native-apps reference §3.5 token handover, §6.2 message fields):
+// Contract (native-apps reference §3.6 token, §6.2 message fields, §6.4 refresh):
 //   app → Portal  { type: 'PIVOTLY_APP_READY' }
 //   Portal → app  { type: 'PIVOTLY_APP_CONFIG', appSlug, authToken, offline, offlinePageStatus }   (only in reply to READY)
 //   app → Portal  { type: 'PIVOTLY_REFRESH_AUTH_TOKEN' }
@@ -16,7 +16,7 @@
 //   - messages are accepted only from window.parent with the Portal origin fixed at start-up
 //     (the app document's own origin); the origin is never taken from a message;
 //   - the listener is registered before READY is sent. The Portal always replies, after a silent renewal
-//     when its token is near expiry (§3.5 item 5), and never times out itself (§3.5 item 7, §14); the 15 s
+//     when its token is near expiry (§3.6, §6.4), and never times out itself (§6.2 item 5); the 15 s
 //     handshake timeout is this app's own limit. A late answer is still accepted, and reconnect() asks again
 //     (Retry when there is no token);
 //   - the token lives in memory only; it is never stored, logged or put in a URL;
@@ -186,7 +186,7 @@ async function readBody(res) {
   try { return JSON.parse(text); } catch { return { raw_text: text }; }
 }
 
-// Where a code can sit (§4.5): error_code, meta.code (USER_NOT_IN_IAM, §10.13 refusals), details.reasonCode
+// Where a code can sit (§4.3): error_code, meta.code (USER_NOT_IN_IAM, §10.13 refusals), details.reasonCode
 // (§10.10 MAX_QUEUED_EXCEEDED), meta.reason (§10.20 action refusals).
 function codeOf(body) {
   if (!body || typeof body !== 'object') return null;

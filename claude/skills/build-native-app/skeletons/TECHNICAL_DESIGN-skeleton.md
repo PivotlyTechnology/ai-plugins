@@ -45,7 +45,10 @@ One row per page: purpose, route `path`, menu `label`, `display_order`, `show_in
 reads/writes (domains/dataviews); the actions it exposes; and its `required_claims` (always including
 `<page_slug>.view`). This is the app's "operations" section. A **detail page** (`show_in_menu: false`, D-58)
 also names what opens it (the page and the row click or action) and the params it opens with (`id`, `mode`),
-the same in `surface.json` (`"show_in_menu": false`, `"params"`) and `preview.js` (`params`).
+the same in `surface.json` (`"show_in_menu": false`, `"params"`) and `preview.js` (`params`). Each **form** a
+page shows (D-100): its name, its kind (`page`: its own detail page; `modal`; `inline`), its modes (`create`,
+`edit`) and whether it is gated (a modal or inline form: gated or open to everyone who can see the page, a
+`decision` at the design gate), the same in `surface.json` `forms[]`.
 
 **Layout** (F29): the build mode's layout around the pages. Describe mode: the `src/pivotly/shell.json`
 settings (`header` or `sidebar`, the logo, an icon per page, the signed-in user's name shown or not) and
@@ -65,7 +68,7 @@ fonts, primary colour, default radius and menu width, read by `verify`, D-61).
 **Reports** (F30): each report a page previews or downloads: the pair of published `html` reports (output
 `html` for the preview, output `pdf` for the download, same template), their parameters and where each value
 comes from (never a `{{userId}}`, `{{tenantId}}` or `{{now}}` default), their data sources (a data-view source
-runs without the user's identity), who needs `report.run`, and for the PDF `folder.download` and the `read`
+runs without the user's identity), who needs `report.execute`, and for the PDF `folder.download` and the `read`
 grant on "Report Outputs" (an administrator's decision, recorded).
 
 **Dynamic picklists** (F36): each dynamic picklist a page uses, with its source type; a `data_view` one's saved
@@ -122,8 +125,12 @@ implements it — do not weaken it.
 
 ## 7. Security & claims model
 Claim grammar (`object.action`, exactly two dot-segments); per-page self-gate (`<page_slug>.view`); action
-claims (`workflow.run`, `file.write`, …); the app `security.claims[]` as a superset of every page-view and
-action claim (F17; resolve returns a `claims` entry only for a listed claim, `app.md` §6.4.1).
+claims (`workflow.execute`, `file.write`, …); the app `security.claims[]` as a superset of every page-view and
+action claim (F17; resolve returns a `claims` entry only for a listed claim, `app.md` §6.4.1). Form gating
+(D-100): a form page opens for those who hold its `<page_slug>.view`; a gated modal or inline form needs
+`<page_slug>-<form>-form.create` / `.edit`, a `route` action on its page; Save needs the record action's claim
+and the domain's create or update access, Delete its claim and delete access (on a multi-tenant domain only the
+claim: the write decides); Edit and Delete also need read access, a record to select, while New does not. Every check runs when the page loads; only the data access is enforced by the server.
 
 ## 8. Key flows (one worked example throughout)
 Trace the same concrete example through the app: a **CRUD flow** (list → search → create/edit → save) and a

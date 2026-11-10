@@ -8,11 +8,16 @@ import { fkTargetDomain, loadFkLabelMap, loadOptions, picklistOptionsKey } from 
 import { lazySource, loadOptionLabels } from '../pivotly/lazyOptions';
 import { RecordForm } from './RecordForm';
 import { ConfirmDialog } from './ConfirmDialog';
+import { GatedButton } from './GatedButton';
+import { usePivotly } from '../pivotly/PivotlyProvider';
+import { canRead, canWrite, formGate, isFormGate, NO_PERMISSION, pageVisible, writeErrorText } from '../pivotly/access';
+
+const RECORD_TYPES = new Set(['record_insert', 'record_update', 'record_delete']);
 
 // Orders ids only to keep a query key stable; numbers and strings alike.
 const byString = (a, b) => String(a).localeCompare(String(b));
 
-// Paging follows the read's count (native-apps reference §5.1 paging, §5.2 count modes): page numbers only
+// Paging follows the read's count (native-apps reference §5 paging, §10.4 count modes): page numbers only
 // when meta.count_mode is 'exact'. An estimate can hide the last records or add empty pages, and a null
 // total says nothing, so otherwise Previous / Next follow hasMore and the count reads "about N", or is left out.
 const isExactCount = (data) => data?.meta?.count_mode === 'exact' && typeof data.total === 'number';
@@ -44,7 +49,16 @@ function Pager({ page, onPage, pageSize, total, exact, hasMore, waiting }) {
 // Detail pages (D-58): with `navigate` and `detailPage`, a row click opens that page with { id }; with
 // `formPage`, the insert and edit actions open that page with { mode: 'new' } or { mode: 'edit', id }
 // instead of the form dialog.
-export function RecordCrud({ domain, system = 'core', fields = [], actions = [], idField = 'id', searchField, pageSize: initialPageSize = 25, navigate, detailPage, formPage }) {
+// Permissions (D-100), from what the resolves answered when the page loaded: opening the form and saving it
+// are checked apart. New and Edit open the form page when the user can see it (formPage), else the dialog when
+// its form gate allows (`form`, the gate's name: a route action <pageSlug>-<form>-form.create / .edit; a form
+// with no gate opens for everyone who can see the page). Save needs the record action enabled and the domain's
+// data access (`access`, the page resolve's data_access entry for the domain; canWrite in access.js); Delete
+// the same with delete. A control the user may not use is disabled, with the one permission message. A user who
+// cannot read the domain (access.read false) gets no list: New still works, since it needs no record, while Edit
+// and Delete need a selected record and show the permission message (F20). No `access` given: read as before.
+export function RecordCrud({ domain, system = 'core', fields = [], actions = [], idField = 'id', searchField, pageSize: initialPageSize = 25, navigate, detailPage, formPage, access, pageSlug, form: formName }) {
+  const { app } = usePivotly() || {};
   const qc = useQueryClient();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(initialPageSize);
@@ -63,10 +77,13 @@ export function RecordCrud({ domain, system = 'core', fields = [], actions = [],
 
   // ---- record list (on-demand, cached; page/search in the key) ----
   const filters = {};
-  // `like` (reference §5.4): `*`, `?`, `%` and `_` are all wildcards, also when the user types them.
+  // `like` (reference §10.4, §7.4): `*`, `?`, `%` and `_` are all wildcards, also when the user types them.
   if (searchField && applied) filters[searchField] = { like: `*${applied}*` };
+  // No access given (undefined or null): not checked here, so the list loads as before.
+  const readable = access == null || canRead(access);
   const listQuery = useQuery({
     queryKey: ['records', domain, system, page, pageSize, applied],
+    enabled: readable,
     queryFn: () => coreDataRead({ domain, system, limit: pageSize, offset: (page - 1) * pageSize, filters: Object.keys(filters).length ? filters : undefined, count_mode: 'auto' }),
     placeholderData: keepPreviousData,   // keep old rows visible while the next page loads
     staleTime: 15_000,
@@ -107,21 +124,36 @@ export function RecordCrud({ domain, system = 'core', fields = [], actions = [],
 
   const byType = (t) => actions.find((a) => a.action_type === t);
   const insertA = byType('record_insert'); const updateA = byType('record_update'); const deleteA = byType('record_delete');
-  const otherActions = actions.filter((a) => !['record_insert', 'record_update', 'record_delete'].includes(a.action_type));
+  // Form gates are not buttons: they decide whether New and Edit open the form (formGate below).
+  const otherActions = actions.filter((a) => !RECORD_TYPES.has(a.action_type) && !isFormGate(a));
+
+  // Opening the form: the form page's visibility, else the dialog's form gate (F31, D-100).
+  // A form page counts only when this table can navigate to it; otherwise the click opens the dialog (toPage below).
+  const canOpen = (mode) => (formPage && navigate ? pageVisible(app, formPage) : formGate(actions, pageSlug, formName, mode).allowed);
+  // Saving and deleting: the record action's claim and the domain's data access (canWrite skips multi-tenant domains).
+  const canCreate = insertA?.enabled === true && canWrite(access, 'create');
+  const canUpdate = updateA?.enabled === true && canWrite(access, 'update');
+  const canDelete = deleteA?.enabled === true && canWrite(access, 'delete');
 
   const submit = async (values) => {
     setBusy(true); setWriteError(null);
     try {
       const mode = form.mode;
       const params = { domain, system, operation: mode === 'create' ? 'insert' : 'update', latency: 'synchronous' };
-      if (mode === 'edit' && selected?.[idField] != null) params.core_record_id = selected[idField];
+      // The id captured when the form opened: a refetch may have dropped the selected row since.
+      if (mode === 'edit' && form.id != null) params.core_record_id = form.id;
       const data = {};
       for (const f of fields) if (values[f.name] !== undefined) data[f.name] = values[f.name];
       const res = await coreDataWrite(params, data);
       // A skipped write (meta.skipped, §10.3) is not ok: res.error says "Nothing was saved: …" and the form stays open.
-      if (!res.ok) throw new Error(res.error || `Write failed (status ${res.status}).`);
-      setForm(null); invalidateList();
-    } catch (error) { setWriteError(error.message || String(error)); }
+      // A write refused by data access or row rules shows the one permission message (D-100); any other failure
+      // its own text.
+      if (res.ok) {
+        setForm(null); invalidateList();
+      } else {
+        setWriteError(writeErrorText(res, `Write failed (status ${res.status}).`));
+      }
+    } catch (error) { setWriteError(writeErrorText(error, error.message || String(error))); }
     finally { setBusy(false); }
   };
   // Delete runs only after the in-app ConfirmDialog (modal dialogs are blocked in the frame).
@@ -133,10 +165,19 @@ export function RecordCrud({ domain, system = 'core', fields = [], actions = [],
       if (selected[idField] != null) params.core_record_id = selected[idField];
       const res = await coreDataWrite(params, {});
       // A skipped delete (meta.skipped, e.g. already deleted) is reported with the platform's message, not as done.
-      if (!res.ok) throw new Error(res.error || `Delete failed (status ${res.status}).`);
-      setSelectedId(null); invalidateList();
-    } catch (error) { setWriteError(error.message || String(error)); }
+      if (res.ok) {
+        setSelectedId(null); invalidateList();
+      } else {
+        setWriteError(writeErrorText(res, `Delete failed (status ${res.status}).`));
+      }
+    } catch (error) { setWriteError(writeErrorText(error, error.message || String(error))); }
     finally { setBusy(false); setConfirmDelete(false); }
+  };
+
+  // Closing the dialog (Cancel or X) drops its error, so a refused save's message does not stay on the page.
+  const closeForm = () => {
+    setForm(null);
+    setWriteError(null);
   };
 
   // Opens a detail or form page when this table has one; false when it has none (the dialog is used instead).
@@ -146,10 +187,16 @@ export function RecordCrud({ domain, system = 'core', fields = [], actions = [],
     return true;
   };
   const openCreate = () => {
-    if (!toPage(formPage, { mode: 'new' })) setForm({ mode: 'create', initial: {} });
+    if (!toPage(formPage, { mode: 'new' })) {
+      setWriteError(null);
+      setForm({ mode: 'create', initial: {} });
+    }
   };
   const openEdit = () => {
-    if (!toPage(formPage, { mode: 'edit', id: selected?.[idField] })) setForm({ mode: 'edit', initial: selected || {} });
+    if (!toPage(formPage, { mode: 'edit', id: selected?.[idField] })) {
+      setWriteError(null);
+      setForm({ mode: 'edit', initial: selected || {}, id: selected?.[idField] ?? null });
+    }
   };
   const onRow = (r) => {
     if (!toPage(detailPage, { id: r[idField] })) setSelectedId(r[idField]);
@@ -158,18 +205,18 @@ export function RecordCrud({ domain, system = 'core', fields = [], actions = [],
   const fromRows = rows[0] ? Object.keys(rows[0]) : [];
   const cols = asColumns(fields.length ? fields : fromRows);
   const applySearch = () => { setPage(1); setApplied(search.trim()); };
-  const error = writeError || (listQuery.error && (listQuery.error.message || String(listQuery.error)));
+  const error = writeError || (listQuery.error && writeErrorText(listQuery.error, listQuery.error.message || String(listQuery.error)));
 
   return (
     <Stack>
       <Group>
-        {insertA && <Button disabled={!insertA.enabled} onClick={openCreate}>{insertA.action_key}</Button>}
-        {updateA && <Button disabled={!updateA.enabled || !selected} variant="light" onClick={openEdit}>{updateA.action_key}</Button>}
-        {deleteA && <Button disabled={!deleteA.enabled || !selected} color="red" variant="light" loading={busy} onClick={() => setConfirmDelete(true)}>{deleteA.action_key}</Button>}
+        {insertA && <GatedButton allowed={canOpen('create')} onClick={openCreate}>{insertA.action_key}</GatedButton>}
+        {updateA && <GatedButton allowed={readable && canOpen('edit')} disabled={!selected} variant="light" onClick={openEdit}>{updateA.action_key}</GatedButton>}
+        {deleteA && <GatedButton allowed={readable && canDelete} disabled={!selected} color="red" variant="light" loading={busy} onClick={() => setConfirmDelete(true)}>{deleteA.action_key}</GatedButton>}
         {otherActions.map((a) => <Button key={a.action_key} disabled variant="default" title="Non-record action — needs its run endpoint">{a.action_key}</Button>)}
       </Group>
 
-      {searchField && (
+      {readable && searchField && (
         <Group>
           <TextInput placeholder={`Search ${searchField}`} value={search} onChange={(e) => setSearch(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter') applySearch(); }} w={260} />
           <Button variant="light" onClick={applySearch}>Search</Button>
@@ -177,9 +224,11 @@ export function RecordCrud({ domain, system = 'core', fields = [], actions = [],
         </Group>
       )}
 
-      {error && <Alert color="red" title="Error">{error}</Alert>}
+      {/* While the dialog is open its own copy of the error shows; this one sits behind it. */}
+      {error && !form && <Alert color="red" title="Error">{error}</Alert>}
 
-      {listQuery.isLoading ? <Loader /> : (
+      {!readable && <Text c="dimmed">{NO_PERMISSION}</Text>}
+      {readable && (listQuery.isLoading ? <Loader /> : (
         <Table striped highlightOnHover withTableBorder>
           <Table.Thead><Table.Tr>{cols.map((c) => <Table.Th key={c.name}>{c.label || c.name}</Table.Th>)}</Table.Tr></Table.Thead>
           <Table.Tbody>
@@ -191,19 +240,22 @@ export function RecordCrud({ domain, system = 'core', fields = [], actions = [],
             {rows.length === 0 && <Table.Tr><Table.Td colSpan={cols.length || 1}><Text c="dimmed" size="sm">No records.</Text></Table.Td></Table.Tr>}
           </Table.Tbody>
         </Table>
-      )}
+      ))}
 
-      <Group justify="space-between">
-        <Select data={['10', '25', '50', '100']} value={String(pageSize)} onChange={(v) => { setPageSize(Number(v)); setPage(1); }} w={90} aria-label="Page size" />
-        <Pager page={page} onPage={setPage} pageSize={pageSize} total={total} exact={exact} hasMore={listQuery.data?.hasMore === true} waiting={listQuery.isPlaceholderData} />
-        <Text size="sm" c="dimmed">{countText(total, exact)}{listQuery.isFetching && !listQuery.isLoading ? ' · updating…' : ''}</Text>
-      </Group>
+      {readable && (
+        <Group justify="space-between">
+          <Select data={['10', '25', '50', '100']} value={String(pageSize)} onChange={(v) => { setPageSize(Number(v)); setPage(1); }} w={90} aria-label="Page size" />
+          <Pager page={page} onPage={setPage} pageSize={pageSize} total={total} exact={exact} hasMore={listQuery.data?.hasMore === true} waiting={listQuery.isPlaceholderData} />
+          <Text size="sm" c="dimmed">{countText(total, exact)}{listQuery.isFetching && !listQuery.isLoading ? ' · updating…' : ''}</Text>
+        </Group>
+      )}
 
       <ConfirmDialog opened={confirmDelete} title="Delete record" message="Delete the selected record? It is removed from the list, and its attachments are detached for good." confirmLabel="Delete" busy={busy} onConfirm={del} onCancel={() => setConfirmDelete(false)} />
 
       {/* Persistent dialog: stays open on outside click (only the X / Cancel closes it). */}
-      <Modal opened={!!form} onClose={() => setForm(null)} closeOnClickOutside={false} title={form?.mode === 'create' ? 'New record' : 'Edit record'}>
-        {form && <RecordForm fields={fields} initial={form.initial} onSubmit={submit} onCancel={() => setForm(null)} submitLabel={busy ? 'Saving…' : 'Save'} />}
+      <Modal opened={!!form} onClose={closeForm} closeOnClickOutside={false} title={form?.mode === 'create' ? 'New record' : 'Edit record'}>
+        {form && writeError && <Alert color="red" title="Error" mb="sm">{writeError}</Alert>}
+        {form && <RecordForm fields={fields} initial={form.initial} onSubmit={submit} onCancel={closeForm} submitLabel={busy ? 'Saving…' : 'Save'} busy={busy} submitAllowed={form.mode === 'create' ? canCreate : canUpdate} />}
       </Modal>
     </Stack>
   );

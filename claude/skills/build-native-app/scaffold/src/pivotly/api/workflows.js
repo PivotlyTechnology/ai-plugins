@@ -1,5 +1,5 @@
 // Published workflows (native-apps reference §10.13 run, §10.14 execution).
-// Claims: workflow.run / workflow-execution.view.
+// Claims: workflow.execute / workflow_execution.view.
 import { post, get, seg, isPreview } from '../bridge';
 import { pollUntil } from './poll';
 

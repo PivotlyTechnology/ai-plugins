@@ -323,7 +323,7 @@ const PLATFORM_UPLOAD_MAX = 52_428_800;
   }
 }
 
-// ── 6d. Source rules (src/) — native-apps reference §2.3, §3.2–§3.5, §3.7, §3.9, §6.1, §6.3 and the skill's runtime rules ──
+// ── 6d. Source rules (src/) — native-apps reference §2.3, §3.1–§3.4, §3.6, §3.7, §6.1–§6.4 and the skill's runtime rules ──
 {
   const BRIDGE = /src[\\/]pivotly[\\/]bridge\.js$/;
   const STORAGE = /src[\\/]pivotly[\\/]storage\.js$/;
@@ -742,6 +742,145 @@ function lazyFieldProblems(slug, entry) {
   }
 }
 
+// ── 6j2. Permission gating (D-100) ────────────────────────────────────────────
+// Forms (surface.json forms[]) are wired as declared, checked both ways. A page GenericPage renders (no component
+// in src/pages/index.js) wires its forms through its pageFields.json entry: its gated modal form is the entry's
+// "form" (one at most; two, or a gated inline form, need the page's own component), its "page" form is the
+// entry's "formPage", and an entry's "form" names a gated modal form declared on that page. App code (src/ outside
+// src/pivotly/) that writes a record, through coreDataWrite or useRecordWrite under any local name, shows a refused
+// write with the one permission message by calling writeErrorText or isForbidden from src/pivotly/access.js (named,
+// aliased or through a namespace import); a file whose writes another file reports carries the comment
+// `// pivotly-permission-exception: <why>`, with a reason. A RecordCrud without access={…}, or with form= and no
+// pageSlug=, warns; so does a page whose own component declares gated forms but never calls formGate or passes
+// form= to RecordCrud.
+// App code: every source file under src/ except the scaffold's own helpers in src/pivotly/.
+const isAppCode = (f) => !path.relative(SRC, f).startsWith(`pivotly${path.sep}`);
+const WRITERS = new Set(['coreDataWrite', 'useRecordWrite']);
+const REFUSAL_HELPERS = new Set(['writeErrorText', 'isForbidden']);
+const NAMED_IMPORT = /import\s*\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]/g;
+const NAMESPACE_IMPORT = /import\s*\*\s*as\s+([A-Za-z_$][\w$]*)\s+from\s*['"]([^'"]+)['"]/g;
+// The module the refusal helpers must come from: src/pivotly/access.js (a same-named local helper never counts).
+const ACCESS_MODULE = /(?:^|\/)pivotly\/access(?:\.js)?$/;
+const STRING_LITERAL = /'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g;
+const COMMENT = /\/\/[^\n]*|\/\*[\s\S]*?\*\//g;
+// The exemption needs a reason that starts with a letter or digit (a bare `*/` or punctuation is no reason).
+const PERMISSION_PRAGMA = /pivotly-permission-exception:[ \t]*[A-Za-z0-9]/;
+// The code with every string literal emptied (quotes kept), so a name inside a string never counts.
+const blankStrings = (code) => code.replace(STRING_LITERAL, (m) => m[0] + m[0]);
+const escapeRe = (s) => s.replace(/[.$]/g, String.raw`\$&`);
+// The call expressions the file can use for the exported `names`: each named import (or its alias), and
+// `<namespace>.<name>` for each namespace import; with `from`, only imports whose module path it matches.
+function boundCalls(code, names, from = null) {
+  const out = new Set();
+  for (const m of code.matchAll(NAMED_IMPORT)) {
+    if (from && !from.test(m[2])) continue;
+    for (const spec of m[1].split(',')) {
+      const [orig, alias] = spec.split(/\bas\b/).map((t) => t.trim());
+      if (names.has(orig)) out.add(alias || orig);
+    }
+  }
+  for (const m of code.matchAll(NAMESPACE_IMPORT)) {
+    if (from && !from.test(m[2])) continue;
+    for (const name of names) out.add(`${m[1]}.${name}`);
+  }
+  return out;
+}
+const callsAny = (code, calls) => [...calls].some((c) => new RegExp(String.raw`(?<![\w$.])${escapeRe(c)}\s*\(`).test(code));
+const hasPragma = (raw) => (blankStrings(raw).match(COMMENT) || []).some((c) => PERMISSION_PRAGMA.test(c));
+// Where the opening tag that starts at `start` ends: the first '>' outside braces and quotes.
+function tagEnd(code, start) {
+  let depth = 0;
+  let quote = null;
+  for (let i = start; i < code.length; i += 1) {
+    const ch = code[i];
+    if (quote) {
+      quote = ch === quote ? null : quote;
+    } else if (depth === 0 && (ch === '"' || ch === "'")) {
+      quote = ch;
+    } else if (ch === '>' && depth === 0) {
+      return i;
+    } else {
+      depth += { '{': 1, '}': -1 }[ch] || 0;
+    }
+  }
+  return code.length - 1;
+}
+// Each <Name …> opening tag in the code, whole: a '>' inside {…} or "…" does not end it.
+const jsxTags = (code, name) => [...code.matchAll(new RegExp(String.raw`<${name}\b`, 'g'))].map((m) => code.slice(m.index, tagEnd(code, m.index) + 1));
+const formsOf = (sp) => (Array.isArray(sp?.forms) ? sp.forms : []).filter(isPlainObject);
+const gatedForms = (sp) => formsOf(sp).filter((fm) => fm.gated === true && fm.kind !== 'page');
+const shown = (v) => JSON.stringify(v ?? null);
+// What is wrong with how a GenericPage page wires its forms through its pageFields.json entry.
+function genericFormProblems(sp, entry) {
+  const slug = sp.page_slug;
+  const e = isPlainObject(entry) ? entry : {};
+  const gated = gatedForms(sp);
+  const modals = gated.filter((fm) => fm.kind === 'modal');
+  const out = [];
+  if (gated.some((fm) => fm.kind === 'inline')) out.push(`page '${slug}' has a gated inline form, which GenericPage cannot show — write the page's own component`);
+  if (modals.length > 1) out.push(`page '${slug}' has ${modals.length} gated modal forms and GenericPage wires one — write the page's own component`);
+  if (modals.length === 1 && e.form !== modals[0].name) out.push(`page '${slug}' has the gated modal form '${modals[0].name}' but its pageFields.json "form" is ${shown(e.form)} — set "form": "${modals[0].name}", or its dialog opens for everyone who can see the page`);
+  // A page form whose `page` is not a string is check_surface.py's error; only a named one is wired here.
+  for (const fm of formsOf(sp).filter((f) => f.kind === 'page' && typeof f.page === 'string' && e.formPage !== f.page)) {
+    out.push(`page '${slug}' declares the form page '${fm.page}' but its pageFields.json "formPage" is ${shown(e.formPage)} — set it, or New and Edit open the dialog instead of the form page`);
+  }
+  if (e.form != null && !modals.some((fm) => fm.name === e.form)) out.push(`page '${slug}' names form '${e.form}' in pageFields.json, which surface.json does not declare on that page as a gated modal form ({ "name": "${e.form}", "kind": "modal", "modes": [...], "gated": true })`);
+  return out;
+}
+// page_slug → its component's source file, from src/pages/index.js: `'<slug>': Component` and the import of Component.
+function pageFiles(registry) {
+  const fileOf = new Map();
+  const IMPORT = /import\s+(?:\{([^}]*)\}|([A-Za-z_$][\w$]*))\s+from\s+['"](\.\/[^'"]+)['"]/g;
+  for (const m of registry.matchAll(IMPORT)) {
+    const names = m[1] ? m[1].split(',').map((t) => t.split(/\bas\b/).pop().trim()) : [m[2]];
+    for (const n of names) fileOf.set(n, m[3]);
+  }
+  const out = new Map();
+  for (const m of registry.matchAll(/(['"])([^'"\n]+)\1\s*:\s*([A-Za-z_$][\w$]*)/g)) {
+    const rel = fileOf.get(m[3]);
+    const found = rel && ['', '.jsx', '.js'].map((x) => path.join(SRC, 'pages', rel + x)).find((f) => fs.existsSync(f) && fs.statSync(f).isFile());
+    if (found) out.set(m[2], found);
+  }
+  return out;
+}
+const usesFormGate = (code) => /\bformGate\s*\(/.test(code) || jsxTags(code, 'RecordCrud').some((t) => /\bform\s*=/.test(t));
+function checkWriteFile(f) {
+  const raw = fs.readFileSync(f, 'utf8');
+  const code = stripComments(raw);
+  const calls = blankStrings(code);
+  const writers = new Set([...WRITERS, ...boundCalls(code, WRITERS)]);
+  if (callsAny(calls, writers) && !callsAny(calls, boundCalls(code, REFUSAL_HELPERS, ACCESS_MODULE)) && !hasPragma(raw)) {
+    P(`${relPath(f)}: writes a record but never shows a refused write through writeErrorText or isForbidden from src/pivotly/access.js — a refusal shows the one permission message (D-100); a file whose writes another reports carries // pivotly-permission-exception: <why>.`);
+  }
+  for (const tag of jsxTags(calls, 'RecordCrud')) {
+    if (!/\baccess\s*=/.test(tag)) console.warn(`verify: ⚠ permissions (warn) ${relPath(f)} — a RecordCrud without access={…}: pass the page resolve's data_access entry for its domain, or Save and Delete skip the data-access check (D-100). Not blocking.`);
+    if (/\bform\s*=/.test(tag) && !/\bpageSlug\s*=/.test(tag)) console.warn(`verify: ⚠ permissions (warn) ${relPath(f)} — a RecordCrud with form= but no pageSlug=: its form gate is never found, so the form opens for everyone (D-100). Not blocking.`);
+  }
+}
+{
+  const surface = readJson(path.join(SRC, 'pivotly', 'surface.json'));
+  const pages = (Array.isArray(surface?.pages) ? surface.pages : []).filter(isPlainObject);
+  const pageFields = readJson(path.join(SRC, 'pivotly', 'pageFields.json'));
+  const fieldsOf = (slug) => (isPlainObject(pageFields) && Object.hasOwn(pageFields, slug) ? pageFields[slug] : null);
+  const registryFile = path.join(SRC, 'pages', 'index.js');
+  const registry = fs.existsSync(registryFile) ? stripRegistryComments(fs.readFileSync(registryFile, 'utf8')) : '';
+  const { keys: registered } = registryKeys(registry);
+  for (const sp of pages.filter((p) => !registered.has(p.page_slug))) {
+    for (const found of genericFormProblems(sp, fieldsOf(sp.page_slug))) P(`forms: ${found} (D-100).`);
+  }
+  const surfaceSlugs = new Set(pages.map((p) => p.page_slug));
+  for (const [slug, entry] of Object.entries(isPlainObject(pageFields) ? pageFields : {})) {
+    if (!surfaceSlugs.has(slug) && isPlainObject(entry) && entry.form != null) P(`forms: pageFields.json page '${slug}' names form '${entry.form}', but surface.json has no such page (D-100).`);
+  }
+  const files = pageFiles(registry);
+  for (const sp of pages.filter((p) => registered.has(p.page_slug) && gatedForms(p).length)) {
+    const file = files.get(sp.page_slug);
+    const ok = file && usesFormGate(blankStrings(stripComments(fs.readFileSync(file, 'utf8'))));
+    if (!ok) console.warn(`verify: ⚠ permissions (warn) page '${sp.page_slug}' declares gated forms, but ${file ? relPath(file) : 'its component (not found from src/pages/index.js)'} never calls formGate or passes form= to RecordCrud (D-100). Not blocking.`);
+  }
+  for (const f of walkSourceFiles(SRC).filter(isAppCode)) checkWriteFile(f);
+}
+
 // ── 6k. The design's look: fonts, icons, styles (D-62) ────────────────────────
 // A font the theme names is loaded (an @font-face in the app's CSS, or an @fontsource import); an
 // @fontsource import names its subset; no text symbol stands in for an icon; the app's CSS never reaches
@@ -898,7 +1037,7 @@ function appCssProblems(css) {
 }
 
 if (problems.length) fail('STATIC CHECKS FAILED:\n - ' + problems.join('\n - '));
-console.log('verify: static checks OK — single self-contained index.html within the upload size limit; one lowercase </head>; utf-8 charset; injection-safe (browser-free); no external refs, dev leftovers, tokens or document tokens in src/; frame rules (no modal dialogs, no history routing, prefixed storage and IndexedDB names, no service worker or Cache API, no run-time base); bridge rules (sender check, X-App-Slug, USER_NOT_IN_IAM); every page registered; field specs for every GenericPage page that writes; the layout contract, its settings and its declared reads; report frames sandboxed and report slugs declared; every page opened by navigate / detailPage / formPage is an app page; no direct picklist resolve in page code; no external @import or url() in the app CSS and only subset @fontsource imports; data-layer and UI-primitive discipline; API base, app slug and tenant baked and valid.');
+console.log('verify: static checks OK — single self-contained index.html within the upload size limit; one lowercase </head>; utf-8 charset; injection-safe (browser-free); no external refs, dev leftovers, tokens or document tokens in src/; frame rules (no modal dialogs, no history routing, prefixed storage and IndexedDB names, no service worker or Cache API, no run-time base); bridge rules (sender check, X-App-Slug, USER_NOT_IN_IAM); every page registered; field specs for every GenericPage page that writes; the layout contract, its settings and its declared reads; report frames sandboxed and report slugs declared; every page opened by navigate / detailPage / formPage is an app page; refused writes in app code shown with the permission message and forms wired as surface.json declares them; no direct picklist resolve in page code; no external @import or url() in the app CSS and only subset @fontsource imports; data-layer and UI-primitive discipline; API base, app slug and tenant baked and valid.');
 
 // ── 6l. Typed fields in page code (D-74) ──────────────────────────────────────
 // A date, a time, a number or an amount gets its typed input (components/TypedInput.jsx), styled to match the
