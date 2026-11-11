@@ -1,6 +1,6 @@
 ---
 name: manage-data-extension
-description: Find, read, list, create, update and disable (soft-delete) Pivotly data extensions (config items that add a section of typed fields, a form layout and client rules to a host domain record) through the Pivotly MCP tool config-item_data-extension. Use it whenever someone mentions a data extension, a dex- slug, extra fields or a form section on a domain record, or show, hide or require rules between fields, even without naming Pivotly, e.g. add a completion checklist section to requests, add a notes field to dex-completion-checklist, make the date required when the inspection is done, bind this field to a picklist, which data extensions extend requests, disable that data extension, re-enable it, why did my save fail with Validation failed, INVALID_FIELD_DATA_TYPE, DUPLICATE_LAYOUT_ID, Slug mismatch.
+description: Find, read, list, create, update and permanently delete Pivotly data extensions (reusable form fragments of local fields, a form layout and optional client rules, stored in one section of a JSON attribute on a host domain record, config item type data_extension) through the Pivotly MCP tool config-item_data-extension, checking every save with validate_schema first. Use it whenever someone mentions a data extension, a dex- slug, or extra fields or a form section added to a domain record, even without naming Pivotly, e.g. add a loyalty section to the customer form, create a data extension on customer d_data, add an enrolled_on date field to dex-customer-loyalty, put this data extension in the sales functional area, restrict who can see it, why did my data extension save fail, delete dex-old-fields for good, FA_NOT_PUBLISHED, INVALID_FIELD_DATA_TYPE, CFG_ITEM_LOCKED.
 category: core
 ---
 
@@ -10,19 +10,18 @@ category: core
 
 # Manage Pivotly data extensions
 
-Section numbers (§) cite the internal Data extension REST API reference (revision 2026-10-16). That document is not shipped with this skill; everything needed to act is below.
+`§` numbers cite the data extension API reference doc (revision 2026-11-11). That doc is internal and is **not shipped** with this skill; everything needed is written here.
 
 ## Safety / confirmation policy
 
-- **Only the MCP tool.** Every action goes through `config-item_data-extension`. Never call the REST API directly, build URLs or use curl; REST paths below are citations only.
-- **Never handle credentials.** Never ask for, accept or send tokens, hosts, tenant ids or keys. The tenant comes from the MCP connection (`x-tenant-id` request header); request headers are not tool inputs.
-- **Confirm every write.** `create`, `update` and `soft_delete` each get their own ⚠️ Review card, and the call happens only after the user approves that card. One approval covers one call, never a chain ("create it and then disable the old one" is two cards, the second shown after the first result).
-- **Writes take effect immediately.** There is no draft or publish step for this type (§9): the saved definition is what forms and other surfaces read. Never promise a later review step.
-- **Never guess ids or slugs.** Use an `id` only when a tool result in this conversation returned it. Use a slug only when the user stated it or a result returned it. If a name matches several items, or none, ask; never pick one.
-- **Read before update.** Call `get` on the id in this conversation before any `update`: an `update` to an id that does not exist **creates** a new item with that id (§8.6).
-- **Resolve gaps before the card.** Ask for any missing value (slug, host domain, attribute, section key) first; the card shows the final payload, never a placeholder.
-- **Never retry a failed save unchanged.** Save failures are HTTP 500 but not transient (§4.4); fix the payload, show a new card, then call.
-- Every ⚠️ step renders the Review card with `show_widget`; Markdown only when that tool is unavailable or the call fails.
+- **Never write without confirmation.** `create`, `update` and `delete_permanently` each need their own yes, given after the user has seen the exact payload in the Review card. One yes covers one call, never a chain.
+- **Validate before every create/update approval.** Only if the live tool lists `validate_schema` (see that section), run it on the exact `args` before showing the card.
+- **Every ⚠️ step renders the Review card with `show_widget`**; Markdown only when that tool is unavailable or the call fails.
+- **There is no publish step** (§9). A saved data extension is the saved state at once. Processes take a copy of it when the process itself is published, so a change reaches a process only the next time that process is published (§1). Don't promise a review stage that doesn't exist, and never publish anything from this skill.
+- **`delete_permanently` is irreversible (⚠️⚠️).** Before it: read the item first (`get` or `get_by_slug`), then get an explicit confirmation that names the slug and says the delete is permanent and frees the slug. One item per confirmation. **Never delete in bulk** (no loops, no "delete all matching"), and **never delete on an inferred match**: the target must be an exact slug or id the user stated or confirmed from a read.
+- **Never advance unasked.** "Create X" ends at create: report the saved result and offer next steps (add areas, restrict it). "Create it and restrict it" is two writes and two gates.
+- **Never retry a failed write automatically.** Report it, propose a fix, validate again, show a new card.
+- **Never send** request headers, tokens or tenant ids as tool inputs; the tenant comes from the MCP connection.
 
 ## Review card
 
@@ -31,47 +30,35 @@ Every ⚠️ step shows this card and waits for the reply. Never call the tool b
 **Render procedure (required, in this order):**
 1. If `mcp__visualize__read_me` / `mcp__visualize__show_widget` are deferred, load both in one call: `ToolSearch` → `select:mcp__visualize__read_me,mcp__visualize__show_widget`.
 2. Once per conversation, call `read_me` with modules `["elicitation"]` (platform `desktop` unless the client is mobile), silently.
-3. Call `show_widget` with the HTML card below and a specific `title` such as `review_create_dex_completion_checklist`.
+3. Call `show_widget` with the HTML card below and a specific `title` such as `review_create_dex_customer_loyalty`.
 4. End the turn. Don't restate the card in prose (one short line at most). Call the tool only after a button click or a reply.
 5. Only if those tools are neither loaded nor deferred, or `show_widget` fails, use the Markdown fallback. Never put `<details>` or HTML in the fallback.
 
 **Plain words** (visible summary and All settings only; Markdown preview and JSON keep exact names)
-
 | Source value | Say |
 |---|---|
 | `data_type` `text` | Text |
-| `integer` / `numeric` | Number |
-| `boolean` | Yes/No |
-| `date` | Date |
-| `timestamptz` | Date & time |
-| `uuid` | `uuid` (shown as is) |
-| field `required: true` | required |
-| field `visible: false` | hidden by default |
-| field `enabled: false` | locked |
-| field `picklist.slug` | picks from `<slug>` |
-| field `default_value` | default `<value>` |
-| entity `layout:divider` / `layout:spacer` | divider / spacer |
-| rule `logic` `all` / `any` / `expression` | when all conditions match / when any condition matches / when the expression matches |
-| output `required` / `visible` / `enabled` | make required / show or hide / unlock or lock |
-| `enabled: false` on the item | disabled (inactive) |
+| `data_type` `integer` / `numeric` | Number |
+| `data_type` `boolean` | Yes/No |
+| `data_type` `date` | Date |
+| `data_type` `timestamptz`, `uuid` | the term unchanged (`timestamptz`, `uuid`) |
+| `required: true` | required (host record must fill it) |
+| `enabled: false` (field) | locked |
+| `visible: false` | hidden at first |
+| `picklist.slug` set | picklist `<slug>` |
+| `control` | shown as `<control>` |
+| item `enabled: false` | Disabled |
+| `acl_required: true` | Restricted (access-control grants apply) |
+| `area` | Functional areas `<codes>` |
+| layout entity `layout:divider` / `layout:spacer` | divider / spacer |
 
-Condition `op` values (`eq`, `in`, `is_null`, …) are shown as the doc's term.
+**Icon:** data extension → `ti-forms`; permanent delete → `ti-trash`.
 
-**Icon:** data extension → `ti-forms` (Tabler outline).
+**Summary column headers:** create/update → "Field" | "Type · options" (one row per `fields[]` entry); delete → "Setting" | "Value".
 
-**Summary column headers:** create and update → "Field" | "Type · options", one row per `cfg_data.fields[]` entry (left: `label`, else `attribute`). On update, add ` · new`, ` · changed` or ` · removed` to each row that differs from the stored definition, and list removed fields too. soft_delete → "Setting" | "Value".
+**Visible part:** header = icon, the item `name` (or slug), subtitle `{New data extension | Update · version n → n+1 | Delete permanently} · extends {target_domain}.{target_attribute}.{section_key}`. Settings line: slug, functional areas, Restricted/Disabled if so, layout section count, client rule count. Warning line when: an update changes `acl_required` or `area`, or any delete.
 
-**Visible part per operation:**
-
-| Operation | Title · subtitle | Settings line | Warning line | Proceed button |
-|---|---|---|---|---|
-| `create` | `name` · "New data extension · {description or slug}" | "Stored in {target_domain} → {target_attribute} → {section_key} · {n} sections · {n} client rules" | "The slug {slug} is permanent: it cannot change and stays taken even after disable." | Create data extension ↗ |
-| `update` | `name` · "Update · version {v} → {v+1}" | as create | "Replaces the whole stored definition." Add "Re-enables the item." when `enabled: true` is sent to a disabled item. | Update data extension ↗ |
-| `soft_delete` | `name` · "Disable · version {v} → {v+1}" | — | "Forms treat it as inactive. It stays readable and listed, its slug stays taken; re-enable with an update." | Disable data extension ↗ |
-
-soft_delete rows: Slug, Current version, Enabled now → after (Yes → No).
-
-**HTML card** (the `widget_code` for `show_widget`; theme colors only through CSS variables, font weights 400/500 only). Keep the `<style>` block and the closing `<script>` exactly as written; fill only the `{…}` parts:
+**HTML card** (the `widget_code`; theme colors only through CSS variables, font weights 400/500 only). Keep the `<style>` block and the closing `<script>` exactly as written; fill only the `{…}` parts:
 ```html
 <style>
 .rc-panel{border:0.5px solid var(--border);border-radius:12px;padding:10px 14px;margin-top:8px;font-size:13px}
@@ -89,7 +76,7 @@ soft_delete rows: Slug, Current version, Enabled now → after (Yes → No).
 <h2 class="sr-only">Review card for {operation} {target}.</h2>
 <div style="border:0.5px solid var(--border);border-radius:12px;padding:1rem 1.25rem">
   <div style="display:flex;gap:12px;align-items:flex-start">
-    <i class="ti ti-forms" style="font-size:20px;margin-top:2px;color:var(--text-secondary)" aria-hidden="true"></i>
+    <i class="ti ti-{icon}" style="font-size:20px;margin-top:2px;color:var(--text-secondary)" aria-hidden="true"></i>
     <div>
       <p style="margin:0;font-weight:500">{Target display name}</p>
       <p style="margin:0;font-size:13px;color:var(--text-secondary)">{What happens} · {description}</p>
@@ -97,22 +84,27 @@ soft_delete rows: Slug, Current version, Enabled now → after (Yes → No).
   </div>
   <div style="border-top:0.5px solid var(--border);margin:14px 0 12px"></div>
   <div style="display:grid;grid-template-columns:1fr 1fr;row-gap:8px;font-size:13px">
-    <span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">{Field or Setting}</span><span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">{Type · options or Value}</span>
+    <span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">{Column 1 header, e.g. Field}</span><span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">{Column 2 header, e.g. Type · options}</span>
     <span style="color:var(--text-secondary)">{Field label}</span><span style="font-weight:500">{Plain type} · {flags}</span>
   </div>
-  <p style="font-size:13px;color:var(--text-secondary);margin:14px 0 0">{settings line}</p>
+  <p style="font-size:13px;color:var(--text-secondary);margin:14px 0 0">{notable settings, joined with ·}</p>
+  {only if permanent / irreversible / affects existing data:}
   <p style="font-size:13px;color:var(--text-warning);margin:6px 0 0">{warning, one line}</p>
   <div style="display:flex;gap:8px;margin-top:14px">
-    <button onclick="sendPrompt('Yes, {operation} {target}')">{Verb} data extension ↗</button>
+    <button onclick="sendPrompt('Yes, {operation} {target}')">{Verb} {object type} ↗</button>
     <button onclick="sendPrompt('I want to change something in {target}')">Request changes ↗</button>
   </div>
 </div>
 <details class="rc-panel"><summary>All settings</summary>
-  <p class="rc-group">{Group: Identity, Storage, Fields, Layout, Client rules}</p>
-  <div class="rc-kv"><span class="k">{Label}</span><span>{plain value, or <code>exact_id</code>}</span></div>
+  {repeat per group:}
+  <p class="rc-group">{Group, e.g. Identity}</p>
+  <div class="rc-kv"><span class="k">{Label}</span><span>{plain value, or <code>exact_id</code>}</span>{…one label/value pair per setting}</div>
 </details>
 <details class="rc-panel"><summary>Markdown preview</summary>
-  <table class="rc-md"><thead><tr><th>{exact key}</th></tr></thead><tbody><tr><td><code>{exact value}</code></td></tr></tbody></table>
+  {one table per list in the payload, e.g. one row per attribute:}
+  <table class="rc-md"><thead><tr><th>{exact key}</th>{…}</tr></thead><tbody><tr><td><code>{exact value}</code></td>{… "—" when unset}</tr></tbody></table>
+  {then the remaining scalar keys:}
+  <table class="rc-md"><thead><tr><th>{object} key</th><th>value</th></tr></thead><tbody><tr><td><code>{exact.key.path}</code></td><td><code>{exact value}</code></td></tr></tbody></table>
 </details>
 <details class="rc-panel"><summary>JSON</summary><pre class="rc-json">{exact operation + args, pretty-printed, 2-space indent, < and & escaped}</pre></details>
 <script>
@@ -127,11 +119,11 @@ document.querySelectorAll('.rc-json').forEach(function(el){
 });
 </script>
 ```
-- **All settings:** every other value, nothing left out, one label | value row each, grouped: Identity (slug, name, description, full_path, parent_item_id, enabled), Storage (`target_domain`, `target_attribute`, `section_key`, `layout_schema_version`), Fields (control, label, picklist parameters, `record_label_attribute`, default), Layout (each section and its entities in order), Client rules (one row per rule, e.g. "When Inspection done `eq` true → Inspection date: make required").
-- **Markdown preview:** rendered tables with exact names in `<code>`: one for `fields[]` (`attribute`, `data_type`, `label`, `control`, `visible`, `required`, `enabled`, `picklist.slug`, `default_value`), one for layout entities (section `id`, `id`, `type`, `attribute`, `col`, `row`, `col_span`, `row_span`), one for `client_rules` (`slug`, `logic`, conditions, output), one key | value table for the remaining keys. "—" for unset.
-- **JSON:** the exact `{ "operation", "args" }` that will be sent.
+*All settings* groups: Identity (slug, name, description, full path), Storage binding (`target_domain`, `target_attribute`, `section_key`, `layout_schema_version`), Layout (each section: id, title, entities in order), Client rules (each rule: logic, conditions, outputs), Access (enabled, functional areas, restricted). *Markdown preview*: one table for `fields[]`, one per layout section's `fields[]`, one for `client_rules[]`, then a key | value table for the rest. *JSON*: exactly `{ "operation": …, "validate_schema_as"?: …, "args": … }` as it will be sent.
 
-Example visible part: `ti-forms` · "Completion checklist" · "New data extension · Inspection checklist stored on the request record."; rows Inspection done → "Yes/No · required", Inspection date → "Date", Inspector → "`uuid` · picks from active-inspectors"; settings "Stored in requests → d_data → completion_checklist · 1 section · 1 client rule"; buttons "Create data extension ↗" and "Request changes ↗".
+Example of the visible part for a create: `ti-forms` · "Customer loyalty" · "New data extension · extends customer.d_data.loyalty"; rows Loyalty tier → "Text · required · picklist pkl-loyalty-tier · shown as select", Points balance → "Number · locked"; settings line "dex-customer-loyalty · 1 section · 1 client rule"; buttons "Create data extension ↗" and "Request changes ↗".
+
+**Delete card:** button "Delete permanently ↗" whose `sendPrompt` text is `Yes, permanently delete {slug}. I understand it cannot be restored and the slug {slug} becomes free.` Warning line: "Permanent · cannot be restored · frees the slug · processes or rule sets that use it are not checked". No second write button.
 
 **Markdown fallback (only when the render procedure can't run):**
 > **{Target display name}**
@@ -141,287 +133,264 @@ Example visible part: `ti-forms` · "Completion checklist" · "New data extensio
 > |---|---|
 > | {Field label} | **{Plain type} · {flags}** |
 >
-> {settings line} · {warning}
+> {notable settings, joined with ·} · {warning, if any}
 >
-> Reply **yes** to {verb} the data extension, or **show settings** / **show markdown** / **show JSON** to see more.
+> Reply **yes** to {verb} data extension, or **show settings** / **show markdown** / **show JSON** to see more.
 
-On request: settings as a two-column Markdown table (Setting | Value), markdown as Markdown tables with exact names in backticks, JSON in a fenced `json` block.
+For a delete, the fallback asks the user to reply exactly `delete {slug} permanently`. On request: settings as a two-column Markdown table (Setting | Value), markdown as rendered Markdown tables with exact names in backticks, JSON in a fenced ` ```json ` block.
 
 ## Mental model
 
-- A **data extension** is a versioned config item (`item_type` `data_extension`) that defines one form section and where its values are stored on a host domain record: `cfg_data.target_domain` (the domain), `cfg_data.target_attribute` (the record's JSON attribute) and `cfg_data.section_key` (the key inside it). A field's value lives at `<record>.<target_attribute>.<section_key>.<attribute>`.
-- `cfg_data.fields[]` declares the fields, `cfg_data.layout` places them in a form (Form Layout v2, `layout_schema_version` `"2.0"`), and optional `cfg_data.client_rules[]` change visibility, requiredness or editability from other field values.
-- You can find (`filter`, `list`), read (`get_by_slug`, `get`), create, update and disable (`soft_delete`) them.
-- Identity: `id` (UUID, platform-generated) or `slug` (unique across every config item of every type, conventionally `dex-`, permanent). Data extensions are platform-wide, not per tenant.
-- Lifecycle: create (version 1, enabled) → update (version +1 each save) → disable (`enabled` false, still readable and listed) → re-enable by update with `enabled: true`. Nothing removes an item or frees its slug.
+- A **data extension** (`item_type` `data_extension`) is a reusable form fragment with its own storage binding: local `fields`, a form `layout` that places them, and optional `client_rules` (§1).
+- Values a user enters are stored at `<record>.<target_attribute>.<section_key>.<attribute>` on a record of the domain named by `target_domain` (§1).
+- It is a config item: standard item fields (`slug`, `name`, `description`, `full_path`, `enabled`, `area`, `acl_required`) plus the definition in `cfg_data` (§6).
+- Identity: `id` (uuid, server-generated) and `slug` (unique across **every** item type, deleted items still on record included; immutable; convention `dex-`) (§6.1).
+- You can: find (filter, list), read (get, get_by_slug), author (create, update) and permanently delete (§8). No publish step, no type-specific operations (§9, §10).
+- Saving runs the full data extension validation; reading never validates (§1).
 
 ## Prerequisites
 
-- The Pivotly MCP connection is set up and authorized. The tool's caller needs the `data_extension` permission verb for the call: `list` (filter, list), `view` (get, get_by_slug), `create`, `change` (update), `delete` (soft_delete). A missing verb returns 403 `{"error":"Authorization failed. You don't have access to perform this action."}`.
-- A 401 (`Missing bearer token`, `Token validation failed`, `USER_NOT_IN_IAM`, …) or 500 `Failed to check authorization via …` is a connection problem: tell the user to reconnect or check the connection; don't retry with other inputs.
+- The Pivotly MCP server is connected and lists `config-item_data-extension` (clients see it under exactly that name).
+- The caller's roles grant `data_extension.list` / `view` / `create` / `edit` / `delete` for the matching operations (§3.2); `data_extension.*` grants all.
+- Restricting an item or changing its restriction needs `acl.manage` and an access-control manage Allow on the item (§3.2, §8.6). Grants themselves are managed outside this skill.
+- Tool results are the raw API response (envelope in "Shared mechanics"). The tool has no `outputSchema` and no annotations: side effects below come from the doc.
 
-## Tool: `config-item_data-extension`
+## Tool `config-item_data-extension`
 
-Side effects: `filter`, `get_by_slug`, `get`, `list` are read-only. `create`, `update`, `soft_delete` write ⚠️ (Review card first). The listing has no `annotations`; this classification comes from the doc.
+Input: `{ operation, validate_schema_as?, args }`. `operation` is required; `args` omitted = `{}`. Unknown keys at any level of the tool's schema (top level, `args`, `args.parameters`, `args.data`) are rejected by the tool.
 
-| Input | Type | Required | Notes |
+| `operation` | Endpoint (§) | Side effects |
+|---|---|---|
+| `filter` | GET by column filter (§8.1) | read-only |
+| `get_by_slug` | GET by slug (§8.2) | read-only |
+| `get` | GET by id (§8.3) | read-only |
+| `list` | GET paged, sorted, filtered (§8.4) | read-only |
+| `validate_schema` | none (tool-side check) | read-only, writes nothing |
+| `create` | POST (§8.5) | ⚠️ creates an item |
+| `update` | PATCH (§8.6) | ⚠️ replaces the item's definition; an unknown id **creates** |
+| `delete_permanently` | DELETE (§8.7) | ⚠️⚠️ removes the item for good |
+
+### `args` by operation
+
+| Key | Type | Used by | Notes |
 |---|---|---|---|
-| `operation` | string enum `filter` \| `get_by_slug` \| `get` \| `list` \| `create` \| `update` \| `soft_delete` | yes | |
-| `args` | object | no (omitted = `{}`) | The operation's fields below. Unknown keys are rejected by the schema. |
+| `itemType` | string | `filter` | REQUIRED, exactly `"data_extension"`. Missing or blank → 403 `Authorization Failed. Incorrect config or invalid id was provided`. |
+| `id` | string (uuid) | `get`, `update`, `delete_permanently` (REQUIRED); `filter` (exact) | Non-uuid → 500 `Internal server error` (filter: 500 `Failed to fetch config items by columns`). |
+| `slug` | string | `get_by_slug` (REQUIRED, exact); `filter` (exact) | |
+| `version`, `depth` | number | `filter` | exact match |
+| `enabled`, `isDeleted` | boolean or `"true"`/`"false"`/`"1"`/`"0"` | `filter` | exact match |
+| `name`, `description`, `fullPath`, `parentItemId` | string | `filter` | exact; `name` case-sensitive |
+| `createdBy`, `modifiedBy` | string (uuid) | `filter` | non-uuid → 500 |
+| `page` | number | `filter` (integer ≥ 1, default 1); `list` (integer ≥ 0, **zero-based**, default 0) | |
+| `limit` | number | `filter` | integer, max 100, default 25; no sort order is applied |
+| `fetchType` | `"paginated"` \| `"list"` | `list` | `list` returns every match; `page`/`pageSize` still bound-checked |
+| `pageSize` | number | `list` | integer 1–100, default 25 |
+| `slugContains` | string | `list` | case-insensitive substring on slug |
+| `search` | string | `list` | case-insensitive substring on name or slug |
+| `sortModel` | array of `{ field, sort: "asc"\|"desc" }` | `list` | default `createdAt` desc; the tool JSON-encodes it |
+| `filterModel` | array of items, or `{ items?, logicOperator?, quickFilterValues?, quickFilterLogicOperator? }` | `list` | item `{ field, operator, value? }`; the tool JSON-encodes it |
+| `parameters` | `{ id? }` | `create` (id FORBIDDEN), `update` (id must equal `args.id`), `delete_permanently` (ignored) | |
+| `data` | object | `create`, `update` (REQUIRED); `delete_permanently` (optional, ignored, still type-checked) | see below |
 
-**Result:** the raw API response (no `outputSchema` is published; shapes below come from the doc). Whether the tool also flags failures with MCP `isError` is not documented: always read `error`, `status`, `message`, `error_code` and `details` in the result.
+`sortModel` / `filterModel` `field` values (camelCase record keys): `id`, `itemType`, `isDeleted`, `version`, `enabled`, `parentItemId`, `name`, `description`, `slug`, `fullPath`, `depth`, `cfgData`, `createdAt`, `createdBy`, `createdByIdentity`, `modifiedAt`, `modifiedBy`, `modifiedByIdentity`, `deletedAt`, `area`, `aclRequired`.
 
-### `filter` — exact column filters (§8.1)
+### `args.data` (create / update) (§6.1)
 
-| `args` key | Type | Required | Notes |
-|---|---|---|---|
-| `itemType` | const `"data_extension"` | yes | Missing → 403 `Authorization Failed. Incorrect config or invalid id was provided`. |
-| `id`, `createdBy`, `modifiedBy` | string (UUID, any letter case) | no | Exact match. |
-| `slug`, `name`, `description`, `fullPath` | string | no | Exact, case-sensitive. `name: ""` matches an empty name. |
-| `version`, `depth` | number | no | Exact match. |
-| `enabled`, `isDeleted` | boolean, or text `true`/`false` (any letter case) or `1`/`0` | no | `isDeleted: true` always returns `[]`. |
-| `parentItemId` | string | no | Matching a stored parent is not assured (§14). |
-| `page` | integer ≥ 1 | no | **1-based**, default `1`. |
-| `limit` | integer ≤ 100 | no | Default `25`; `0` returns `[]`; negative fails 500. |
-
-Output: `data` is a bare array of read records (no `pagination`, no ordering; pages can overlap). Disabled items included. Errors: 500 `Failed to fetch config items by columns` (an incomparable value or a read failure). Use `list` for sorted, counted pages.
-
-Example: `{ "operation": "filter", "args": { "itemType": "data_extension", "enabled": true, "page": 1, "limit": 25 } }`
-
-### `get_by_slug` — read by slug (§8.2)
-
-`args.slug` (string, ≥ 1 character, required): looked up exactly as sent. Output: `data` is one read record, `message` `Config item retrieved successfully`. Disabled items are returned. Errors: 404 `data_extension with slug "<slug>" not found` (also when the slug belongs to another item type) → tell the user and offer `list` with `search`; 400 `Slug is required`; 500 `Failed to fetch config item by slug`.
-
-Example: `{ "operation": "get_by_slug", "args": { "slug": "dex-completion-checklist" } }`
-
-### `get` — read by id (§8.3)
-
-`args.id` (UUID, required). Output: one read record. Errors: 404 `Config item not found`; 404 `Config item type mismatch: expected data_extension, got <type> not found` (the id is another config item type); 500 `Failed to fetch config item` (not a UUID, or a read failure).
-
-Example: `{ "operation": "get", "args": { "id": "5b7f0c2e-8a41-4c3d-9e6f-1a2b3c4d5e6f" } }`
-
-### `list` — paginated, sorted, searchable (§8.4)
-
-| `args` key | Type | Required | Default | Notes |
+| Key | Type | Req | Default | Notes |
 |---|---|---|---|---|
-| `fetchType` | `paginated` \| `list` | no | `paginated` | `list` returns every match; then don't send `page`/`pageSize`. |
-| `page` | integer ≥ 0 | no | `0` | **0-based** here. |
-| `pageSize` | integer 1–100 | no | `25` | |
-| `slugContains` | string | no | | Case-insensitive substring of `slug`; `%` and `_` are wildcards. |
-| `search` | string | no | | Case-insensitive substring of `name` or `slug`; same wildcards. |
-| `sortModel` | JSON string, or array of `{ "field", "sort": "asc" \| "desc" }` | no | `createdAt` desc | The tool JSON-encodes an array. |
-| `filterModel` | JSON string, array of items, or `{ items?, logicOperator?, quickFilterValues?, quickFilterLogicOperator? }` | no | | Grammar in Shared mechanics. |
+| `slug` | string | ! | — | 1–128 chars, `^[a-z][a-z0-9_-]{0,127}$`, not starting `sys_` (case-insensitive), unique across every type. The tool accepts up to 255; 129–255 fail at save. Update: the **current** slug. Convention `dex-`. |
+| `item_type` | string | ! | — | exactly `data_extension` |
+| `cfg_data` | object | ! | — | the **complete** definition; update replaces the stored one wholesale |
+| `name` | string | ? | create: the slug | ≤ 255, not `null`. Update: trimmed; omitted keeps; blank → `REQUIRED` at `$.name`. |
+| `description` | string or null | ? | `null` | ≤ 1000. Update: blank or `null` clears; omitted keeps. |
+| `full_path` | string | ? | create: the slug | ≤ 500, not `null`. Update: omitted keeps; blank → 409 `23502`. |
+| `enabled` | boolean or null | ? | `true` | Update: omitted keeps; `null` → 409 `23502`. |
+| `area` | string[] | ? | `[]` | functional-area **codes** (see "Functional areas"). Update: omitted keeps (and re-checks); `[]` clears. |
+| `acl_required` | boolean | ? | `false` | create: must not be `true`. Update: a change needs manage rights (see "Restricted items"). |
+| `parent_item_id` | string (uuid) | ? | `null` | existence not checked; `null` rejected; always `null` on reads, so never copy it from a read |
+| `id` | string (uuid) | ? | — | create: FORBIDDEN. update: must equal `args.id` |
+| `version`, `created_at`, `created_by`, `modified_at`, `modified_by`, `depth` | — | — | — | ignored, never sent; leave them out |
 
-Output: `data` array of read records plus `pagination` `{ "page", "page_size", "total_records" }` (`page`/`page_size` are `null` in `list` mode). A malformed `sortModel` or `filterModel` is ignored silently, so build them from the schema's enums. Errors: 400 for bad `fetchType`/`page`/`pageSize`; 500 `Failed to fetch config items` for a value the field can't be compared with (e.g. `"abc"` against `version`).
+### `cfg_data` (§6.2–§6.10)
 
-Example: `{ "operation": "list", "args": { "search": "checklist", "pageSize": 25, "sortModel": [{ "field": "name", "sort": "asc" }] } }`
+Root: `target_domain` ! (non-blank; the domain slug; existence not checked), `target_attribute` ! (non-blank; the domain's JSON attribute holding the section; not checked), `section_key` ! (non-blank; the key inside `target_attribute` this extension owns), `layout_schema_version` ! (exactly `"2.0"`, send a string), `fields` ! (array, may be empty), `layout` ! (object), `client_rules` ? (array; `null` fails with `TYPE`), `slug` ? (when non-empty must equal the item slug, `SLUG_DENORM_MATCH`), `_preview_state` ? (opaque). Never add `_runtime` (reserved). Retired root keys `attribute`, `schema`, `ui_schema` are refused. Unknown keys are stored as sent.
 
-### `create` ⚠️ (§8.5)
+`fields[]`: `attribute` ! (`^[a-z][a-z0-9_]*$` after trim; unique case-insensitive, `DUPLICATE_FIELD_ATTRIBUTE`), `data_type` ! (exactly one of `text`, `integer`, `uuid`, `boolean`, `numeric`, `date`, `timestamptz`), and unchecked `label`, `control`, `visible` (default true), `required` (default false), `enabled` (default true, false = locked), `default_value`, plus `picklist` (object or null). Refused: `name`, `target_attribute`, `type`, `read_only`, `picklist_slug`, `picklist_parameters`, `picklist_source_type`.
 
-Side effect: inserts a new item, live immediately; the slug is reserved for good. Review card first.
+`fields[].picklist`: `slug` (empty = not bound; else `^[a-z][a-z0-9_-]{0,127}$`; existence not checked), `record_label_attribute` (`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$`), `parameters` (array or omitted; never `null`) of `{ name: ^p_[a-z][a-z0-9_]*$, value: string }`.
 
-| `args.data` key | Type | Required | Notes |
-|---|---|---|---|
-| `slug` | string 1–255 | yes | Must match `^[a-z][a-z0-9_-]{0,127}$` (so ≤ 128), not start with `sys_` (any case), and be unused by every config item, disabled ones included. Convention: `dex-`. |
-| `item_type` | string | yes | Exactly `"data_extension"`. |
-| `cfg_data` | object | yes | Must pass every rule in "cfg_data rules". |
-| `name` | string ≤ 255 | no | Absent or `""` → the slug. Stored untrimmed. |
-| `description` | string ≤ 1000 or null | no | Absent → `null`. |
-| `parent_item_id` | UUID | no | Existence not checked; `null`/`""` rejected. |
-| `full_path` | string ≤ 500 | no | Absent or `""` → the slug. |
-| `enabled` | boolean or null | no | Absent or `null` → `true`. |
-| `version`, `id` | | never send | `version` is ignored; any `id` (or `args.parameters`) → 400 `ID should not be provided for creation. Use PATCH for updates.` |
+`layout`: `layout_type` ! exactly `form`; `sections` ! array; `default_columns` unchecked. Section and entity `id`s are pooled and must be unique (case-sensitive, `DUPLICATE_LAYOUT_ID`).
+- `sections[]`: `id` ! non-empty, `fields` ! array of entities; unchecked `name`, `title`, `cols`; retired `items` refused.
+- entity: `type` ! one of `field`, `layout:divider`, `layout:spacer`; `id` ! non-empty; `attribute` ! when `type` is `field` (`^[a-z][a-z0-9_]*$`; should name a `fields[].attribute`, an unknown one is silently accepted); unchecked `name`, `label`, `control`, `col`, `row`, `col_span`, `row_span`; retired `kind` refused.
 
-Output 201: `data` is the save record (snake_case), `meta` `{ "action": "insert", "id", "slug", "version": 1, "item_type" }`, `message` `success`. Keep `meta.id` for later calls. Not idempotent: repeating a successful create fails `23505`. On a failed create, `meta.id` names no stored item.
+`client_rules[]`: `slug` (unchecked), `logic` (`all` default, `any`, `expression`), `expression` (required when `logic` is `expression`, e.g. `(c1 AND c2) OR c3`; syntax not checked), `conditions[]` of `{ id: ^c[0-9]+$, attribute, op, value? }`, `output[]` of `{ target_type?: field, target_id?, visible?, required?, enabled? }` (no picklist keys, no `read_only`).
+- `op`: `eq`, `neq`, `ne`, `gt`, `gte`, `lt`, `lte`, `contains`, `starts_with` need a non-empty `value`; `in`, `not_in` need an array `value`; `is_null`, `is_not_null`, `exists`, `not_exists` need none.
 
-### `update` ⚠️ (§8.6)
-
-Side effect: replaces the stored definition, version +1, live immediately; last writer wins (no locking). Review card first.
-
-| `args` key | Type | Required | Notes |
-|---|---|---|---|
-| `id` | UUID | yes | From a `get`/`list`/`filter`/`create` result in this conversation. An unknown id **creates** a new item (`meta.action` `insert`, HTTP 200). |
-| `data.slug` | string | yes | The **current** slug, unchanged; otherwise 500 `22023` `Slug mismatch for id …`. |
-| `data.item_type` | string | yes | `"data_extension"`. |
-| `data.cfg_data` | object | yes | The **complete** definition: it replaces the stored one wholesale, no merge. |
-| `data.name` | string ≤ 255 | no | Absent keeps; trimmed; blank fails `REQUIRED` at `$.name`. |
-| `data.description` | string ≤ 1000 or null | no | Absent keeps; blank or `null` clears. |
-| `data.parent_item_id` | UUID | no | Absent keeps; cannot be cleared. |
-| `data.full_path` | string ≤ 500 | no | Absent keeps; blank fails `23502`. |
-| `data.enabled` | boolean | no | Absent keeps; `true` re-enables; `null` fails `23502`. |
-| `data.id`, `parameters.id` | UUID | no | Must equal `args.id` exactly, else 400 `ID mismatch between URL and body.` Convention: don't send them. |
-
-Output 200: save record, `meta` `{ "action": "update", "id", "slug", "version", "item_type" }`. If `meta.action` is `insert`, a new item was created: tell the user at once.
-
-### `soft_delete` ⚠️ (§8.7)
-
-Side effect: sets `enabled` to `false`, version +1. Reversible (update with `"enabled": true`). The item stays readable, listed (`isDeleted` stays `false`) and its slug stays taken. Review card first.
-
-`args.id` (UUID, required). `args.data` is optional and merged into the save; convention: don't send it, since a sent `cfg_data` replaces the definition. Without it the stored definition is re-validated under the current rules, so an older definition can fail `INVALID`: then offer an update that fixes it (its own card), then the disable again (another card). Errors: 404 `Config item not found`, 404 type mismatch, 500 `Failed to fetch config item`. Repeating it succeeds and bumps `version` again.
-
-## cfg_data rules (§6)
-
-Checked at save on the complete record; every error is returned together in `details[]`. Nothing in `cfg_data` is defaulted or rewritten. Keys not listed here are stored as sent.
-
-**Root**
-
-| Key | Rule |
-|---|---|
-| `target_domain`, `target_attribute`, `section_key` | Required, non-blank text. Existence of the domain and attribute is **not** checked. |
-| `layout_schema_version` | Required, the string `"2.0"` exactly. |
-| `fields` | Required array (empty allowed); `attribute` unique, case-insensitive. |
-| `layout` | Required object. |
-| `client_rules` | Optional array; `null` is rejected. |
-| `slug` | Optional; when non-empty must equal the outer `slug`. |
-| `_preview_state` | Optional editor state, not validated. `_runtime` is reserved: don't send it. |
-| `attribute`, `schema`, `ui_schema` | Never send (use `target_attribute`, `fields`, `layout`). |
-
-**`fields[]` entry:** `attribute` required, trimmed, `^[a-z][a-z0-9_]*$` (no dots); `data_type` required, one of `text`, `integer`, `uuid`, `boolean`, `numeric`, `date`, `timestamptz` (case-sensitive). Optional, not validated: `label`, `control` (any widget hint), `visible` (default `true`), `required` (default `false`; the host record must fill it for the section to count as complete), `enabled` (default `true`; `false` = locked), `default_value`. `picklist`: `null`/absent, or an object `{ slug?, parameters?, record_label_attribute? }`. Never send `name`, `target_attribute`, `type`, `read_only`, `picklist_slug`, `picklist_parameters`, `picklist_source_type`.
-
-**`picklist`:** `slug` matches `^[a-z][a-z0-9_-]{0,127}$` when not `""` (existence not checked); `parameters` is an array of `{ "name": "p_…", "value": "<string>" }` with `name` matching `^p_[a-z][a-z0-9_]*$` and `value` a JSON string (a literal or a `${...}` expression); `record_label_attribute`, when present, is a non-blank field name or dot path matching `^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$` (where the selected option's label is stored).
-
-**`layout`:** `layout_type` exactly `form`; `sections` an array; optional `default_columns`. Every section `id` and every entity `id` must be unique **together** (exact text).
-- Section: `id` required (non-empty), `fields` required array of entities; optional `name`, `title`, `cols`. Never `items`.
-- Entity: `type` one of `field`, `layout:divider`, `layout:spacer`; `id` required; when `type` is `field`, `attribute` required, `^[a-z][a-z0-9_]*$`, and should equal a declared `fields[].attribute` (exact case). Optional `name`, `label`, `control`, `col`, `row`, `col_span`, `row_span`. Never `kind`.
-
-**`client_rules[]` entry:** optional `slug`; `logic` `all` (declared default), `any` or `expression`; `expression` required when `logic` is `expression` (content not validated).
-- `conditions[]`: `{ "id": "c1", "attribute", "op", "value"? }`. `id` matches `^c[0-9]+$`; `attribute` required and should be a declared field; `op` one of `eq`, `neq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `not_in`, `is_null`, `is_not_null`, `contains`, `starts_with`, `exists`, `not_exists`. `value` must be non-null and not `""` for `eq`…`lte`, `contains`, `starts_with`; a JSON array for `in`, `not_in`; not checked for the other four.
-- `output[]`: `{ "target_type": "field", "target_id", "visible"?, "required"?, "enabled"? }` (`attribute` is the fallback for `target_id`). Never `picklist`, `picklist_slug`, `picklist_parameters`, `read_only`.
-
-**Pre-flight check (run before every create/update card).** The platform never returns its two warnings (`UNKNOWN_LAYOUT_FIELD_ATTRIBUTE`, `CLIENT_RULE_TARGETS_REAL_FIELD`), so check yourself and fix or ask: every layout entity of `type` `field`, every condition `attribute` and every output `target_id` names a declared `fields[].attribute`; ids are unique; condition ids are `c1`, `c2`, …; every rule above holds. Also check the slug pattern. You cannot verify that `target_domain`, `target_attribute` or a picklist slug exists; say so if the user hasn't confirmed them.
-
-**Minimal valid `cfg_data`:**
+Valid example (§6.13), used below:
 ```json
-{
-  "target_domain": "requests",
-  "target_attribute": "d_data",
-  "section_key": "completion_checklist",
-  "layout_schema_version": "2.0",
+{ "target_domain": "customer", "target_attribute": "d_data", "section_key": "loyalty", "layout_schema_version": "2.0",
   "fields": [
-    { "attribute": "inspection_done", "data_type": "boolean", "label": "Inspection done" },
-    { "attribute": "inspection_date", "data_type": "date", "label": "Inspection date" }
-  ],
-  "layout": { "layout_type": "form", "sections": [
-    { "id": "sec_main", "name": "Checklist", "fields": [
-      { "id": "le_done", "type": "field", "attribute": "inspection_done" },
-      { "id": "le_date", "type": "field", "attribute": "inspection_date" } ] } ] },
-  "client_rules": [ { "slug": "cr-date-required-when-done", "logic": "all",
-    "conditions": [ { "id": "c1", "attribute": "inspection_done", "op": "eq", "value": true } ],
-    "output": [ { "target_type": "field", "target_id": "inspection_date", "required": true } ] } ]
-}
+    { "attribute": "tier", "data_type": "text", "label": "Loyalty tier", "control": "select", "required": true, "picklist": { "slug": "pkl-loyalty-tier", "parameters": [] } },
+    { "attribute": "points", "data_type": "integer", "label": "Points balance", "enabled": false } ],
+  "layout": { "layout_type": "form", "default_columns": 2, "sections": [ { "id": "sec_main", "title": "Loyalty", "cols": 2, "fields": [
+    { "id": "ent_tier", "type": "field", "attribute": "tier", "col": 1, "row": 1 },
+    { "id": "ent_points", "type": "field", "attribute": "points", "col": 2, "row": 1 } ] } ] },
+  "client_rules": [ { "slug": "cr-points-when-tiered", "logic": "all",
+    "conditions": [ { "id": "c1", "attribute": "tier", "op": "is_not_null" } ],
+    "output": [ { "target_type": "field", "target_id": "points", "visible": true } ] } ] }
 ```
+
+### Outputs (which fields matter)
+
+- `get` / `get_by_slug`: `data` is one camelCase record (§8.3): `id`, `slug`, `name`, `version`, `enabled`, `cfgData`, `area`, `aclRequired`, `fullPath`, `modifiedAt`, `modifiedByIdentity`, plus `access` `{ acl_required, can_view, can_edit, can_execute, can_publish, can_delete, can_manage }` for the calling user. Never returns a deleted item.
+- `filter` / `list`: `data` is an array of the same records **without** `access`, and **including deleted items still on record**: check `isDeleted`. `list` adds `pagination { page, page_size, total_records }`. `filter` has no total and no order.
+- `create` / `update`: `data` is the saved row in **snake_case** (`id`, `slug`, `version`, `cfg_data`, `area` de-duplicated and sorted, `acl_required`, …); `meta { action: "insert" | "update", id, slug, version, item_type }`.
+- `delete_permanently`: `data { id, item_type, slug, version }`, `meta { action: "delete", id, cleaned: {} }`, `message` `delete`.
+
+## validate_schema
+
+Read-only; writes nothing; needs no confirmation. Runs the input checks of `create` or `update` on the `args` that operation would be sent.
+
+- **Only if the live tool lists it.** Check the tool's `operation` enum as the client shows it now. If `validate_schema` is missing, or a call is rejected because `operation` does not accept it, skip every validation step for the rest of the conversation and go straight to the Review card. Never report that as a payload problem.
+- Inputs: `operation: "validate_schema"`, `validate_schema_as: "create"` or `"update"` (required here, not allowed with any other operation), and **exactly** the `args` the write will send.
+- **Passed** (the result text starts with `validation: passed`): show the Review card for the same `args`. The card may carry one muted line from the result's `not_checked`.
+- **Rejected** (issues listed with their paths, e.g. `operation "create": args.data.slug: …`): no card. Fix mechanical issues yourself (a missing key with a documented default, `layout_schema_version` sent as a number, a retired key renamed as the doc says: `type` → `data_type`, `read_only` → `enabled: false`, `kind` → `type`, `items` → `fields`). A fix that changes a value the user gave or what they asked for (their slug, a field attribute, a data type, dropping a field) is shown in plain words and asked first. Then validate again. After 3 failed rounds, stop and report the remaining issues.
+- **A pass never replaces the yes**, and the write can still fail: slug uniqueness, functional-area codes, permissions, the transport lock and the stored-item merge are checked only when the write runs (§8.5, §8.6). Not documented: which of the save-time checks `validate_schema` also runs. Treat it as covering the request shape and `cfg_data` content only.
 
 ## Shared mechanics
 
-- **Key styles are mixed, by layer; copy each as written.** Request bodies use snake_case (`cfg_data`, `item_type`, `full_path`, `parent_item_id`). Read records (`filter`, `get_by_slug`, `get`, `list`) use camelCase envelope keys (`cfgData`, `itemType`, `fullPath`, `parentItemId`, `isDeleted`, `createdAt`, `createdByIdentity`, …). Save records (results of `create`, `update`, `soft_delete`) use snake_case (`cfg_data`, `is_deleted`, `created_at`, …). Keys **inside** `cfg_data` are snake_case everywhere. `filter` and `list` args are camelCase.
-- **Building an update from a read:** take `data.cfgData` from `get`, apply the change, send it as `data.cfg_data`; take `data.slug` as `data.slug`.
-- **Read record `parentItemId` is always `null`**, even when a parent is stored; save records show the real `parent_item_id`.
-- **Large integers:** integers of 16+ digits inside `cfg_data` come back as strings; if you resend them, they stay strings. Point this out on the card if present.
-- **Envelope:** success `{ data, meta, status, error: false, message?, pagination? }`; error `{ data: null, meta, status, error: true, message, details?, error_code? }`. The 403s are a bare `{ "error": "…" }`.
-- **filterModel:** items `{ "field", "operator", "value"? }` combined by `logicOperator` (`and` default, or `or`). Fields: `id`, `itemType`, `isDeleted`, `version`, `enabled`, `parentItemId`, `name`, `description`, `slug`, `fullPath`, `depth`, `cfgData`, `createdAt`, `createdBy`, `createdByIdentity`, `modifiedAt`, `modifiedBy`, `modifiedByIdentity`, `deletedAt`. Operators: `equals`/`is`/`=`, `doesNotEqual`/`not`/`!=`, `>`/`after`, `>=`/`onOrAfter`, `<`/`before`, `<=`/`onOrBefore` (need a non-null value); `contains`, `doesNotContain`, `startsWith`, `endsWith` (case-insensitive, string value; they also match the text of `cfgData`); `isEmpty`, `isNotEmpty`; `isAnyOf` (non-empty array). `quickFilterValues` terms each match `name`, `slug`, `description` or `fullPath`.
-- **Which data extensions extend a domain:** neither read filters by `target_domain` directly; use `list` with `fetchType` `list` (or pages) and read `cfgData.target_domain` from each record.
+- **Envelope** (§4): success `{ data, meta, status, error: false, message?, pagination? }`; error `{ data: null, meta, status, error: true, message, details?, error_code? }`. Match on `error_code`, not on `message` (several 404 messages end in a doubled "… not found").
+- **Validation failure** (§6.13): 400, `message` `Validation failed`, `error_code` `INVALID`, `details[]` of `{ path, code, detail, severity: "error", remediation: "none" | "rename_and_retry", current?, proposed? }`. Every problem is listed at once. Warnings (`UNKNOWN_LAYOUT_FIELD_ATTRIBUTE`, `CLIENT_RULE_TARGETS_REAL_FIELD`) are never returned: a layout entity or rule naming an unknown attribute saves silently, so check that yourself.
+- **Embedded codes**: some codes sit inside `message` as `… Code: <CODE>` (`FA_NOT_PUBLISHED`, `ACL_MANAGE_GRANT_REQUIRED`, `ACCESS_DENIED` in a `42501`).
+- **Mixed spellings, kept as is**: tool keys are snake_case (`validate_schema_as`); `filter` args, `sortModel`/`filterModel` fields and read records are camelCase (`fullPath`, `cfgData`, `aclRequired`); write `data` and write responses are snake_case (`full_path`, `cfg_data`, `acl_required`); the `access` block is snake_case. Converting a read into an update means mapping `cfgData` → `cfg_data`, `fullPath` → `full_path`, `aclRequired` → `acl_required`.
+- **filterModel operators**: `equals`/`is`/`=`, `doesNotEqual`/`not`/`!=`, `>`/`after`, `>=`/`onOrAfter`, `<`/`before`, `<=`/`onOrBefore`, `contains`, `doesNotContain`, `startsWith`, `endsWith` (string values), `isEmpty`, `isNotEmpty` (no value), `isAnyOf` (non-empty array). `logicOperator` `and` (default) / `or`; `quickFilterValues` terms match `name`, `slug`, `description` or `fullPath`. `%` and `_` act as wildcards. A null value skips a comparison item; an invalid model is ignored without error (§5.2).
 
-## Error codes (§11)
+## Functional areas (`area`)
 
-**Branch on `error_code`, not the HTTP status.** Every save rejection is HTTP 500.
+- `area` holds functional-area **codes**, not the area's `fa-` slug (§6.1). Per the `config-item_functional-area` tool listing, an area's code is its slug without `fa-` (slug `fa-sales` → code `sales`); `list_published` on that tool lists the published, active areas.
+- Every code must belong to a **published, active** functional area. Otherwise the save fails with 400, `error_code` `22023`, message `Unknown or unpublished Functional Area code(s): <codes>. Code: FA_NOT_PUBLISHED` (§8.5, §8.6).
+- The platform removes duplicates and blank entries and sorts the list; entries are **not trimmed** (`" sales"` is a different code).
+- **Stored codes are re-checked on every update**, also when `area` is omitted (§8.6 rule 7, §14 item 7). If an area the item uses was later unpublished or deactivated, every update fails with `FA_NOT_PUBLISHED` until that code is removed from `area`: tell the user which code, and offer an update that sends `area` without it (their decision, own gate).
+- On a restricted item (`acl_required: true`), changing `area` needs `acl.manage` and an access-control manage Allow on the item, else 403 `ACCESS_DENIED` `Changing the area of a restricted item requires acl.manage and resource ACL manage on it`. On an unrestricted item it needs nothing extra.
+- Codes are checked at save, not documented as part of `validate_schema`: a pass doesn't prove the codes are published. Check them with `list_published` before the card when you can.
 
-| Code / message | Meaning | Next action |
-|---|---|---|
-| 400 with `details[]` (`invalid_type`, `too_small`, `too_big`, `invalid_format`, `invalid_value`, `invalid_union`) | Request shape broken (`details[].field` names it) | Fix the named arg; new card for writes. |
-| 400 `Item type mismatch: URL specifies "data_extension" but body specifies "<value>".` | `data.item_type` wrong | Send `"data_extension"`. |
-| 400 `ID should not be provided for creation. Use PATCH for updates.` | id sent on create | Remove it. |
-| 400 `ID mismatch between URL and body.` | body id ≠ `args.id` | Drop the body ids. |
-| 401 / 403 / 500 `Failed to check authorization via …` | Connection or permission | Tell the user; don't retry. |
-| 404 `Config item not found`, `… type mismatch …`, `data_extension with slug "<slug>" not found` | Not found, or another item type | Report; offer `list` with `search`. |
-| `22023` `Slug "<slug>" already exists with item_type "<type>"; cannot save as "data_extension".` | Slug used by another config item type | Ask for a different slug. |
-| `23505` `Slug "<slug>" already exists. Provide _parameters.id to update the existing record (id=<id>).` | Slug used by another data extension | Offer to `get` that id and update it instead (its own card), or pick a new slug. |
-| `22023` `Slug mismatch for id <id> (existing=…, provided=…)` | Slug changed on update/soft_delete | Resend the stored slug; a slug cannot change. |
-| `22023` `Item type conflict for slug …` | The id belongs to another config item type | Stop; re-check the id. |
-| `23502` | `enabled: null` or blank `full_path` on update/soft_delete | Remove or fix that value. |
-| `INVALID` `Validation failed` | One or more §6 rules broken; `details[]` lists all | Fix every entry (below), new card. |
-| 500 `Failed to fetch config item(s)…` | Bad id/filter value or read failure | Check the value; else report. |
-| 500 `Internal server error` | e.g. non-UUID id on update, empty tenant header on a save | Check the id; if it persists, ask the user to check the connection. |
+## Restricted items (`acl_required`)
 
-**`details[]` entries** are `{ path, code, detail, severity, remediation, current?, proposed? }`; match on `code` and `path`, not `detail`. Fix by code:
+`acl_required: true` makes the item **restricted** (§3.2): every item-level action (`view`, `edit`, `delete`) then needs both the role permission and an effective access-control Allow on the item (grants on the item and on its functional areas combine, the more specific winning).
 
-| `code` | Fix |
+| Operation | Effect of `acl_required: true` |
 |---|---|
-| `VALUE`, `RESERVED_PREFIX_SYS` (`$.slug`) | New slug matching the pattern, not `sys_` (create only). |
-| `REQUIRED` | `$.name`: send a non-blank name. Layout paths: give the section/entity an `id`, or the section a `fields` array. |
-| `TYPE` | Make the entry at `path` an object (or `client_rules` an array, `picklist` an object or `null`). |
-| `TARGET_DOMAIN_REQUIRED`, `TARGET_ATTRIBUTE_REQUIRED`, `SECTION_KEY_REQUIRED` | Ask the user for the missing value. |
-| `LAYOUT_SCHEMA_VERSION_REQUIRED`, `INVALID_LAYOUT_SCHEMA_VERSION` | Send `"2.0"`. |
-| `ROOT_ATTRIBUTE_INVALID`, `LEGACY_TOP_LEVEL_SCHEMA`, `LEGACY_UI_SCHEMA` | Rename root `attribute` → `target_attribute`; replace `schema` with `fields`, `ui_schema` with `layout`. |
-| `SLUG_DENORM_MATCH` | Set `cfg_data.slug` to `proposed`, or remove it. |
-| `FIELDS_REQUIRED`, `LAYOUT_REQUIRED`, `LAYOUT_SECTIONS_REQUIRED`, `INVALID_LAYOUT_TYPE` | Add `fields` array / `layout` object / `sections` array / `layout_type` `form`. |
-| `LEGACY_FIELD_NAME`, `LEGACY_FIELD_TYPE`, `FIELD_TARGET_ATTRIBUTE_INVALID`, `LEGACY_READ_ONLY` | Field uses `attribute`, `data_type`, no `target_attribute`, `enabled` (opposite of `read_only`). |
-| `FIELD_ATTRIBUTE_REQUIRED`, `INVALID_FIELD_ATTRIBUTE`, `DUPLICATE_FIELD_ATTRIBUTE` | Give each field a unique `^[a-z][a-z0-9_]*$` attribute (ask before renaming: stored values live under it). |
-| `INVALID_FIELD_DATA_TYPE` | Use one of the seven `data_type` values; ask if unclear. |
-| `LEGACY_FLAT_PICKLIST_TRIO`, `INVALID_PICKLIST_SLUG`, `INVALID_PICKLIST_PARAMETER_SHAPE`, `INVALID_RECORD_LABEL_ATTRIBUTE` | Use nested `picklist` `{ slug, parameters: [{ name: "p_…", value: "…" }], record_label_attribute }` with valid values. |
-| `LEGACY_ITEMS_ARRAY`, `LEGACY_KIND_DISCRIMINATOR` | Sections use `fields`; entities use `type`. |
-| `INVALID_DEX_LAYOUT_FIELD_TYPE`, `FIELD_TYPE_REQUIRES_ATTRIBUTE`, `INVALID_LAYOUT_FIELD_ATTRIBUTE` | Entity `type` `field`/`layout:divider`/`layout:spacer`; `field` entities bind a declared attribute. |
-| `DUPLICATE_LAYOUT_ID` | Make every section and entity id unique. |
-| `INVALID_CLIENT_RULE_LOGIC`, `EXPRESSION_REQUIRED_FOR_EXPRESSION_LOGIC` | `logic` `all`/`any`/`expression`; add `expression` for `expression`. |
-| `INVALID_CONDITION_SHAPE`, `CONDITION_ID_REQUIRED`, `INVALID_CONDITION_ID`, `CONDITION_ATTRIBUTE_REQUIRED`, `CONDITION_OP_REQUIRED`, `INVALID_CLIENT_RULE_OP` | Complete or remove the condition: object with `id` `c<n>`, `attribute`, a valid `op`. |
-| `VALUE_REQUIRED_FOR_OP`, `VALUE_MUST_BE_ARRAY_FOR_OP` | Supply a non-empty `value`, or an array for `in`/`not_in`. |
-| `CLIENT_RULE_OUTPUT_FORBIDS_PICKLIST`, `INVALID_CLIENT_RULE_TARGET_TYPE` | Outputs carry only `visible`/`required`/`enabled`; `target_type` `field`. |
+| `get`, `get_by_slug` | Without an access-control view Allow → 404 `NOT_FOUND`, the same answer as a missing or deleted item. Don't tell the user it doesn't exist; say it is not found or not viewable. |
+| `filter`, `list` | No item-level check: restricted items are listed (with `aclRequired: true`) even when `get` would 404. |
+| `create` | `acl_required: true` is refused: 400 `22023`, `A new item cannot be created with acl_required=true; grant manage on it first, then restrict it. Code: ACL_MANAGE_GRANT_REQUIRED`. Create unrestricted, have manage granted on it, then restrict with an update (separate gate). |
+| `update` (content only) | Item view (else 404), then item edit with an access-control Allow (else 403 `ACCESS_DENIED`). |
+| `update` (changing the restriction flag) | Changing `acl_required` also needs `acl.manage` plus an access-control manage Allow → else 403 `42501` (`… Code: ACCESS_DENIED`, or `… Code: ACL_MANAGE_GRANT_REQUIRED` when turning it on). Applies in both directions. |
+| `update` (changing functional areas) | On a restricted item, changing `area` also needs manage (above). |
+| `delete_permanently` | Item view (else 404), then item delete with an access-control Allow (else 403 `ACCESS_DENIED`). |
+
+Read `access` from `get` before offering a write: `can_edit`, `can_delete`, `can_manage` tell you whether it can succeed. Save-time checks run without the app context (§14 item 6): a permission held only through an app- or tenant-scoped role can pass the request check and still be refused at save with `ACCESS_DENIED` or a 404 "No viewable…".
 
 ## Workflows
 
-**Find a data extension**
-1. User gave a slug → `get_by_slug`. Gave a name or partial → `list` with `search`. Gave a domain → `list` (`fetchType` `list`) and match `cfgData.target_domain`.
-2. One match → show name, slug, id, version, enabled, host location and fields in plain words. Several or none → show them and ask; never pick.
+### Find and read a data extension
 
-**Create a data extension**
-1. Collect: purpose, host `target_domain`, `target_attribute`, `section_key`, fields (label, type, required?), layout, rules, and the slug (suggest `dex-<name>`; ask the user to confirm it, since it is permanent).
-2. Optionally `get_by_slug` on the slug: a 404 means it is free from data extensions (other item types are only caught at save).
-3. Build `cfg_data`, run the pre-flight check, fix or ask.
-4. ⚠️ `create` → Review card (render, then wait).
-5. On yes: call. Report `meta.id`, slug, version 1. On `INVALID`: explain each `details[]` entry in plain words, fix, and go back to step 4 with a new card.
+1. Exact slug → `get_by_slug` `{ slug }`. Exact id → `get` `{ id }`.
+2. Partial name or slug → `list` `{ search, pageSize: 25 }` (or `slugContains`); drop rows with `isDeleted: true` unless the user asks for them, or filter them out with `filterModel: [{ "field": "isDeleted", "operator": "is", "value": false }]`.
+3. Exact column match → `filter` `{ itemType: "data_extension", … }` (no order, no total).
+4. By host domain → `list` and read `cfgData.target_domain` from each row (the doc gives no filter on a `cfg_data` key).
+5. Report in plain words: name, slug, where it stores data (`target_domain`.`target_attribute`.`section_key`), fields with types, areas, restricted or not, version, last modified by.
 
-**Update a data extension**
-1. Resolve the item (Find) and call `get` on its id.
-2. Apply the change to the full `cfgData`; keep everything else. Run the pre-flight check.
-3. ⚠️ `update` with `id`, current `slug`, `item_type`, complete `cfg_data` (plus any changed `name`/`description`) → Review card (render, then wait), rows marked new/changed/removed.
-4. On yes: call. Report the new version. If `meta.action` is `insert`, say a new item was created.
+### Create a data extension
 
-**Disable a data extension**
-1. Resolve and `get` the item; if `enabled` is already `false`, say so and ask whether to proceed.
-2. ⚠️ `soft_delete` with `id` → Review card (render, then wait).
-3. On yes: call. Report `enabled` false and the version; mention it can be re-enabled.
+1. Gather: `target_domain`, `target_attribute`, `section_key`, the fields (attribute, type, label, required, picklist), and the layout. Ask for anything missing; never guess the storage binding. Propose a slug with the `dex-` prefix and confirm it.
+2. Build `args.data`: `slug`, `item_type: "data_extension"`, `name`, optional `description`, `area` (codes only, from step 1 or `list_published`), the complete `cfg_data` with `layout_schema_version: "2.0"` and one layout entity per field (`type: "field"`, unique ids). Never send `acl_required: true`, `id`, `parameters.id` or `_runtime`.
+3. Validate, only if the live tool lists `validate_schema` (otherwise go to step 4): `validate_schema` with `validate_schema_as: "create"` and the exact `create` args. Rejected → fix mechanical issues yourself; a fix that changes a value the user gave or what they asked for: show it and ask first; values you can't know: ask. Validate again; after 3 rounds, stop and report. Passed → step 4.
+4. ⚠️ Preview the same payload → Review card (render, then wait). The user requests a change → back to step 3.
+5. Call `create` with exactly that payload. On error: report, propose a fix, back to step 3. Never retry unasked.
+6. Report from the response: `meta.action` `insert`, `id`, `slug`, `version` 1, areas as stored. Say there is no publish step and that a process using it picks it up the next time that process is published. Offer: restrict it, add areas, or nothing.
 
-**Re-enable a data extension**
-1. `get` the item.
-2. ⚠️ `update` with its current `slug`, `item_type`, its full `cfg_data` unchanged, and `"enabled": true` → Review card (render, then wait).
+### Update a data extension
 
-**Explain a failed save:** read `error_code` and every `details[]` entry; map each via the Error codes tables; propose the fixed payload as a new card. Never resend unchanged.
+1. Read the item (`get` by id, or `get_by_slug` then use its `id`). Check `access.can_edit`. Never update from memory or from a `list` row alone if you need the full `cfgData`.
+2. Build a **full resubmission**: `args.id` = the read `id`; `data.slug` = the current slug; `data.item_type: "data_extension"`; `data.cfg_data` = the read `cfgData` with only the requested change applied (it replaces the stored one wholesale, so never send a partial `cfg_data`). Send `name`, `description`, `full_path`, `enabled`, `area`, `acl_required` only when changing them (omitted keeps). Don't send `parent_item_id`, `version` or other server-set keys.
+3. If the stored `area` holds a code that is no longer published and active, the update will fail with `FA_NOT_PUBLISHED` even if you don't touch `area`: say so and ask whether to drop that code in this update.
+4. Validate, only if the live tool lists `validate_schema` (otherwise go to step 5): `validate_schema` with `validate_schema_as: "update"` and the exact `update` args. Rejected → fix mechanical issues yourself; a fix that changes a value the user gave or what they asked for: show it and ask first; values you can't know: ask. Validate again; after 3 rounds, stop and report. Passed → step 5.
+5. ⚠️ Preview the same payload → Review card (render, then wait), with "Update · version n → n+1" and the changed fields named in the subtitle or settings line. The user requests a change → back to step 4.
+6. Call `update` with exactly that payload. On error: report, propose a fix, back to step 4. Never retry unasked.
+7. Check `meta.action`: `update` is expected. `insert` means the id did not exist and a new item was created: tell the user at once. Report the new `version`.
+
+### Change functional areas or restriction
+
+Same as "Update a data extension", with the change in `data.area` (the full new list of codes; `[]` clears) or `data.acl_required`. Before the card, check `access.can_manage` when the change needs manage rights (see "Restricted items"); without it, say the save will be refused and why. The card's warning line states the access effect ("Restricted · only users with access-control grants can view, edit or delete it"). Restricting a just-created item is its own update and its own gate. **STOP after create; continue only on a separate yes.**
+
+### Permanently delete a data extension
+
+1. Identify **one** item by an exact slug or id the user stated. A vague description ("the old loyalty one") → `list` the candidates, show them, and ask the user to name the exact slug. Never pick one yourself. Several items requested → handle them one at a time, each with its own read and confirmation; never in one step.
+2. Read it: `get_by_slug` (or `get`). 404 → report "not found or not viewable" and stop. Check `access.can_delete`; if false, say the delete will be refused.
+3. ⚠️⚠️ Review card (render, then wait) with the read values: name, slug, version, `target_domain`.`target_attribute`.`section_key`, field count, areas, restricted or not. Warning: the delete is **permanent** (cannot be restored through this API), it **frees the slug** for reuse, and processes or rule sets that use this slug are **not checked or updated** and keep referring to a slug that no longer exists (§8.7). Values already stored in host records are not mentioned by the doc; don't promise anything about them.
+4. Proceed only on an explicit confirmation that names the slug and accepts the permanent delete (the card button's text, or a reply like `delete dex-customer-loyalty permanently`). A plain "yes", "ok", or a confirmation naming another slug is not enough: ask again.
+5. Call `delete_permanently` with `{ "args": { "id": "<read id>" } }` only. Never retry unasked.
+6. Verify: `get` by the same id → expect 404 `NOT_FOUND`. Report the deleted `slug`, its last `version`, and that the slug is now free.
 
 ## User phrasing → call
 
 | User says | Call |
 |---|---|
-| "show me dex-completion-checklist" | `get_by_slug` `{ slug }` |
-| "list our data extensions", "which ones are disabled" | `list` `{}`; `filter` `{ itemType: "data_extension", enabled: false }` |
-| "find the checklist extension" | `list` `{ search: "checklist" }` |
-| "which extensions add fields to requests" | `list` `{ fetchType: "list" }`, match `cfgData.target_domain` |
-| "add a section/extra fields to <domain> records" | Create workflow |
-| "add a notes field", "make X a dropdown from picklist Y" | Update workflow (new `fields[]` entry, layout entity, or `picklist`) |
-| "make the date required when inspection is done", "hide X unless Y" | Update workflow (`client_rules` condition + output) |
-| "rename it" (display name) | Update workflow with `data.name`; the slug cannot change |
-| "delete / remove / turn off that extension" | Disable workflow (`soft_delete`); say it cannot be removed |
-| "turn it back on" | Re-enable workflow |
-| "why did my save fail" | Explain a failed save |
+| "show me dex-customer-loyalty" | `get_by_slug` `{ slug: "dex-customer-loyalty" }` |
+| "which data extensions do we have", "find the loyalty one" | `list` `{ search: "loyalty" }` |
+| "data extensions changed most recently" | `list` `{ sortModel: [{ field: "modifiedAt", sort: "desc" }] }` |
+| "disabled data extensions" | `filter` `{ itemType: "data_extension", enabled: false, isDeleted: false }` |
+| "add a loyalty section to the customer form" | Create workflow (`target_domain` `customer`) |
+| "add an enrolled_on date field" | Update workflow (append to `cfg_data.fields` and a layout entity) |
+| "is this valid?", "check this before saving" | `validate_schema` with `validate_schema_as` `create` (new) or `update` (existing) |
+| "put it in the sales area" | Update with `area: ["sales"]` (code, not `fa-sales`) |
+| "only some people should see it", "restrict it" | Update with `acl_required: true` (needs manage) |
+| "turn it off" | Update with `enabled: false` |
+| "delete dex-old-fields for good" | Permanent delete workflow |
+| "why did my save fail?" | Read `error_code` and `details[]`; explain each `code` and `path` |
+
+## Errors → next action
+
+| Error | Meaning | Next action |
+|---|---|---|
+| 400 `INVALID` `Validation failed` | `cfg_data` or item fields break §6 rules; all issues in `details[]` | Fix per `details[].code`/`path`; ask for user values; validate; new card |
+| 400 `22023` `… Code: FA_NOT_PUBLISHED` | an `area` code (sent or kept) is not a published, active area | Show the codes; offer to remove them or use a published code |
+| 400 `22023` `… Code: ACL_MANAGE_GRANT_REQUIRED` | create (or update of an unknown id) with `acl_required: true` | Create unrestricted; restrict later |
+| 400 `22023` `Slug "<slug>" already exists with item_type "<other type>"…` | slug taken by another item type | Ask for a new slug |
+| 409 `23505` `Slug "<slug>" already exists…` | slug taken by another data extension | Offer to read and update that one, or pick a new slug |
+| 400 `22023` `Slug mismatch for id …` | update changed the slug | Send the current slug; slugs are immutable |
+| 400 `ID should not be provided for creation. Use PATCH for updates.` | create got an id | Remove `data.id` / `parameters.id` |
+| 403 `ACCESS_DENIED` | save- or delete-time permission refusal (see "Restricted items") | Explain the missing right; stop |
+| 403 `42501` | `acl_required` change without manage rights | Explain; stop |
+| 403 `Authorization failed. You don't have access to perform this action.` | missing `data_extension.<action>` role permission | Explain; stop |
+| 404 `NOT_FOUND` | missing, deleted, or not viewable | Say "not found or not viewable"; don't infer which |
+| 409 `CFG_ITEM_LOCKED` | the item is locked by configuration transport | Report the message (it names the source); this skill cannot override the lock. Updates touching only `enabled`, `full_path`, `parent_item_id`, `area` or `acl_required` still go through |
+| 409 `23502` | update sent blank `full_path` or `enabled: null` | Omit the key instead |
+| 500 | non-uuid id, a filter value the field cannot hold, server failure | Check ids and filter values; otherwise report and stop |
+
+Common `details[].code` fixes: `INVALID_FIELD_DATA_TYPE` (use one of the seven types exactly), `INVALID_FIELD_ATTRIBUTE` / `INVALID_LAYOUT_FIELD_ATTRIBUTE` (lowercase, start with a letter, `[a-z0-9_]`), `DUPLICATE_FIELD_ATTRIBUTE`, `DUPLICATE_LAYOUT_ID`, `FIELD_TYPE_REQUIRES_ATTRIBUTE`, `INVALID_LAYOUT_SCHEMA_VERSION` (`"2.0"`), `INVALID_LAYOUT_TYPE` (`form`), `INVALID_DEX_LAYOUT_FIELD_TYPE`, `SLUG_DENORM_MATCH`, `VALUE` / `RESERVED_PREFIX_SYS` (slug), `REQUIRED` (`$.name` or a layout id), `INVALID_PICKLIST_PARAMETER_SHAPE`, `INVALID_CLIENT_RULE_OP`, `VALUE_REQUIRED_FOR_OP`, `VALUE_MUST_BE_ARRAY_FOR_OP`, `EXPRESSION_REQUIRED_FOR_EXPRESSION_LOGIC`, and the retired-key codes `LEGACY_FIELD_NAME`, `LEGACY_FIELD_TYPE`, `LEGACY_READ_ONLY`, `LEGACY_FLAT_PICKLIST_TRIO`, `LEGACY_ITEMS_ARRAY`, `LEGACY_KIND_DISCRIMINATOR`, `LEGACY_TOP_LEVEL_SCHEMA`, `LEGACY_UI_SCHEMA`, `ROOT_ATTRIBUTE_INVALID`, `FIELD_TARGET_ATTRIBUTE_INVALID`.
+
+## Example call
+
+Shape (`<cfg_data>` stands for the complete valid example above; `sales` must be a published, active area's code):
+```
+{ "operation": "create",
+  "args": { "data": { "slug": "dex-customer-loyalty", "item_type": "data_extension", "name": "Customer loyalty",
+    "description": "Loyalty tier and points on the customer record", "area": ["sales"],
+    "cfg_data": <cfg_data> } } }
+```
+Response (key part): `"meta": { "action": "insert", "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7", "slug": "dex-customer-loyalty", "version": 1, "item_type": "data_extension" }`, `"status": 201`.
 
 ## Pitfalls
 
-- **Update to an unknown id creates** an item with that id (HTTP 200, `meta.action` `insert`). Always `get` first.
-- **`cfg_data` replaces wholesale** on update; a partial `cfg_data` deletes everything you left out.
-- **Slugs are permanent:** they cannot change, and disable never frees them. There is no hard delete.
-- **Disable doesn't hide:** disabled items are still returned by every read; check `enabled`.
-- **Two warnings are never returned**, and domain, attribute and picklist references are shape-checked only; a save that succeeds can still point at fields or domains that don't exist.
-- **Two `page` meanings:** 1-based for `filter`, 0-based for `list`.
-- **Trimming differs:** create stores `name`/`description`/`full_path` as sent; update trims and clears blanks (`name` blank fails, `full_path` blank fails `23502`, `description` blank becomes `null`).
-- **`enabled: null`** means `true` on create but fails `23502` on update.
-- **Slug length:** the request layer allows 255 characters, the save allows 128 (`VALUE` at save).
-- **UUID case on update:** ids are accepted in any letter case, but on `update` a `data.id` or `parameters.id` must equal `args.id` as exact text (a different case is a 400 `ID mismatch between URL and body.`); send ids exactly as results return them.
-- **Ignored list models:** a malformed `sortModel`/`filterModel` is dropped with no error, so a wrong filter silently returns everything.
+- **Update on an unknown id creates** an item with that id (200, `meta.action` `insert`), and an id removed by `delete_permanently` is unknown, so an update on it creates a new item rather than restoring the old one. Only a deleted item still on record (`isDeleted: true`) answers 404 and is not revived (§8.6). Always read first, and stop on 404.
+- **Every update adds 1 to `version`**, even with no change; there is no optimistic lock: last writer wins.
+- **Create keeps surrounding whitespace in `name`; update trims** text fields, and a blank value clears (`name` → `REQUIRED`, `full_path` → 409, `description` → cleared).
+- **`target_domain`, `target_attribute` and picklist slugs are not checked for existence** at save: a typo saves fine and breaks later. Confirm them with the user.
+- **Several `cfg_data` parts are stored without checks** (labels, controls, flags, grid placement, section names, rule slugs, unknown keys); check them yourself.
+- **Lists include deleted items still on record** (`isDeleted: true`) and restricted items; `get` never returns deleted ones.
+- **`parentItemId` is always `null` on reads**, whatever is stored.
+- **Strict tool input**: the doc says the server drops unknown `data` keys, but this tool rejects unknown keys in `args`, `args.data` and `args.parameters`. Send only listed keys.
+- **`sortModel` / `filterModel`**: the doc describes JSON strings on the wire; this tool takes them as an array/object and encodes them itself. Don't pre-encode.
+- **The 409 slug message says `Provide _parameters.id to update`**: with this tool, update means `operation: "update"` with `args.id`.
+- **Delete does not check references** (§8.7): processes or rule sets using the slug keep a dangling reference.
