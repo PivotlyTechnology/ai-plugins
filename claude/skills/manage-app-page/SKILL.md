@@ -1,6 +1,6 @@
 ---
 name: manage-app-page
-description: Find, read, list, create, update, disable (soft_delete), publish and resolve Pivotly app pages (config items of item_type app_page, each the manifest of one native-app page with identity, security claims, data sources, actions and an optional Form App render layout) through the Pivotly MCP tool config-item_app-page, checking every save with validate_schema first. Form App pages get the apg-form-app- slug prefix and a layout, as the Portal's Form App editor builds them. Use it whenever someone mentions an app page, a page manifest or a native-app page, even without naming Pivotly, e.g. create a page for order intake, add a page to my form app, add an action to the orders page, make this page a table with add and edit forms, put the page in the fa-sales functional area, publish the page in the sales-desk app, is the page live, what can this user do on the page, why does my page fail to save, disable that page, PAGE_VIEW_CLAIM_REQUIRED, FA_NOT_PUBLISHED.
+description: Find, read, list, create, update, delete, publish and resolve Pivotly app pages (the manifest of one native-app page, item_type app_page) through the MCP tool config-item_app-page, checking every save with validate_schema first and asking for a yes on the exact payload before any write. Also builds Form App pages the way the Portal's Form App editor does (slug prefix apg-form-app-, a form, table or table-with-forms layout). Use it whenever someone talks about a page of a Pivotly app, even without naming Pivotly, e.g. add a page to my form app, make an orders page with a table and an edit form, which permissions does this page need, put the page in the sales functional area, publish the order intake page, delete that page for good, what does this user see on the page, why won't my page open in the Form App editor, why did saving my page fail, PAGE_VIEW_CLAIM_REQUIRED, FA_NOT_PUBLISHED, DATA_SOURCE_UNRESOLVED.
 category: core
 ---
 
@@ -10,18 +10,19 @@ category: core
 
 # Manage Pivotly app pages
 
-`§` numbers cite the internal `app_page` API reference (revision 2026-10-29), `app.md` § the app reference, and `F1`…`F10` this skill's Form App page policies (see "Form App pages"). Neither reference is **shipped** with this plugin; everything you need is in this file.
+Drives the MCP tool `config-item_app-page` (clients see it under exactly this name). `§` numbers cite the app page API reference (`doc_revision` 2026-11-11-r3), which is internal and not shipped with this skill: everything needed is written here. `F1`…`F10` are this skill's own policies for Form App pages, taken from how the Portal's Form App editor builds pages; they are Portal rules, not platform rules, and are marked as such where they apply.
 
 ## Safety / confirmation policy
 
-- **Never write without a yes.** `create`, `update`, `soft_delete`, `publish_in_app` and `publish` each change platform state. Before each one: show the exact change on the Review card, wait, and call only after the user's explicit yes. One yes covers one call with exactly the payload shown, never a chain.
-- **Validate before every save approval.** Before the card for `create` or `update`, run `validate_schema` (only if the live tool lists it, see its section) on exactly the args you will send.
-- **One stage, one gate.** Saving (`create` / `update`) only changes the draft; publishing makes it live for every app that shows the page (§9). "Create and publish the page" is two gates: create, report the saved result, then *offer* to publish and show a separate card. Never advance a stage unasked. The app update that lists a new Form App page is a separate gate, in the `manage-app` skill (F8).
-- **Form App pages always get the prefix and a layout.** A page for a Form app has an `apg-form-app-<suffix>` slug and a `render` layout, checked by this skill before `validate_schema` (F2, F4, F6). These are Portal rules: the platform accepts any slug and no layout, so never present them as platform errors.
-- **Every ⚠️ step renders the Review card with `show_widget`; Markdown only when that tool is unavailable.**
-- **Resolve gaps before the card.** Ask for unknown values (slug, claims, data sources, form slugs, Functional Areas) first; the card never shows a `<placeholder>`.
-- **Never retry a failed write automatically.** Report, propose a fix, validate again, show a new card.
-- Reads (`filter`, `get_by_slug`, `get`, `list`, `resolve`) and `validate_schema` need no confirmation.
+- **Reads need no confirmation:** `filter`, `get_by_slug`, `get`, `list`, `resolve`, `validate_schema`.
+- **Every write needs an explicit yes on the exact payload:** `create`, `update`, `delete`, `publish_in_app`, `publish`. Show the Review card, end the turn, and call only after the user clicks the proceed button or replies yes. One yes covers one call with exactly the card's payload, never a chain. A reply that isn't a clear yes to the card ("use your defaults", "looks fine but…", a new detail, a question) is not approval: apply what it asks and show a new card if the payload changed, otherwise ask once whether to go ahead. Never write on it.
+- **Every ⚠️ step renders the Review card with `show_widget`; Markdown only when that tool is unavailable or the call fails.**
+- **One stage, one gate. Never advance a stage unasked.** Saving never publishes (§1). "Create X" ends at the saved draft: report it, then *offer* to publish. Even "create and publish the page" in one breath is two gates, because the user has not yet seen what they would publish. The publish card shows the saved draft (slug, version), not the earlier create payload.
+- **`delete` is ⚠️⚠️, permanent, with no undo (§8.7).** It removes the draft and its published copy, so the page stops working in the app at once. The page's id and slug can never be used again, not even for a new page. Say all of this on the card and in plain words before the yes.
+- **Validate before every save card.** Run `validate_schema` on the exact `create` / `update` args first, when the live tool lists it (see "validate_schema").
+- **Form App pages always get the `apg-form-app-` prefix and a `render` layout, checked by the skill before `validate_schema`** (F2, F4, F6). The platform does not check either.
+- **Never retry a failed write unasked.** Report the error, propose a fix, and show a new card.
+- **Never send** `data.version`, `data.id` or `parameters.id` on create, `acl_required: true` on create, or any key the tool schema does not list.
 
 ## Review card
 
@@ -29,30 +30,33 @@ Every ⚠️ step shows this card and waits for the reply. Never call the tool b
 
 **Render procedure (required, in this order):**
 1. If `mcp__visualize__read_me` / `mcp__visualize__show_widget` are deferred, load both in one call: `ToolSearch` → `select:mcp__visualize__read_me,mcp__visualize__show_widget`.
-2. Once per conversation, call `read_me` with modules `["elicitation"]` (silently; platform `desktop` unless the client is mobile).
-3. Call `show_widget` with the HTML card below and a specific `title` such as `review_create_app_page_apg_order_intake`.
+2. Once per conversation, call `read_me` with modules `["elicitation"]` and platform `desktop` unless the client is mobile (silently).
+3. Call `show_widget` with the HTML card below and a specific `title` such as `review_create_apg_order_intake`.
 4. End the turn. Don't restate the card in prose (one short line at most). Call the tool only after a button click or a reply.
 5. Only if those tools are neither loaded nor deferred, or `show_widget` fails, use the Markdown fallback. Never put `<details>` or HTML in the fallback.
 
-**Plain words** (visible summary and All settings only; Markdown preview and JSON keep exact names):
+**Card content per operation.** Header icon `ti-layout` for an app page (`ti-trash` for delete, `ti-upload` for publish). Summary header "Setting" | "Value", rows:
+- create / update: Page (name and `slug`), Opens for (the required claims), Data sources, Actions, Layout, Form App page (F7, Form App pages only), Functional Areas, Status (on/off). For update, mark each changed row "was → now".
+- delete: Page, id, version, and the warning line "Permanent: no undo; the published copy goes too; this id and slug can never be used again."
+- publish / publish_in_app: Page, saved version to publish (from a fresh read), what goes live (claims, data sources, actions, layout, name and description from `identity`), and "Replaces the page's current published copy". Add "This page is turned off, but publishing ignores that" when `enabled` is `false` (§9).
+- Form App pages: the visible row **Form App page** = `Yes · app <app_slug>` (or `Yes` when no app is known yet), the Layout row, and the muted line "Built the way the Portal's Form App editor builds pages, so it opens there." (F7)
+- After a passed validation, one muted line: "Checked before saving · uniqueness, Functional Areas and permissions are checked when it saves".
 
+**Plain words** (visible summary and All settings only; Markdown preview and JSON keep exact names)
 | Source value | Say |
 |---|---|
-| `security.required_claims` | Who can open it (needs every claim) |
-| `data[]` `source_type`: `domain` / `view` / `file_set` | Domain / Data view / File set |
-| `actions[].required_claim` | Enabled for users holding |
-| `render.page_kind`: `form` / `table` / `table_form` | One form / Record list / Record list with Add/Edit forms |
-| `form_binding.type`: `standalone` / `pe_selection` | Names a form / A process's active stage picks the form |
-| `table.add.enabled: true` / `table.edit.enabled: true` | Add form on / Edit form on |
-| `table.record_id_property` | Row property holding the record id |
-| `enabled: false` | Disabled |
+| `security.required_claims` | Permissions needed to open the page |
+| `data[]` `source_type` `domain` / `view` / `file_set` | Domain / Data view / File set |
+| `render.page_kind` `form` / `table` / `table_form` | One form / Record list / Record list with Add/Edit forms |
+| `form_binding.type` `standalone` / `pe_selection` | Uses form `<form_slug>` / Uses process `<process_slug>` |
+| `table.record_id_property` | Row id field |
+| `table.add.enabled` / `table.edit.enabled` `true` | Add on / Edit on |
+| `enabled` `true` / `false` | On / Off (publish and resolve ignore it, §9) |
+| `acl_required` `true` | Restricted (its access settings also apply, §3.3) |
 | `area` | Functional Areas |
-| `acl_required: true` | Restricted to resource ACL grants |
-| `action_type`, `query_mode_enabled`, other values | show the doc term and value unchanged |
+| `actions[].action_type`, `query_mode_enabled` | the doc term and value unchanged |
 
-**Icon:** app page → `ti-layout` (Tabler outline). **Summary headers:** "Setting" | "Value"; actions as rows "Action `{action_key}`" | "`{action_type}` · {claim}".
-
-**HTML card** (the `widget_code`; theme colors only via CSS variables, weights 400/500). Keep `<style>` and `<script>` exactly; fill only `{…}`:
+**HTML card** (the `widget_code` for `show_widget`; theme colors only through CSS variables, font weights 400/500 only). Keep the `<style>` block and the closing `<script>` exactly as written; fill only the `{…}` parts:
 ```html
 <style>
 .rc-panel{border:0.5px solid var(--border);border-radius:12px;padding:10px 14px;margin-top:8px;font-size:13px}
@@ -70,32 +74,33 @@ Every ⚠️ step shows this card and waits for the reply. Never call the tool b
 <h2 class="sr-only">Review card for {operation} {target}.</h2>
 <div style="border:0.5px solid var(--border);border-radius:12px;padding:1rem 1.25rem">
   <div style="display:flex;gap:12px;align-items:flex-start">
-    <i class="ti ti-layout" style="font-size:20px;margin-top:2px;color:var(--text-secondary)" aria-hidden="true"></i>
+    <i class="ti ti-{icon}" style="font-size:20px;margin-top:2px;color:var(--text-secondary)" aria-hidden="true"></i>
     <div>
-      <p style="margin:0;font-weight:500">{Page name · version}</p>
-      <p style="margin:0;font-size:13px;color:var(--text-secondary)">{What happens} · {description}</p>
+      <p style="margin:0;font-weight:500">{Page name}</p>
+      <p style="margin:0;font-size:13px;color:var(--text-secondary)">{New app page | Update app page · version n → n+1 | Delete permanently | Publish} · {description}</p>
     </div>
   </div>
   <div style="border-top:0.5px solid var(--border);margin:14px 0 12px"></div>
   <div style="display:grid;grid-template-columns:1fr 1fr;row-gap:8px;font-size:13px">
     <span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">Setting</span><span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">Value</span>
-    <span style="color:var(--text-secondary)">{Setting label}</span><span style="font-weight:500">{plain value}</span>
+    <span style="color:var(--text-secondary)">{Setting}</span><span style="font-weight:500">{plain value}</span>
   </div>
   <p style="font-size:13px;color:var(--text-secondary);margin:14px 0 0">{notable settings, joined with ·}</p>
   {only if permanent / irreversible / affects existing data:}
   <p style="font-size:13px;color:var(--text-warning);margin:6px 0 0">{warning, one line}</p>
   <div style="display:flex;gap:8px;margin-top:14px">
-    <button onclick="sendPrompt('Yes, {operation} {target}')">{Verb} page ↗</button>
+    <button onclick="sendPrompt('Yes, {operation} {target}')">{Create app page | Update app page | Delete permanently | Publish app page} ↗</button>
     <button onclick="sendPrompt('I want to change something in {target}')">Request changes ↗</button>
   </div>
 </div>
 <details class="rc-panel"><summary>All settings</summary>
-  <p class="rc-group">{Group: Identity / Access / Data sources / Actions / Layout / Item}</p>
-  <div class="rc-kv"><span class="k">{Label}</span><span>{plain value, or <code>exact_id</code>}</span></div>
+  {repeat per group: Identity, Access, Data sources, Actions, Layout, Record}
+  <p class="rc-group">{Group}</p>
+  <div class="rc-kv"><span class="k">{Label}</span><span>{plain value, or <code>exact_id</code>}</span>{…one pair per value}</div>
 </details>
 <details class="rc-panel"><summary>Markdown preview</summary>
-  <table class="rc-md"><thead><tr><th>{exact key}</th></tr></thead><tbody><tr><td><code>{exact value}</code></td></tr></tbody></table>
-  <table class="rc-md"><thead><tr><th>data key</th><th>value</th></tr></thead><tbody><tr><td><code>{exact.key.path}</code></td><td><code>{exact value}</code></td></tr></tbody></table>
+  {one table per list: data[], actions[], required_claims; then one key | value table for the remaining keys}
+  <table class="rc-md"><thead><tr><th>{exact key}</th>{…}</tr></thead><tbody><tr><td><code>{exact value}</code></td>{… "—" when unset}</tr></tbody></table>
 </details>
 <details class="rc-panel"><summary>JSON</summary><pre class="rc-json">{exact operation + args, pretty-printed, 2-space indent, < and & escaped}</pre></details>
 <script>
@@ -110,11 +115,6 @@ document.querySelectorAll('.rc-json').forEach(function(el){
 });
 </script>
 ```
-Card rules: *Markdown preview* has one table each for `data[]`, `actions[]` and `required_claims` ("—" for unset keys) plus a key | value table for the rest; *JSON* is the exact `operation` and `args`. The visible part always shows the slug, every claim in `required_claims`, and each action's claim. Proceed buttons: "Create page ↗", "Update page ↗", "Disable page ↗", "Publish page ↗". Warning lines: update → "Replaces the whole stored manifest" (and "This id matches no page: it will create one" if `get` found nothing); publish → "Goes live for every app that shows this page"; restricting (`acl_required`) → "Changes who may manage the item".
-
-**Form App page (F7):** every card for a Form App page has a visible row **Form App page** → "Yes · app `{app_slug}`" ("Yes" when no app is known yet) next to the Layout row, and one muted line: "Built the way the Portal's Form App editor builds pages, so it opens there."
-
-Example (create): header "Order Intake" · "New app page · Intake queue for new customer orders."; rows Page → `apg-order-intake`, Who can open → `apg-order-intake.view`, Data sources → "Domain orders · Data view dvw-open-orders", Action `create_order` → "`record_insert` · orders.create", Layout → "Record list with Add/Edit forms · form frm-order"; settings "Enabled · Functional Areas fa-sales".
 
 **Markdown fallback (only when the render procedure can't run):**
 > **{Page name}**
@@ -122,287 +122,314 @@ Example (create): header "Order Intake" · "New app page · Intake queue for new
 >
 > | Setting | Value |
 > |---|---|
-> | {Setting label} | **{plain value}** |
+> | {Setting} | **{plain value}** |
 >
 > {notable settings} · {warning, if any}
 >
-> Reply **yes** to {verb} the page, or **show settings** / **show markdown** / **show JSON** to see more.
+> Reply **yes** to {create / update / delete / publish} the app page, or **show settings** / **show markdown** / **show JSON** to see more.
 
-On request: settings as a Setting | Value table, markdown as real Markdown tables with exact names in backticks, JSON in a fenced ` ```json ` block.
+On request: settings as a two-column Markdown table, markdown as Markdown tables with exact names in backticks, JSON in a fenced `json` block.
 
 ## Mental model
 
-- An **app page** is a config item of item type `app_page`; its `cfg_data` is the manifest of one native-app page: `identity`, `security` (claims to open it), `data` (data sources), `actions` (each gated by one claim), optional `render` (Form App layout) (§1, §6).
-- **Lifecycle (§1):** author the **draft** (create / read / list / update / disable) → **publish** copies the current draft into the page's **live publication**, keyed by page slug and shared by every app that shows it (§9) → **resolve** returns the live page for the calling user inside a published app (§10.1).
-- **Identity:** the item `id` (UUID) and the `slug`, which equals `cfg_data.identity.page_slug`, is unique across all config items of every type (deleted ones too) and never changes (§6.7).
-- Saving never publishes. Disabling never unpublishes. There is no unpublish and no publication-status read for app pages (§9).
-- The app itself (shell, page list, app publish) is a different config item, handled by `config-item_app`.
-- **Form App pages** are app pages of an app whose `app_type` is `form`. The Portal opens an app page in its Form App page editor only when the slug starts with `apg-form-app-`, and that editor saves a page only with that prefix and a `render` layout. The platform checks neither (§6.6, §6.7), so this skill does (F1–F6).
+- An **app page** is a config item of item type `app_page`, identified by its `slug`. Its `cfg_data` is the manifest of one page of a native app: `identity`, `security` (claims needed to open it), `data` (domains, data views, file sets), `actions` (each with its claim), and an optional `render` layout for a Form App page (§1).
+- Two states (§1): the **draft** (the config item; every save raises `version` by one) and the **published copy**, which the running app reads. Saving never changes what users see until the page is published again.
+- Lifecycle (§1): create → update as often as needed → publish (§9.1 or §9.2) → resolve for a user at run time (§10.1) → delete when no longer needed (§8.7, permanent).
+- There is one published copy per page slug, shared by every app that lists the page (§9). A page resolves only inside a published app (§10.1).
+- A user can open a page only when they hold `app.access` and every claim in `security.required_claims` (§6.4, §10.1). Claims are matched as written, so write them with the platform's verbs: `edit`, not `change`; `execute`, not `run` (§6.4).
+- **Form App pages** (Portal rule, F1, F2, F4): the Portal opens a page in its Form App page editor only when the slug starts with `apg-form-app-`, and that editor won't save a page without a `render` layout. The platform accepts any valid slug and treats `render` as optional (§6.1, §6.2), so the skill enforces both itself.
 
 ## Prerequisites
 
-- The Pivotly MCP server is connected and the user is signed in. Clients see the tool as `config-item_app-page`.
-- Request headers are not tool inputs: the server adds `Authorization: Bearer <JWT>` and the content type, and takes the tenant from the MCP request's `x-tenant-id` header (a non-UUID value is refused before any call). Never put headers in `args`.
-- The tool sends no `x-app-slug`, so only platform roles and claims granted directly to the user or their groups count; app-scoped or tenant-role grants never count, except on `resolve`, which uses the path `app_slug` as its app context (§3.3).
-- Claims checked (§3.2): `app_page.list` (filter, list), `app_page.view` (get, get_by_slug), `app_page.create`, `app_page.change` (update), `app_page.delete` (soft_delete), `app.publish` (both publishes), `app.resolve` then `app.access` + the page's `required_claims` (resolve); `acl.manage` to change `acl_required`.
-- ⚠️ `app_page.change` is not among the default `app_page` claims (`create`, `delete`, `edit`, `list`, `view`). Without it or a wildcard that covers it (`app_page.*`, `*.change`, `*.*`), every update is refused with `403` (§14 item 1).
-- `area` values must be published, active Functional Areas (`fa-…` slugs).
-- Form App pages read the app with `config-item_app` `get_by_slug` to learn its `app_type` (F1); the app update after a save goes through the `manage-app` skill (F8).
+- The Pivotly MCP connector is connected and signed in. The tenant comes from the MCP connection; request headers (`x-app-slug`, `x-tenant-id`) are not tool inputs.
+- Permissions (§3.3): `app_page.list` (`filter`, `list`), `app_page.view` (`get_by_slug`, `get`), `app_page.create`, `app_page.edit`, `app_page.delete`, and `app.publish` plus `app_page.publish` (publish). Save and publish item checks count only platform-wide roles, so rights that come only from an app or tenant role give `403` `ACCESS_DENIED` (or `404` on update).
+- Resolve needs `app.resolve`, a published app, and the page published.
+- `area` takes **Functional Area codes** of published, active Functional Areas: the Functional Area slug without its `fa-` prefix (`sales` for `fa-sales`) (§6.1). Never send a `fa-` slug. Ask the user, or look codes up with the `manage-functional-area` skill.
 
 ## Tool `config-item_app-page`
 
-Input: `{ operation, validate_schema_as?, args }`; `args` omitted = `{}`. Results are the raw API response. No output schema or side-effect annotations are published: shapes below come from the reference doc, side effects are classified here.
+Call shape: `{ "operation": "<op>", "args": { … } }`, plus `validate_schema_as` only with `validate_schema`. Only `operation` is required at the top level; `args` omitted means `{}`. The tool rejects keys its schema does not list, in `args`, `args.data` and `args.parameters`. Results are the raw API response (§4); the tool has no output schema, so read the shapes below.
 
-| `operation` | Endpoint | Side effects |
-|---|---|---|
-| `filter` | GET /v3/config-items?itemType=app_page (§8.1) | read |
-| `get_by_slug` | GET /v3/config-items/app_page/by-slug/{slug} (§8.2) | read |
-| `get` | GET /v3/config-items/app_page/{id} (§8.3) | read |
-| `list` | GET /v3/config-items/app_page (§8.4) | read |
-| `create` | POST /v3/config-items/app_page (§8.5) | ⚠️ writes the draft |
-| `update` | PATCH /v3/config-items/app_page/{id} (§8.6) | ⚠️ replaces the draft (or creates, unknown id) |
-| `soft_delete` | DELETE /v3/config-items/app_page/{id} (§8.7) | ⚠️ disables the draft |
-| `publish_in_app` | POST /v3/native-apps/{app_slug}/pages/{page_slug}/publish (§9.1) | ⚠️ makes the draft live |
-| `publish` | POST /v3/native-apps/pages/{page_slug}/publish (§9.2) | ⚠️ makes the draft live |
-| `resolve` | GET /v3/native-apps/{app_slug}/pages/{page_slug}/resolve (§10.1) | read |
-| `validate_schema` | none (tool-side checks) | read, writes nothing |
-
-### filter (§8.1)
-Exact-match column filter, returns a plain array, no sort order, no `pagination`.
-
-| arg | type | req | notes |
+| Operation | Doc § | `args` | Side effects |
 |---|---|---|---|
-| `itemType` | `"app_page"` (const) | ! | required by the tool schema |
-| `id`, `createdBy`, `modifiedBy`, `parentItemId` | string (UUID) | ? | equals |
-| `version`, `depth` | number (integer) | ? | equals |
-| `enabled`, `isDeleted` | boolean | ? | send JSON booleans, never text |
-| `name` (case-sensitive), `description`, `slug`, `fullPath` | string | ? | exact equals |
-| `page` | number | ? | 1-based, ≥ 1, default 1 |
-| `limit` | number | ? | 0–100, default 25 (`0` returns `[]`) |
+| `filter` | §8.1 | `itemType` `"app_page"` (required); optional exact filters below | read-only |
+| `get_by_slug` | §8.2 | `slug` (required) | read-only |
+| `get` | §8.3 | `id` (required, UUID) | read-only |
+| `list` | §8.4 | optional `fetchType`, `page`, `pageSize`, `slugContains`, `search`, `sortModel`, `filterModel` | read-only |
+| `create` | §8.5 | `data` (required); `parameters` without `id` | ⚠️ saves a new draft, version 1; not published |
+| `update` | §8.6 | `id` (required), `data` (required); optional `parameters.id` equal to `id` | ⚠️ saves a new draft version; an unknown id **creates** a page |
+| `delete` | §8.7 | `id` (required) only | ⚠️⚠️ permanent; removes the published copy too; id and slug never reusable |
+| `publish_in_app` | §9.1 | `app_slug` (required, not used to find the page), `page_slug` (required) | ⚠️ goes live: replaces the published copy |
+| `publish` | §9.2 | `page_slug` (required) | ⚠️ goes live: same effect as `publish_in_app` |
+| `resolve` | §10.1 | `app_slug` (required, a published app), `page_slug` (required) | read-only |
+| `validate_schema` | — | `validate_schema_as` `"create"` \| `"update"` + that operation's exact `args` | read-only, writes nothing |
 
-Rows marked deleted are included unless `isDeleted: false`. Example: `{"operation":"filter","args":{"itemType":"app_page","enabled":true,"page":1,"limit":25}}`.
+### Reads: `filter`, `get_by_slug`, `get`, `list`
 
-### get_by_slug (§8.2) / get (§8.3)
-`get_by_slug`: `args.slug` (!), matched exactly. `get`: `args.id` (!, UUID). Both return `data` = one row (camelCase): `id`, `itemType`, `isDeleted`, `version`, `enabled`, `parentItemId` (always `null` on reads), `name`, `description`, `slug`, `fullPath`, `depth`, `cfgData`, `createdAt`, `createdBy`, `createdByIdentity`, `modifiedAt`, `modifiedBy`, `modifiedByIdentity`, `deletedAt`, `area`, `aclRequired`. Fields that feed later calls: `id` (update / soft_delete), `slug` (publish / resolve), `cfgData` (base for an update), `version` (what a publish will make live).
-Errors: `404` `app_page with slug "<slug>" not found` · `404` `Config item not found` · `404` `Config item type mismatch: expected app_page, got <item_type> not found` → ask for the right slug or id; offer `list` with `search`.
-
-### list (§8.4, §5.2)
-Paged, sortable, filterable; `data` = rows as above, `pagination` = `{ page, page_size, total_records }`. Default order `createdAt` desc.
-
-| arg | type | notes |
-|---|---|---|
-| `fetchType` | `paginated` (default) \| `list` | `list` returns every match; `page`/`pageSize` ignored, pagination page fields `null` |
-| `page` | number | **0-based**, ≥ 0, default 0 |
-| `pageSize` | number | 1–100, default 25 |
-| `slugContains` | string | case-insensitive substring of `slug` |
-| `search` | string | case-insensitive substring of `name` or `slug` |
-| `sortModel` | **array** of `{ field, sort: asc \| desc }` | structured input; the tool JSON-encodes it. Never pass a JSON string |
-| `filterModel` | **array** of items, or **object** `{ items?, logicOperator?, quickFilterValues?, quickFilterLogicOperator? }` | structured input; the tool JSON-encodes it. Never pass a JSON string. Item = `{ field, operator, value? }` |
-
-Sortable / filterable fields (§5.3): `id`, `itemType`, `isDeleted`, `version`, `enabled`, `parentItemId`, `name`, `description`, `slug`, `fullPath`, `depth`, `cfgData`, `createdAt`, `createdBy`, `createdByIdentity`, `modifiedAt`, `modifiedBy`, `modifiedByIdentity`, `deletedAt`, `area`, `aclRequired`. Operators: `contains`, `doesNotContain`, `startsWith`, `endsWith` (string value); `equals`/`is`/`=`, `doesNotEqual`/`not`/`!=`, `>`/`after`, `>=`/`onOrAfter`, `<`/`before`, `<=`/`onOrBefore` (scalar); `isAnyOf` (non-empty array); `isEmpty`, `isNotEmpty` (no value). Logic operators `and` (default) / `or`. Quick filter terms match `name`, `slug`, `description` or `fullPath`.
-Example: `{"operation":"list","args":{"pageSize":25,"sortModel":[{"field":"name","sort":"asc"}],"filterModel":{"items":[{"field":"isDeleted","operator":"is","value":false}],"quickFilterValues":["order"]}}}`.
-
-### create (§8.5) ⚠️ confirm first
-Creates a new draft page (`201`). Never publishes. Validate, then Review card, then call.
-
-| `args.data` key | type | req | default / rule |
+| `args` key | Type | Ops | Notes |
 |---|---|---|---|
-| `item_type` | string | ! | exactly `"app_page"` |
-| `slug` | string | ! | `^[a-z][a-z0-9_-]{0,127}$`; equals `cfg_data.identity.page_slug`; unique across all config items |
-| `cfg_data` | object | ! | complete manifest (see "The cfg_data contract") |
-| `name` | string | ? | ≤ 255, not `null`; omitted or `""` → the slug |
-| `description` | string \| null | ? | ≤ 1000; default `null` |
-| `full_path` | string | ? | ≤ 500; omitted or `""` → the slug |
-| `enabled` | boolean \| null | ? | `null`/omitted → `true` |
-| `area` | string[] | ? | published, active Functional Area slugs; default `[]` |
-| `acl_required` | boolean | ? | **`false` or omitted only**; `true` is rejected (`ACL_MANAGE_GRANT_REQUIRED`). Restrict later with an update |
-| `parent_item_id` | string (UUID) | ? | not checked for existence |
-| `version` | integer | ? | ignored; never send |
-| `id` | — | forbidden | also `args.parameters.id` forbidden |
+| `itemType` | `"app_page"` | filter | Required for `filter` |
+| `page` | number | filter, list | `filter`: integer ≥ 1, default 1. `list`: integer ≥ 0, default 0 |
+| `limit` | number | filter | integer 0–100, default 25; `0` returns `[]`; no sort order |
+| `name`, `description`, `slug`, `fullPath` | string | filter | Exact, case-sensitive equality |
+| `id`, `createdBy`, `modifiedBy`, `parentItemId` | string | filter | Full UUIDs only; anything else fails with `500` |
+| `version`, `depth` | number | filter | Exact |
+| `enabled`, `isDeleted` | boolean | filter | `isDeleted: true` matches only legacy deleted rows |
+| `slug` | string | get_by_slug | Required; matched exactly, not blank |
+| `id` | string | get | Required UUID; a non-UUID fails with `500` |
+| `fetchType` | `paginated` \| `list` | list | `list` returns every match and ignores paging |
+| `pageSize` | number | list | 1–100, default 25 |
+| `slugContains`, `search` | string | list | Case-insensitive contains (`search`: name or slug); `%` and `_` are wildcards |
+| `sortModel` | array | list | `[{ "field", "sort": "asc" \| "desc" }]`; default newest `createdAt` first |
+| `filterModel` | array or object | list | Items `{ field, operator, value? }`, or `{ items, logicOperator, quickFilterValues, quickFilterLogicOperator }` (§5.4) |
 
-Output: `data` = stored row in **snake_case** (`cfg_data`, `full_path`, `is_deleted`, `acl_required`, …); `meta` = `{ action: "insert", id, slug, version, item_type }`. Keep `meta.id` and `meta.version`.
-Example: `{"operation":"create","args":{"data":{"item_type":"app_page","slug":"apg-order-intake","name":"Order Intake","area":["fa-sales"],"cfg_data":{"schema_version":"1.0","identity":{"page_slug":"apg-order-intake","name":"Order Intake","description":"Intake queue for new customer orders."},"security":{"required_claims":["apg-order-intake.view"]},"data":[{"source_type":"domain","domain":"orders"}],"actions":[{"action_key":"create_order","action_type":"record_insert","slug":"orders","required_claim":"orders.create"}]}}}}`.
+Results (§6.8): rows in **camelCase**: `id`, `itemType`, `isDeleted`, `version`, `enabled`, `parentItemId` (always `null`), `name`, `description`, `slug`, `fullPath`, `depth`, `cfgData`, `createdAt`, `createdBy`, `createdByIdentity`, `modifiedAt`, `modifiedBy`, `modifiedByIdentity`, `deletedAt`, `area`, `aclRequired`. `get_by_slug` and `get` return one row plus `access` (`acl_required`, `can_view`, `can_edit`, `can_execute`, `can_publish`, `can_delete`, `can_manage`). `filter` returns an array, no total. `list` returns an array plus `pagination` `{page, page_size, total_records}`. Fields that feed later calls: `id` (update, delete), `slug` and `cfgData` (update), `version` (publish check).
 
-### update (§8.6) ⚠️ confirm first
-**A full resubmission.** `args.id` (!, UUID) + `args.data` with `item_type` `"app_page"` (!), the **current** `slug` (!, immutable) and the **complete** `cfg_data` (!), which replaces the stored manifest whole (no merge; a key you leave out is gone). Optional; omitted keeps the stored value: `name` (not empty/whitespace), `description` (`null`/`""` clears), `full_path` (not empty/whitespace), `enabled` (boolean; `null` fails), `area` (omitted = kept **and re-checked**; `[]` clears), `acl_required`, `parent_item_id`. `data.id` / `parameters.id`, if sent, must equal `args.id`. `version` is ignored: no optimistic lock, last write wins.
-**An unknown id creates a page** with that id (`meta.action` `insert`, HTTP 200, create rules apply). Always `get` the id first; read `meta.action` after.
-Restricting (`acl_required`): changing it needs `acl.manage` (plus resource ACL manage when the item is already restricted); turning it on also needs an effective ACL manage Allow for the caller on the item (§6.7). Otherwise `403` `42501` with `Code: ACCESS_DENIED` or `Code: ACL_MANAGE_GRANT_REQUIRED`.
-Output: snake_case row; `meta.action` `update` (or `insert`), `version` = stored + 1. A marked-deleted item comes back undeleted. The live page is unchanged until you publish again.
+Errors: `404` `NOT_FOUND` (no such page, or the caller can't view it; the two can't be told apart) → check the slug or id and the caller's rights. `get` with the id of another item type → `404` `Config item type mismatch: expected app_page, got <type> not found`. `403` plain body → the caller lacks the request permission. `500` `Failed to fetch config items` on `list` → a filter value of the wrong type (§5.4).
 
-### soft_delete (§8.7) ⚠️ confirm first
-**Disables** the page: `args.id` (!) only; send no `data` unless the user also wants an update applied (`data` keys then act as an update; `cfg_data` sent replaces the manifest). Sets `enabled: false`, version + 1; `isDeleted` stays `false`, the item stays readable and listed, the slug stays taken, and the **live publication keeps resolving**. Repeatable. Re-enable with `update` (`enabled: true`). To take a page out of use, also remove it from its apps' page lists or change its claims and publish again.
-The stored `cfg_data` and `area` are re-checked, so it can fail with `INVALID` or `FA_NOT_PUBLISHED`. `409` `Config item '<id>' is already deleted` → stop and report.
+Example: `{ "operation": "get_by_slug", "args": { "slug": "apg-order-intake" } }` → `data.id`, `data.version`, `data.cfgData`, `data.access`.
 
-### publish_in_app (§9.1) / publish (§9.2) ⚠️ confirm first
-Copies the current non-deleted draft with that slug into its live publication (created on first publish, replaced later). `publish`: `args.page_slug` (!). `publish_in_app`: `args.app_slug` (!) + `args.page_slug` (!); **`app_slug` is not used**: the publication is per page, shared by every app. Both are identical in effect; use `publish` unless the user names an app. No body. `cfg_data` is **not** re-checked; the draft's `enabled` flag is not checked (a disabled draft is published too).
-Live fields: name = `identity.name` (else item `name`), description = `identity.description` (else item `description`), `security` (else `{ "required_claims": [] }`), `data`/`actions` (else `[]`), `render` (else `{}`), version = draft `version`.
-Output: `200` `App page published`, `data` = `{ pub_id, page_slug, version }` (`pub_id` is stable across republishes). Errors: `500` `PAGE_NOT_FOUND` (`No app_page config found for slug "<page_slug>".`) → branch on `error_code`, not status; check the slug with `get_by_slug`.
+### `create` (§8.5)
 
-### resolve (§10.1)
-`args.app_slug` (!, a published, active app) + `args.page_slug` (!). Read-only; reads only live publications. Returns the **raw resolve envelope** (not the standard one): `result` (`success` \| `error` \| `warning`), `message`, `error_message`, `error_code`, `error_detail`, `meta`, `data`.
-Success `data`: `page` (`{ schema_version, identity, visible: true, security, data, actions, render }`), `claims` (claim → boolean for `app.access`, each page claim and each action claim), `data_access[]` (per data source: `read`, `create`, `update`, `delete`, `purge`, attribute lists; `file_set` adds `download`, `upload`), `actions[]` (`{ action_key, enabled }`). It does not check that the app lists the page.
+`args.data` keys (§6.1; only these are accepted):
+
+| Key | Type | Required | Default when omitted | Notes |
+|---|---|---|---|---|
+| `slug` | string | yes | — | Matches `^[a-z][a-z0-9_-]{0,127}$`; equals `cfg_data.identity.page_slug`; not used by any config item of any type, including a deleted one; can never change |
+| `item_type` | string | yes | — | Exactly `app_page` |
+| `cfg_data` | object | yes | — | The complete manifest, see "The page manifest" |
+| `name` | string | no | the slug | ≤ 255 characters; not `null` |
+| `description` | string or null | no | none | ≤ 1000 characters |
+| `enabled` | boolean or null | no | `true` | `null` also gives `true` |
+| `area` | string[] | no | `[]` | Functional Area codes (no `fa-` prefix); blanks dropped, de-duplicated, sorted |
+| `acl_required` | boolean | no | `false` | `true` is refused on create |
+| `full_path` | string | no | the slug | ≤ 500 characters; `depth` = 1 + number of `/` |
+| `parent_item_id` | string | no | none | UUID; never `null`; reads return `parentItemId` `null` |
+| `version`, `id` | — | never send | — | `version` is ignored; `id` is refused on create |
+
+Result `201`: `data` is the saved row in **snake_case** (`id`, `item_type`, `is_deleted`, `deleted_at`, `version` 1, `enabled`, `parent_item_id`, `name`, `description`, `slug`, `full_path`, `depth`, `cfg_data`, `area`, `acl_required`, `created_at`, `created_by`, `modified_at`, `modified_by`); `meta` `{action: "insert", id, slug, version, item_type}`; `message` `success`.
+
+Smallest valid `args`:
+```json
+{ "data": { "slug": "apg-minimal", "item_type": "app_page", "cfg_data": {
+  "schema_version": "1.0",
+  "identity": { "page_slug": "apg-minimal", "name": "Minimal", "description": "A page with no data or actions." },
+  "security": { "required_claims": ["apg-minimal.view"] },
+  "data": [], "actions": [] } } }
+```
+
+### `update` (§8.6)
+
+A **full resubmission**: `args.id` (the page's UUID, from a read), and `args.data` with the **current** `slug`, `item_type` `app_page`, and the **complete** new `cfg_data`, which replaces the stored one whole. Read the page first, change what is needed, send the whole object back. Optional `data` keys keep their stored value when omitted: `name` and `full_path` (never blank), `description` (`null` or blank clears it), `enabled` (never `null`), `area` (`[]` clears it; every kept code is checked again on every save), `acl_required`, `parent_item_id` (never `null`), `id` (equal to `args.id`). No version check: the last save wins.
+
+- Changing `acl_required`, or `area` on a restricted page, needs access-administration rights (`403` `42501` or `ACCESS_DENIED`). Turning `acl_required` on also needs manage access on the page first.
+- **Unknown id** → creates a new page with that id (`200`, `meta.action` `insert`, version 1). The id of a page deleted with `delete` fails with `409` `23505`. So always take `id` from a fresh read of the page.
+- **Locked pages** (brought in by promotion): changing `cfg_data`, `name`, `description` fails with `409` `CFG_ITEM_LOCKED`; only `enabled`, `area`, `full_path`, `parent_item_id`, `acl_required` can change (send `cfg_data`, `name`, `description` unchanged).
+
+Result `200`: the saved row (snake_case, as for create), `meta.action` `update`, new `version`.
+
+### `delete` (§8.7) ⚠️⚠️
+
+`args`: `{ "id": "<page UUID>" }` only (take it from a `get_by_slug` or `get` of the page the user named; send nothing else). Deletes the page for good: the draft and its published copy are removed and resolve then answers `404` `PAGE_NOT_FOUND`. The page's id and slug can never be used again: a new page with that slug, or an `update` to that id, fails with `409` `23505`. Nothing restores it. To take a page out of use without deleting it, there is no "disable" that hides it: publish and resolve ignore `enabled` (§9).
+
+Result `200`: `data` `{id, item_type, slug, version}` (the last version), `meta.action` `delete`, `message` `delete`. Errors: `404` `NOT_FOUND` (no such id, already deleted, or not viewable); `403` `ACCESS_DENIED` (may view, not delete); `409` `CFG_ITEM_LOCKED` (override the lock first).
+
+### `publish_in_app` (§9.1) and `publish` (§9.2)
+
+Same effect: copy the page's current draft (found by `page_slug`) into its published copy. `publish_in_app` also takes `app_slug`, which is not used. The published copy takes `security`, `data`, `actions` and `render` from `cfg_data`, the name and description from `cfg_data.identity`, and the draft's `version`. Publishing again replaces the published copy and keeps its `pub_id`. It does not re-validate `cfg_data` and ignores `enabled`.
+
+Result `200`: `data` `{pub_id, page_slug, version}`, `message` `App page published`, `meta.checked_at`. Errors: `500` `PAGE_NOT_FOUND` (no page with this slug, or not viewable; matched exactly, no trimming); `403` `ACCESS_DENIED` (needs platform-wide `app_page.publish`).
+
+Example: `{ "operation": "publish", "args": { "page_slug": "apg-order-intake" } }`.
+
+### `resolve` (§10.1)
+
+Reads the **published** copy (never the draft) for the calling user. Result is not the standard envelope: `{result, message, error_message, error_code, error_detail, meta, data}`. On success `data` is `{page, claims, data_access, actions}`: `page` (with `visible: true`; `render` is `{}` when none), `claims` (each claim → `true`/`false`), `data_access` (one entry per data source: `read`, `create`, `update`, `delete`, `purge`, attribute lists; file sets add `download`, `upload`), `actions` (`{action_key, enabled}`). A claim or action missing from the result counts as not granted.
 
 | `error_code` | HTTP | Next action |
 |---|---|---|
-| `APP_NOT_FOUND` | 404 | the app is not published; check the app slug |
-| `PAGE_NOT_FOUND` | 404 | the page is not published; offer to publish |
-| `PAGE_ACCESS_DENIED` | 403 | user lacks `app.access` or a page `required_claims` entry |
-| `DATA_SOURCE_UNRESOLVED` | 500 | read `data.unresolved[]` (`SOURCE_NOT_RESOLVED` per source, e.g. an unpublished domain) |
-| `REQUIRED`, `EMPTY_RESPONSE`, `MALFORMED_RESPONSE`, other | 500 | report; don't retry unasked |
+| `PAGE_ACCESS_DENIED` | 403 | The user lacks `app.access` or a required claim; compare with `security.required_claims`, and check for old verbs (`change`, `run`) that no grant matches |
+| `APP_NOT_FOUND` | 404 | The app has no published version: publish the app (`manage-app` skill) |
+| `PAGE_NOT_FOUND` | 404 | The page was never published, or was deleted |
+| `DATA_SOURCE_UNRESOLVED` | 500 | `data.unresolved` lists each source: publish the named domain, or fix the page's `data` and publish again |
 
-### validate_schema (tool-side check, no doc §)
-Read-only; writes nothing; no confirmation. `validate_schema_as` (!): `"create"` \| `"update"`; `args` = **exactly** the args that operation will be sent. Not allowed with any other operation. It runs that operation's input checks only.
-- **Only if the live tool lists it:** check the tool's `operation` enum as the client shows it now. If `validate_schema` is missing, or a call is rejected because `operation` does not accept it, skip every validation step for the rest of the conversation and go straight to the card; never report that as a payload problem.
-- **Passed** (a non-error result; the result format is not documented in the tool listing, typically text starting `validation: passed`, possibly with a `not_checked` list) → show the card for the same args. The card may carry one muted line, e.g. "Checked before saving · slug uniqueness, Functional Areas and permissions are checked when it saves".
-- **Rejected** (an error listing each issue with its path) → no card. Fix mechanical issues yourself (a missing `schema_version` `"1.0"`, `identity.page_slug` = slug, adding `<page_slug>.view`, your own type mistakes). A fix that changes a value the user gave or what they asked for (their slug, a claim, a data source, an action, the layout) is asked first. Validate again; after 3 failed rounds, stop and report.
-- A pass never replaces the yes, and the write can still fail on stored-state rules: slug uniqueness, Functional Areas published, `acl_required` permissions.
+### validate_schema
 
-## The cfg_data contract (§6)
+Read-only, writes nothing, needs no confirmation, crosses no stage. With `validate_schema_as` `"create"` or `"update"` and **exactly** the `args` that operation will be sent, it runs that operation's input checks.
 
-Checked whole at every save (`create`, `update`, `soft_delete`); all errors return together as `400` `INVALID`, `Validation failed`, one `details[]` entry per rule: `{ path, code, detail, severity: "error", remediation, current?, proposed? }`. Not re-checked at publish. Referenced items (domains, views, file sets, forms, processes, action targets) are not checked for existence at save or publish; only `domain` sources are checked, at resolve. Blank = `""`; `null` counts as absent; whitespace-only is not blank. Values are stored as sent.
+- **Only if the live tool lists it**: check the tool's `operation` enum as the client shows it now. If `validate_schema` is missing, or a call is refused because `operation` doesn't accept it, skip every validation step for the rest of the conversation and go straight to the Review card. Never report that as a payload problem.
+- **Passed** (the result says `validation: passed`): show the card for the same `args`, with the muted "Checked before saving" line.
+- **Rejected** (each issue with its path, e.g. `args.data.slug: …`): don't show the card. Fix **mechanical** issues yourself (`identity.page_slug` ≠ `slug`, a missing `<page_slug>.view` claim, `schema_version` not `"1.0"`, your own type mistakes). A fix that changes **a value the user gave, or what they asked for** (their slug, a data source, an action, a claim, the layout) is shown and asked first. Values only the user knows are asked. Then validate again. After 3 failed rounds, stop and report the remaining issues.
+- **A pass never replaces the yes.** A requested change at the card → rebuild, validate again, new card.
+- **The save can still fail**: slug uniqueness, Functional Area codes (`FA_NOT_PUBLISHED`), permissions and locks are checked only when the write runs.
 
-| Key | Rule | Code |
-|---|---|---|
-| `schema_version` | ! exactly `"1.0"` | `REQUIRED`, `VALUE` |
-| `identity` | ! object: `page_slug` (! pattern `^[a-z][a-z0-9_-]{0,127}$`, must equal item `slug`), `name` (! non-blank), `description` (! non-blank); other keys stored | `REQUIRED`, `VALUE`, `PAGE_SLUG_MISMATCH` |
-| `security` | ! object: `required_claims` (! array of `<object>.<action>` strings matching `^[a-z0-9][a-z0-9_-]*\.[a-z0-9][a-z0-9_-]*$`; never `page.view`; must include `<page_slug>.view`; duplicates allowed) | `REQUIRED`, `INVALID_REQUIRED_CLAIM`, `PAGE_VIEW_CLAIM_REQUIRED` |
-| `data` | ! array (may be empty) of `{ source_type: domain \| view \| file_set, domain \| source_slug }`: `domain` sources use non-blank `domain`, no `source_slug`; `view`/`file_set` use non-blank `source_slug`, no `domain`; no other keys; no duplicate type + value (exact, case-sensitive) | `INVALID_DATA_SOURCE_SHAPE`, `DUPLICATE_DATA_SOURCE` |
-| `actions` | ! array (may be empty) of exactly `{ action_key, action_type, slug, required_claim }`, all non-blank; `action_type` one of `pe_action`, `workflow`, `prompt`, `script`, `record_insert`, `record_update`, `record_delete`, `file_upload`, `file_download`, `route`; `required_claim` matches the claim pattern; never `placement`, `disabled_reason`, `api_endpoint`, `execute`, `enabled`, `domain`; `action_key` unique | `INVALID_ACTION_SHAPE`, `INVALID_REQUIRED_CLAIM`, `DUPLICATE_ACTION_KEY` |
-| `render` | ? object, keys only `page_kind`, `form_binding`, `table`, `query_mode_enabled` (rules below) | `INVALID_RENDER_SHAPE`, `RENDER_BINDING_TARGET_REQUIRED`, `RENDER_TABLE_REQUIRED` |
-| any other key | rejected at `$.cfg_data.<key>` | `INVALID` |
+Example: `{ "operation": "validate_schema", "validate_schema_as": "create", "args": { "data": { … } } }`.
 
-`render` (§6.6):
-- `page_kind` (!): `form` \| `table` \| `table_form`. `form_binding` (! object) with `type` (!): `standalone` \| `pe_selection`.
-- `form` / `table_form`: `standalone` needs a valid `form_slug` and no `process_slug`; `pe_selection` needs a valid `process_slug` and no `form_slug` (slug pattern) → `RENDER_BINDING_TARGET_REQUIRED`. Not checked for `table`.
-- `table` (! for `table` / `table_form`; must be absent for `form`): `data_source` (! same shape as a `data[]` entry), `record_id_property` (! non-blank), optional `add` / `edit` `{ enabled?, form_slug? }`; send `enabled` as a JSON boolean. On `standalone` pages an enabled `add` / `edit` needs a non-blank `form_slug` → `RENDER_TABLE_REQUIRED`.
-- `query_mode_enabled`: boolean or `null` (absent/`null` = `false`); checked only on `form` + `standalone` pages.
+## The page manifest (`cfg_data`, §6.2–§6.7)
 
-`remediation` values: `none`, `rename_and_retry`, `resolve_conflict`, `provide_missing_reference`. Use `proposed` when present (e.g. the missing view claim).
+Checked on every save; a broken rule gives `400` `INVALID` with one `details` entry per problem. Publishing doesn't check again. Allowed top-level keys only: `schema_version`, `identity`, `security`, `data`, `actions`, `render`.
 
-## Form App pages
+| Part | Rule |
+|---|---|
+| `schema_version` | Required, the string `"1.0"` |
+| `identity` | Required object: `page_slug` (matches `^[a-z][a-z0-9_-]{0,127}$`, equals `slug`), `name`, `description` (not missing, `null` or `""`; send strings). Extra keys kept, unchecked |
+| `security.required_claims` | Required array of claims `<object>.<action>` matching `^[a-z0-9][a-z0-9_-]*\.[a-z0-9][a-z0-9_-]*$`; must include `<page_slug>.view` exactly (hyphens kept: `apg-order-intake.view`); never the generic `page.view`. **Claim verbs (§6.4):** use the platform's verbs (`view`, `list`, `create`, `edit`, `delete`, `execute`, `publish`, `manage`): `edit`, not `change`; `execute`, not `run`. Old verbs still save, but normally match no grant at resolve, so the page is denied (`PAGE_ACCESS_DENIED`). Only `edit` implies `view` |
+| `data` | Required array (may be `[]`). Each entry has only `source_type` (`domain`, `view`, `file_set`) and its target: `domain` for a domain, `source_slug` for a view or file set (the other key absent, `null` or `""`). No duplicates. Not checked against existing items until resolve |
+| `actions` | Required array (may be `[]`). Each entry has exactly `action_key` (unique), `action_type` (`pe_action`, `workflow`, `prompt`, `script`, `record_insert`, `record_update`, `record_delete`, `file_upload`, `file_download`, `route`), `slug` (the target), `required_claim` (only the claim pattern is checked, so the generic `page.view` is accepted here; the `page.view` ban applies to `security.required_claims` only, §6.4; still use a specific claim such as `<domain>.<action>`, with the platform's verbs: `edit`, not `change`; `execute`, not `run`. Old verbs still save, but normally match no grant at resolve, so the action stays not enabled, §6.6). Never `placement`, `disabled_reason`, `api_endpoint`, `execute`, `enabled`, `domain` |
+| `render` | Optional object with only `page_kind` (`form`, `table`, `table_form`), `form_binding`, `table`, `query_mode_enabled` |
+| `render.form_binding` | Required object, `type` `standalone` or `pe_selection`. For `form` and `table_form`: `standalone` needs `form_slug`, `pe_selection` needs `process_slug` (slug pattern; the other key absent) |
+| `render.table` | Required for `table` and `table_form`, absent for `form`: `data_source` (as a `data` entry), `record_id_property` (not empty), optional `add` / `edit` `{ enabled, form_slug }`. On a `standalone` binding an enabled `add` / `edit` needs its `form_slug`; `enabled` must be a JSON boolean (else `22P02`) |
+| `render.query_mode_enabled` | Boolean or `null`; checked only on a `form` page with a `standalone` binding |
 
-These policies make a page open and save in the Portal's Form App page editor. They are **Portal rules**, not platform rules: the platform accepts any valid slug and no `render` (§6.6, §6.7), and `validate_schema` checks only the platform rules.
+## Form App pages (F1–F10, Portal rules)
 
-- **F1 · When it applies.** Any one of: the user says the page is for a Form app; the app the page goes into has `cfgData.app_type` `form` (read it with `config-item_app` `get_by_slug` whenever the user names the app); the slug starts with `apg-form-app-`. Unclear whether the page belongs to a Form app → ask once. Every other page follows the platform rules only.
-- **F2 · Slug.** `apg-form-app-<suffix>`. The prefix is fixed; the user chooses only the suffix. Suggest it from the page name as the editor does: trim, lower-case, each run of characters outside `a-z0-9` becomes one `-`, no leading or trailing `-` (`Order Intake` → `apg-form-app-order-intake`). Never an empty suffix; the whole slug still matches `^[a-z][a-z0-9_-]{0,127}$` (§6.7).
-- **F3 · An existing page without the prefix.** Its slug can't change (§6.7). Offer a new page with a prefixed slug and the same manifest rebuilt by F5, then the app update (F8) that lists the new page instead of the old one. Never disable or change the old page unasked.
-- **F4 · Layout required.** Always send `render`. Agree the kind: one form (`form`), a record list (`table`) or a record list with Add/Edit forms (`table_form`); for `form` and `table_form`, a binding that names a form (`standalone`) or a process (`pe_selection`).
-- **F5 · Fill the rest the way the editor does** (table below). Rebuild these fields whenever the layout changes.
-- **F6 · Check before `validate_schema`** on every Form App page `create` and `update`: the prefix and a non-empty suffix (F2), `render` present (F4), the F5 fields in step with the layout. Fix an F5 field that is out of step yourself; a change to a value the user gave (their suffix, the kind, a form, a process, a data source) is asked first.
-- **F7 · Review card:** the Form App page row (see Review card).
-- **F8 · Hand-off to the app.** After a Form App page `create`, and after an `update` that changes its `required_claims`, actions or name, offer the app update in the `manage-app` skill: it adds or refreshes the page's `pages[]` entry, the app's `security.claims` and its permission codes. Separate call, own card, never chained. Why: a page the app doesn't list is not shown in the Form App editor and is not published with the app (`app.md` §9.1). When the page is part of a new Form app that doesn't exist yet, go back to `manage-app`'s **Create a Form app** workflow instead (the next page, or the app create).
-- **F9 · Publishing.** Recommend publishing the app (`manage-app`, `config-item_app` `publish`): it publishes every page the app lists, all or nothing (`app.md` §9.1). `publish` / `publish_in_app` stay available for one page on its own.
-- **F10 · Reads.** A page with the prefix: say it is a Form App page. A page of a Form app without it: say the Portal opens it in the general page editor and the Form App editor won't save it; offer F3.
-
-**F5 table** (from the agreed layout):
+- **F1 When.** A page is a Form App page when the user says it is for a Form app, or the app it goes into has `cfgData.app_type` `form` (read with `config-item_app` `get_by_slug` whenever the user names the app), or its slug starts with `apg-form-app-`. If unclear, ask once. Other pages follow the platform rules only.
+- **F2 Slug.** `apg-form-app-<suffix>`; the user chooses only the suffix. Suggest it from the page name: trim, lower-case, each run of characters outside `a-z0-9` becomes one `-`, strip leading/trailing `-` (`Order Intake` → `apg-form-app-order-intake`). The suffix is never empty and the whole slug matches `^[a-z][a-z0-9_-]{0,127}$` (§6.1).
+- **F3 Existing page without the prefix.** Its slug can't change (§6.1). Offer a new prefixed page with the same manifest rebuilt by F5, then the app update (F8) listing the new page instead of the old one. Never change, disable or delete the old page unasked.
+- **F4 Layout required.** Always send `render` (the platform treats it as optional, §6.2). Agree the kind: one form (`form`), a record list (`table`), or a record list with Add/Edit forms (`table_form`); for `form` and `table_form`, a binding to a form (`standalone`) or a process (`pe_selection`).
+- **F5 Fields, filled the way the editor fills them:**
 
 | `cfg_data` field | Value |
 |---|---|
-| `identity.description` | the user's description, otherwise the page name |
+| `identity.description` | The user's description; otherwise the page name |
 | `data[]` | `table` / `table_form`: one entry, the table's data source. `form`: `[]` |
-| `actions[]` | only on a `table_form` page whose table source is a `domain`: Add on → `{ "action_key": "add_<domain>", "action_type": "record_insert", "slug": "<domain>", "required_claim": "<domain>.create" }`; Edit on → `{ "action_key": "edit_<domain>", "action_type": "record_update", "slug": "<domain>", "required_claim": "<domain>.update" }`. Otherwise `[]` |
+| `actions[]` | Only on a `table_form` page whose table source is a `domain`: Add on → `{ "action_key": "add_<domain>", "action_type": "record_insert", "slug": "<domain>", "required_claim": "<domain>.create" }`; Edit on → `{ "action_key": "edit_<domain>", "action_type": "record_update", "slug": "<domain>", "required_claim": "<domain>.update" }`. Otherwise `[]` |
 | `security.required_claims` | `<page_slug>.view`, then each action's `required_claim`, each once |
-| `render.form_binding` | `pe_selection` → `{ "type": "pe_selection", "process_slug" }`. `standalone`: `form` page → `form_slug` = its form; `table_form` page → `form_slug` = the Edit form, or the Add form when Edit is off; `table` page → `{ "type": "standalone" }` |
-| `render.table` (`table`, `table_form`) | `data_source` as in `data[]`; `record_id_property` the user's value, otherwise `"id"`; `add` and `edit` each `{ "enabled": <JSON boolean> }` plus `form_slug` when set. A `table` page sends both `enabled: false` |
-| `table_form` + `standalone` | at least one of Add and Edit on, each naming its form (Portal rule; §6.6 asks only for the `form_slug`) |
-| `render.query_mode_enabled` | only on a `form` page with a `standalone` binding, always a JSON boolean (default `false`) |
-| `render.table.data_source.inherited` | left out: an editor-only key, read as `false` (a manually chosen source) when absent |
+| `render.page_kind` | The agreed kind |
+| `render.form_binding` | `pe_selection` → `{ "type": "pe_selection", "process_slug": … }`. `standalone` on `form` → `{ "type": "standalone", "form_slug": <the form> }`; on `table_form` → `form_slug` = the Edit form, or the Add form when Edit is off. `table` → `{ "type": "standalone" }` |
+| `render.table` (`table`, `table_form`) | `data_source` as in `data[]`; `record_id_property` the user's value, else `"id"`; `add` and `edit` each `{ "enabled": <JSON boolean> }` plus `form_slug` when set. A `table` page sends both `enabled: false` |
+| `table_form` + `standalone` | At least one of Add and Edit is on, and each one that is on names its form (editor rule; the platform only asks for the `form_slug`) |
+| `render.query_mode_enabled` | Only on a `form` page with a `standalone` binding, a JSON boolean (default `false`); never on other pages |
+| `render.table.data_source.inherited` | Left out |
 
-Example (`create`, a `table_form` page over the `orders` domain with Add and Edit forms):
+- **F5 caveat, the Edit claim (§14 item 16).** `<domain>.update` is the Portal editor's spelling, and the skill keeps it so the page matches what the editor builds. But `update` isn't a platform verb (§6.4), so the Edit action resolves as not enabled unless the user holds `<domain>.update` itself or a wildcard grant that covers it. Whenever you build a page with an Edit action, tell the user this in one plain line, before the Review card. Whether it should be `<domain>.edit` is an open question for the platform team; don't change the rule unasked.
+
+- **F6 Skill check before `validate_schema`**, on every Form App `create` and `update`: the prefix and a non-empty suffix, `render` present, and the F5 fields in step with the layout. Fix F5 mismatches yourself; a change to a value the user gave (suffix, kind, form, process, data source) is asked first.
+- **F7 Review card**: the Form App page row and the muted line (see Review card).
+- **F8 Hand-off to the app.** After a Form App `create`, and after an `update` that changes `required_claims`, actions or the name, offer the app update through the `manage-app` skill (it adds or refreshes the page's `pages[]` entry, the app's `security.claims` and its permission codes). Separate call, own card, never chained. Why: a page the app does not list is not shown in the Form App editor and is not published with the app. If the page belongs to a new Form app that doesn't exist yet, return to `manage-app`'s Create a Form app workflow instead.
+- **F9 Publishing.** For a Form App page, recommend publishing the app (`manage-app`, `config-item_app` `publish`): it publishes every page the app lists, all or nothing. `publish` / `publish_in_app` stay available for one page on its own.
+- **F10 Reads.** A page with the prefix: say it is a Form App page. A page of a Form app without the prefix: say the Portal opens it in the general page editor and the Form App editor won't save it, and offer F3.
+
+Example `create` args, a `table_form` page on a domain with Add and Edit on (F5):
 ```json
-{"operation":"create","args":{"data":{"item_type":"app_page","slug":"apg-form-app-orders","name":"Orders","cfg_data":{
-  "schema_version":"1.0",
-  "identity":{"page_slug":"apg-form-app-orders","name":"Orders","description":"Open and edit customer orders."},
-  "security":{"required_claims":["apg-form-app-orders.view","orders.create","orders.update"]},
-  "data":[{"source_type":"domain","domain":"orders"}],
-  "actions":[
-    {"action_key":"add_orders","action_type":"record_insert","slug":"orders","required_claim":"orders.create"},
-    {"action_key":"edit_orders","action_type":"record_update","slug":"orders","required_claim":"orders.update"}],
-  "render":{"page_kind":"table_form","form_binding":{"type":"standalone","form_slug":"frm-order-edit"},
-    "table":{"data_source":{"source_type":"domain","domain":"orders"},"record_id_property":"id",
-      "add":{"enabled":true,"form_slug":"frm-order-new"},"edit":{"enabled":true,"form_slug":"frm-order-edit"}}}}}}}
+{ "data": { "slug": "apg-form-app-order-intake", "item_type": "app_page", "name": "Order intake", "area": ["sales"],
+  "cfg_data": {
+    "schema_version": "1.0",
+    "identity": { "page_slug": "apg-form-app-order-intake", "name": "Order intake", "description": "Capture and review incoming sales orders." },
+    "security": { "required_claims": ["apg-form-app-order-intake.view", "sales_orders.create", "sales_orders.update"] },
+    "data": [ { "source_type": "domain", "domain": "sales_orders" } ],
+    "actions": [
+      { "action_key": "add_sales_orders", "action_type": "record_insert", "slug": "sales_orders", "required_claim": "sales_orders.create" },
+      { "action_key": "edit_sales_orders", "action_type": "record_update", "slug": "sales_orders", "required_claim": "sales_orders.update" } ],
+    "render": {
+      "page_kind": "table_form",
+      "form_binding": { "type": "standalone", "form_slug": "frm-order-intake" },
+      "table": { "data_source": { "source_type": "domain", "domain": "sales_orders" }, "record_id_property": "id",
+        "add": { "enabled": true, "form_slug": "frm-order-intake" },
+        "edit": { "enabled": true, "form_slug": "frm-order-intake" } } } } } }
 ```
 
 ## Shared mechanics
 
-- **Envelopes (§4).** Success: `{ data, meta, status, error: false, message?, pagination? }`. Error: `{ data: null, meta, status, error: true, message, details?, error_code? }`. `resolve` uses its own envelope. Missing-claim `403` bodies are raw: `{"error":"Authorization failed. You don't have access to perform this action."}`.
-- **Code locations (§4.3).** A code is in `error_code`, in `meta.code` (`USER_NOT_IN_IAM`), in `details[].code`, or embedded at the end of `message` after `Code: ` (`FA_NOT_PUBLISHED`, `ACL_MANAGE_GRANT_REQUIRED`, `ACCESS_DENIED`). Save and publish failures map by class: `P0`/`22` → 400, `23`/`40` → 409, `42501` → 403, other → 500.
-- **Mixed naming, kept as the API spells it.** Read rows and `filter` / `list` args are camelCase (`cfgData`, `fullPath`, `itemType`, `aclRequired`); write bodies and write responses are snake_case (`cfg_data`, `full_path`, `item_type`, `acl_required`); `cfg_data` inner keys are snake_case everywhere. For an update, copy the read's `cfgData` object as the new `cfg_data`.
-- **Timestamps:** reads `...Z`; write responses `...+00:00` with microseconds.
+- **Envelope (§4):** success `{data, meta, status, error: false, message?}`; errors `{data: null, meta, status, error: true, message, details?, error_code?}`. Branch on `error_code`, show `message` to the user, don't parse it. Ignore `meta` keys not named here. `resolve` uses its own result object (above).
+- **Mixed case styles, kept as the platform spells them:** reads return camelCase (`cfgData`, `fullPath`, `aclRequired`, `itemType`); saves send and return snake_case (`cfg_data`, `full_path`, `acl_required`, `item_type`). Read `cfgData`, send it back as `cfg_data`. `filter` / `list` query keys are camelCase (`itemType`, `pageSize`, `slugContains`).
+- **`sortModel` / `filterModel`:** the REST layer takes them as JSON strings (§5.3); the tool takes an array / object and encodes it. A value that doesn't match the shape is ignored as a whole.
+- **Filter operators (§5.4):** `contains`, `doesNotContain`, `startsWith`, `endsWith`; `equals`, `is`, `=`; `doesNotEqual`, `not`, `!=`; `>`, `>=`, `<`, `<=`; `after`, `onOrAfter`, `before`, `onOrBefore`; `isEmpty`, `isNotEmpty`; `isAnyOf` (non-empty array). Fields: the read-row fields of §6.8.
+
+**Error codes (§11.1) → next action**
+
+| `error_code` | HTTP | Meaning → next action |
+|---|---|---|
+| (none) | 400 | Request shape (§4.5): `details[]` `{field, message, code}` → fix the named field |
+| `INVALID` | 400 | `cfg_data` rules broken; `details[]` `{path, code, detail, severity, remediation, current?, proposed?}` → fix every path, validate again, new card |
+| `22P02` | 400 | `render.table.add.enabled` / `edit.enabled` not a boolean → send `true` / `false` |
+| `22023` | 400 | `FA_NOT_PUBLISHED` (use published Functional Area codes, no `fa-`), slug used by another item type, slug changed on update, item type conflict, `acl_required: true` on create → read `message`, fix, ask |
+| `23505` | 409 | Slug already used by another app page (update that page by its id instead), or used by a deleted item, or the id of a deleted page → choose a slug no config item has used |
+| `23502` | 409 | `name` / `full_path` blanked or `enabled: null` on update → leave the field out or send a value |
+| `42501` / `ACCESS_DENIED` | 403 | Missing right (platform-wide for saves and publish) → tell the user which permission is needed |
+| `NOT_FOUND` | 404 | No live page with this slug / id, or not viewable |
+| `CFG_ITEM_LOCKED` | 409 | Locked by promotion → change it in the source environment and promote again, or override the lock |
+| `PAGE_NOT_FOUND` | 500 publish / 404 resolve | Check the slug; create or publish the page first |
+
+**`INVALID` sub-codes (§11.2):** `REQUIRED`, `VALUE`, `INVALID` (unknown top-level key), `PAGE_SLUG_MISMATCH` (fix this first: the view-claim check uses `identity.page_slug`), `INVALID_REQUIRED_CLAIM` (a claim off the pattern, or `page.view` in `security.required_claims`), `PAGE_VIEW_CLAIM_REQUIRED` (add the `proposed` claim), `INVALID_DATA_SOURCE_SHAPE`, `DUPLICATE_DATA_SOURCE`, `INVALID_ACTION_SHAPE`, `DUPLICATE_ACTION_KEY`, `INVALID_RENDER_SHAPE`, `RENDER_BINDING_TARGET_REQUIRED`, `RENDER_TABLE_REQUIRED`.
 
 ## Workflows
 
 ### Find and read a page
-1. Slug known → `get_by_slug`. Otherwise `list` with `search` (or `filterModel`), show matches, let the user pick.
-2. Summarize in plain words: name, slug, `version`, enabled, who can open it, data sources, actions, layout, Functional Areas. Remind: this is the draft; the live page may be older (no status read exists; `resolve` shows what is live). Form App pages: F10.
+1. Slug known → `get_by_slug`. Id known → `get`. Otherwise `list` with `search` (or `slugContains`) and the filter item `{"field": "isDeleted", "operator": "is", "value": false}`; ask the user to pick when several match.
+2. Report in plain words: name, `slug`, `version`, on/off, Functional Areas, claims, data sources, actions, layout, and what the caller may do (`access`). Apply F10.
+
+### List or search pages
+`list` for search, sorting and totals (`pagination.total_records`); `filter` for exact column matches (no order, no total). Leave out legacy deleted rows (`isDeleted` `false`).
 
 ### Create a page
-1. Decide F1: if the user names the app, read it with `config-item_app` `get_by_slug`. Collect: slug (suggest one matching `^[a-z][a-z0-9_-]{0,127}$`; Form App page: `apg-form-app-<suffix>` by F2), name, description, data sources, actions (key, type, target slug, claim), layout if any (Form App page: required, F4), Functional Areas. Ask for every unknown.
-2. Build args: `item_type` `"app_page"`; `cfg_data` with `schema_version` `"1.0"`, `identity.page_slug` = slug, `required_claims` including `<slug>.view`, `data` / `actions` (`[]` allowed). Form App page: build `data`, `actions`, `required_claims` and `render` by the F5 table, then run the F6 check. Never set `acl_required: true`.
-3. Validate, only if the live tool lists `validate_schema` (otherwise go to step 4): `validate_schema` with `validate_schema_as: "create"` and the exact `create` args. Rejected → fix mechanical issues yourself; a fix that changes a value the user gave or what they asked for: show it and ask first; values you can't know: ask. Validate again; after 3 rounds, stop and report. Passed → step 4.
-4. ⚠️ Preview the same payload → Review card (render, then wait). The user requests a change → back to step 3.
-5. Call `create` with exactly that payload. On error: report, propose a fix, back to step 3. Never retry unasked.
-6. Report `meta.id`, slug, `version` 1. Stop. Offer: "Publish a page". Form App page: offer instead "Add the page to the app" (F8, in `manage-app`), and after that the app publish (F9); while a new Form app is being created, continue its workflow instead (F8).
+1. Gather: slug, name, description, data sources, actions and their claims, layout, Functional Area codes. Decide F1 (read the app with `config-item_app` `get_by_slug` when the user names it). Form App page → F2 slug and F4 layout. Ask for every unknown value now, not at the card.
+2. Build `args.data`: `item_type` `app_page`; `identity.page_slug` = `slug`; `required_claims` with `<slug>.view` plus only the claims the user wants for opening the page (action claims stay on their actions, except on Form App pages, F5); every claim with the platform's verbs (`edit`, not `change`; `execute`, not `run`). Form App page → F5; with an Edit action, tell the user the F5 caveat.
+3. Form App page → F6 check.
+4. Validate, only if the live tool lists `validate_schema` (otherwise go to step 5): `validate_schema` with `validate_schema_as: "create"` and the exact `create` args. Rejected → fix mechanical issues yourself; a fix that changes a value the user gave or what they asked for: show it and ask first; values you can't know: ask. Validate again; after 3 rounds, stop and report. Passed → step 5.
+5. ⚠️ Preview the same payload → Review card (render, then wait). The user requests a change → back to step 2.
+6. Call `create` with exactly that payload. On error: report, propose a fix, back to step 4. Never retry unasked.
+7. Report the saved `id`, `slug`, `version` 1, and that it is **not published**. Offer: "Publish the page" (separate workflow). Form App page → also offer F8 (its own card, never chained).
 
 ### Update a page
-1. `get` (or `get_by_slug`) to get `id`, current `slug`, `version` and `cfgData`. Not found → do **not** update by a guessed id (an unknown id creates a page); ask.
-2. Apply the user's change to a copy of `cfgData` and send it whole as `cfg_data`, with `item_type` and the current `slug`. Include only the item fields the user changes. Form App page (F1): when the layout changes, rebuild the F5 fields; keep `render`; run the F6 check.
-3. Validate, only if the live tool lists `validate_schema` (otherwise go to step 4): `validate_schema` with `validate_schema_as: "update"` and the exact `update` args. Rejected → fix mechanical issues yourself; a fix that changes a value the user gave or what they asked for: show it and ask first. Validate again; after 3 rounds, stop and report. Passed → step 4.
-4. ⚠️ Preview → Review card showing what changes against the stored draft, with the "Replaces the whole stored manifest" warning (render, then wait). Change requested → back to step 3.
-5. Call `update`. Check `meta.action` is `update` (if `insert`, say a new page was created). Report the new `version`. Stop. Offer: "Publish a page" (the live page is unchanged). Form App page whose `required_claims`, actions or name changed: offer the app update first (F8).
+1. Read the page (`get_by_slug` or `get`). Take `id`, `slug` and `cfgData` from that read; never guess an id (an unknown id creates a page).
+2. Change only what the user asked in the full `cfg_data`. Keep `render` unless asked (dropping it deletes the layout). Keep `<slug>.view` in `required_claims`. Adding or changing an action → put its claim in the action's `required_claim`, which alone decides whether the action is enabled (§6.6). On a page that isn't a Form App page, don't also add it to `security.required_claims` unless the user wants the whole page closed to people without it: every claim there is needed to open the page (§6.4). Form App pages follow F5. Form App page → rebuild the F5 fields when the layout changes, then F6.
+3. Build `args`: `{ "id": …, "data": { "slug": <current>, "item_type": "app_page", "cfg_data": <complete>, …only the changed optional fields } }`.
+4. Validate, only if the live tool lists `validate_schema` (otherwise go to step 5): `validate_schema` with `validate_schema_as: "update"` and the exact `update` args. Rejected → fix mechanical issues yourself; ask before changing a value the user gave; after 3 rounds, stop and report. Passed → step 5.
+5. ⚠️ Preview with each changed row as "was → now" → Review card (render, then wait). A requested change → back to step 2.
+6. Call `update` with exactly that payload. On error: report, propose a fix, back to step 4. Never retry unasked.
+7. Report the new `version`; the published copy is unchanged. Offer "Publish the page". Form App page whose claims, actions or name changed → offer F8.
 
-### Restrict or unrestrict a page (`acl_required`)
-Only by `update` on an existing page (never at create). Follow "Update a page" with `acl_required` set, the current `cfg_data` resent whole. Tell the user it needs `acl.manage` (and resource ACL manage on an already restricted item; turning it on also needs an effective ACL manage Allow on the item). On `403` `42501` → report the embedded code; don't retry.
+### Delete a page permanently
+1. Read the page by slug (`get_by_slug`); confirm with the user it is the right one (name, `slug`, `id`, `version`).
+2. ⚠️⚠️ Review card with the button "Delete permanently ↗" and the warning: no undo; the published copy is removed and the page stops working in apps at once; this id and slug can never be used again, not even for a new page (render, then wait).
+3. On an explicit yes, call `delete` with `{ "id": … }` only. Report the returned `slug` and `version`. Never retry unasked.
 
-### Disable a page
-1. `get` / `get_by_slug` the page; show that disabling keeps it readable, keeps the slug, and does **not** stop the live page from resolving.
-2. ⚠️ Review card for `soft_delete` with `args.id` only (render, then wait).
-3. Call `soft_delete`. Report `enabled: false` and the new `version`. If the user wants the page out of use, offer to remove it from its apps or change its claims and publish again.
+### Publish a page
+1. Form App page → F9 first: recommend publishing the app with the `manage-app` skill. Continue only if the user wants this page alone.
+2. Read the page (`get_by_slug`) for the current draft `version` and contents.
+3. ⚠️ Review card showing the saved draft that will go live, and that it replaces the current published copy (render, then wait).
+4. On a yes, call `publish` with `page_slug` (or `publish_in_app` with `app_slug` and `page_slug` when working from an app). One call.
+5. Verify: the result's `page_slug` and `version` must equal the draft just read. Report `pub_id` and `version`. Offer `resolve` to check what a user sees (needs a published app).
 
-### Publish a page (separate stage)
-0. Form App page: recommend publishing its app instead (F9); go on here only when the user wants this page live on its own.
-1. `get_by_slug` to show what will go live: `version`, `enabled`, name, description, claims, data sources, actions, layout. Note a disabled draft would still be published, and the publication is shared by every app showing the page.
-2. ⚠️ Review card for `publish` (or `publish_in_app` when the user names an app) showing the saved draft, not an earlier create payload (render, then wait).
-3. Call it. Verify by reading the result: `data.page_slug` and `data.version` equal the draft you showed; report `pub_id`. `PAGE_NOT_FOUND` → check the slug. There is no publication-status read; offer `resolve` in a published app to see the live page as a user.
-
-### What can this user do on the page? (resolve)
-1. `resolve` with `app_slug` and `page_slug`.
-2. `result` `success` → report the `claims` map, each data source's access, and which `actions` are enabled. Error → use the resolve error table. Remember it shows the live publication only, never the draft.
-
-### Fix a failed save
-Read `error_code`. `INVALID` → walk `details[]` (`path`, `code`, `detail`, `proposed`) and map each to the cfg_data contract. `FA_NOT_PUBLISHED` → drop or replace the listed Functional Areas (on update/disable, the stored list is re-checked, so send `area` without them). `22023` slug in use by another type / `409` `23505` slug already used → choose another slug (create) or update the existing page. `Slug mismatch` → resend the current slug. `409` `23502` → `name` / `full_path` empty or `enabled: null`. `22P02` → `table.add` / `table.edit` `enabled` not a boolean. `403` raw body → the caller lacks the claim. Then validate again and show a new card.
+### Check what a user sees (resolve)
+`resolve` with `app_slug` and `page_slug` → explain `claims`, `data_access` and enabled `actions` in plain words; on error use the resolve table above. Remind: resolve shows the published copy, not the draft.
 
 ## User phrasing → call
 
 | User says | Call |
 |---|---|
-| "show / open page apg-order-intake" | `get_by_slug` `{ slug }` |
-| "which pages do we have", "find the order pages" | `list` `{ search: "order" }` |
-| "pages that are disabled" | `filter` `{ itemType: "app_page", enabled: false }` or `list` with a `filterModel` item on `enabled` |
-| "make a page for order intake" | Create a page workflow |
-| "add a page to my form app", "a Form App page for orders" | Create a page workflow as a Form App page (F1–F6), then offer F8 |
-| "make this a Form App page", "rename it to apg-form-app-…" | F3: a new prefixed page, then the app update (F8) |
-| "why doesn't my page open in the Form App editor?" | `get_by_slug`; F10 (prefix, `render`) |
-| "add an action / data source / claim", "make it a table with add and edit forms" | Update a page workflow (`cfg_data.actions` / `data` / `security` / `render`) |
-| "put the page in fa-sales" | Update with `data.area` |
-| "restrict this page" | Restrict workflow (`acl_required: true`) |
-| "check this before saving", "is this valid?" | `validate_schema` with `validate_schema_as: "create"` or `"update"` |
-| "turn off / disable / delete that page" | Disable a page workflow (`soft_delete`) |
-| "publish the page", "make it live", "publish it in the sales-desk app" | Publish a page workflow (`publish` / `publish_in_app`) |
-| "is the page live?", "what does Jane see on the page?" | `resolve` `{ app_slug, page_slug }` |
-| "why did saving fail?", "PAGE_VIEW_CLAIM_REQUIRED" | Fix a failed save |
+| "show me the order intake page" | `get_by_slug` `{slug}` |
+| "find pages about orders", "how many pages do we have" | `list` `{search: "order"}` → `pagination.total_records` |
+| "pages that are off" | `filter` `{itemType: "app_page", enabled: false, isDeleted: false}` |
+| "make a new page", "add a page to my form app" | Create a page (F1, F2, F4, F5) |
+| "make this a Form App page" | F3: new prefixed page, then F8 |
+| "why doesn't my page open in the Form App editor" | Read, then F10 / F3 |
+| "add a cancel button", "change the claims", "turn off adding from the table" | Update a page |
+| "put it in the sales area" | Update with `area: ["sales"]` (code, not `fa-sales`) |
+| "is this valid?", "check this before saving" | `validate_schema` with `validate_schema_as` `"create"` or `"update"` |
+| "go live", "publish the page" | Publish a page (`publish` / `publish_in_app`; F9 for Form App pages) |
+| "what can this user do on the page", "why Access denied" | `resolve` `{app_slug, page_slug}` |
+| "delete / remove this page" | Delete a page permanently (⚠️⚠️) |
+| "disable the page" | Explain `enabled: false` is kept but publish and resolve ignore it; ask what they want |
 
 ## Pitfalls
 
-- `sortModel` and `filterModel` are structured (array; array or object). The tool encodes them; a JSON string is wrong. Malformed or unusable entries are ignored silently, not rejected (§14 item 11).
-- A filter value whose type doesn't fit the field fails with `500` `Failed to fetch config items` (e.g. `equals` on `area`; filter `area` with `contains`). `%` and `_` act as wildcards in `slugContains`, `search`, pattern operators and quick filters.
-- `filter` uses 1-based `page`; `list` uses 0-based `page`.
-- Reads always return `parentItemId: null`; write responses return the stored `parent_item_id`.
-- Update replaces `cfg_data` whole: dropping `render` from the payload deletes the stored layout, and a Form App page without it no longer saves in the Form App editor (F4).
-- The `apg-form-app-` prefix is not checked by the platform or by `validate_schema`: a page saved without it works at runtime but opens in the Portal's general page editor (F2, F10).
-- A Form App page its app doesn't list in `pages[]` is not shown in the Form App editor and is not published with the app (F8, `app.md` §9.1).
-- Update and disable without `area` re-check the stored Functional Areas; one since unpublished fails the call with `FA_NOT_PUBLISHED` until `area` is sent without it.
-- Publish not-found is HTTP `500` `PAGE_NOT_FOUND`; resolve not-found is `404` `PAGE_NOT_FOUND`. Branch on `error_code`.
-- The tool rejects some values before calling where the platform would fail them (often with `500`): non-UUID ids, non-integer `version` / `depth`, `limit` outside 0–100, text booleans, a numeric `schema_version`, `acl_required: true` on create, `area` elements that aren't Functional Area slugs, a non-boolean `add` / `edit` `enabled`, a padded slug, unknown `data` keys. Fix and resend.
-- Doc vs tool layer: the REST doc sends `sortModel` / `filterModel` as JSON-encoded query strings and §8.1 booleans as `true`/`1`/`false`/`0` text; the tool takes structured values and JSON booleans. The doc's conflict message says `Provide _parameters.id`; the tool's field is `args.parameters.id`.
-- **Not documented:** the tool publishes no output schema (results are the raw API responses described above) and no side-effect annotations (classified here from the doc); the `validate_schema` result format is not described in the listing.
+- `delete` is permanent: the slug and id are burned for good. There is no soft delete and no undo.
+- `area` takes codes (`sales`), not Functional Area slugs (`fa-sales`). A code that isn't a published, active Functional Area fails the save with `FA_NOT_PUBLISHED`, and stored codes are checked again on every save.
+- `update` replaces `cfg_data` whole: read first, send everything back. Dropping `render` deletes the layout and makes a Form App page unusable in the Form App editor.
+- `update` with an unknown id creates a page; take the id from a read.
+- The view claim is `<page_slug>.view` spelled exactly, hyphens included; `page.view` is refused in `security.required_claims` (§6.4). An action's `required_claim` is checked only against the claim pattern, so `page.view` passes there, but give actions a specific claim such as `<domain>.<action>`.
+- Claim verbs (§6.4, §6.6): use `edit`, not `change`; `execute`, not `run`. Old verbs still save, but claims are matched as written at resolve, with no translation, so the page is denied (`PAGE_ACCESS_DENIED`) or the action stays disabled. Only `edit` implies `view`. When reading or updating a page whose claims use `change` or `run`, point this out and offer the fix.
+- A Form App Edit action carries `<domain>.update` (Portal spelling, F5 caveat, §14 item 16): it resolves as not enabled unless the user holds that exact claim or a covering wildcard.
+- The `apg-form-app-` prefix is a Portal rule the platform doesn't check; an unprefixed page opens in the general page editor (F2, F10).
+- Data sources, forms and processes aren't checked on save or publish; a domain that isn't published fails only at resolve (`DATA_SOURCE_UNRESOLVED`).
+- Publish ignores `enabled` and the `app_slug` of `publish_in_app`; publish reports a missing page as `500` `PAGE_NOT_FOUND` (branch on `error_code`).
+- `filter` / `list` can return legacy rows with `isDeleted: true`; exclude them.
+- No version check on update: the last save wins.
+
+## Not documented
+
+- No output schema or annotations in the tool listing: result shapes come from the API reference above, and side effects are classified from it (reads read-only; `create`, `update`, `publish`, `publish_in_app` mutating; `delete` irreversible).
+- The exact text of a `validate_schema` result beyond "passed" or a list of issues: read it before acting.
+- Whether the published copy can be read directly: only `resolve` reads it, and only inside a published app.
