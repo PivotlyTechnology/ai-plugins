@@ -1,6 +1,6 @@
 ---
 name: manage-workflow
-description: Find, read, list, create, update, disable (soft-delete), publish and run Pivotly workflows (config items whose cfg_data holds a graph of steps, each calling one operation of one connector, plus manual, webhook and schedule triggers), follow, retry and cancel their runs, read run logs, test one step and browse the connector catalog through the Pivotly MCP tool config-item_workflow. Use it whenever someone mentions a Pivotly workflow, an automation, a workflow run, step, trigger or connector, even without naming Pivotly, e.g. build a workflow that loads open orders and posts them to a webhook, add a step to order-approval, run it every night at 2, publish the workflow, why didn't my change take effect, run order-approval, did the last run succeed, cancel that run, test the load_orders step, which connectors can I use, Workflow is not published, Duplicate step ID, Circular dependency detected.
+description: Find, read, list, create, update, publish, run and permanently delete Pivotly workflows (config items of item_type workflow that hold triggers and a graph of connector steps) through the Pivotly MCP tool config-item_workflow, checking every save with validate_schema first. Covers building steps from the connector catalog, testing one step, following, retrying and cancelling runs, run logs, webhook and schedule triggers, functional-area codes in area, and turning a workflow off with enabled false. Use it whenever someone mentions a Pivotly workflow, an automation flow, a workflow step, a connector or a run, even without naming Pivotly, e.g. build a workflow that emails new orders, test the load_orders step, publish the workflow, run it and show the result, why did my run fail, retry that run, stop the nightly schedule, turn the workflow off, put it in the Finance folder, delete the workflow, access denied, CFG_ITEM_LOCKED.
 category: core
 ---
 
@@ -10,23 +10,18 @@ category: core
 
 # Manage Pivotly workflows
 
-Drive the whole workflow lifecycle through one MCP tool, `config-item_workflow`: author the definition, publish it, run it, follow its runs, test one step, and read the connector catalog that steps are built from.
-
-`§` numbers cite the internal Workflow API reference (revision 2026-10-23-r2). That document is **not shipped** with this plugin; everything needed to act is below, in `references/connectors.md` (per-connector steps, verified live), `references/access-troubleshooting.md` (plain-language fixes for access, sign-in and connection errors) and `references/run-control.md` (testing a step, stopping a run, running again).
+Author, publish, run and inspect Pivotly workflows with the MCP tool `config-item_workflow`. `§` numbers cite the workflow REST API reference (revision 2026-11-13); that document is internal and **not shipped** with this skill, so everything needed is written here. `P1`–`P11` are the maintainers' policies for this skill: rules they decided, or behaviour observed on the dev tenant that the API reference can't show. Where a platform fact and a policy meet, both are cited.
 
 ## Safety / confirmation policy
 
-- **Only the MCP tool.** Every action goes through `config-item_workflow`. Never call the REST API, build URLs or use curl; REST paths below are citations only.
-- **Never handle credentials.** Never ask for, accept or send tokens, client ids, client secrets or hosts. The tenant comes from the MCP request's `x-tenant-id` header; request headers are not tool inputs. Never put secrets in step config: reference a vault secret as `${secret:<slug>}` (§6.7) or a connection by slug.
-- **Confirm every write and every execution.** `create`, `update`, `soft_delete`, `publish`, `run`, `retry_run`, `cancel_run`, `test_step` and `execute_operation` each get their own ⚠️ Review card, and the call happens only after the user approves that card. Every other operation is a read and may be called freely.
-- **One approval covers one call, never a chain.** Stages: author (`create`, `update`, `soft_delete`) → publish (`publish`) → execute (`run`, `retry_run`, `cancel_run`, `test_step`, `execute_operation`). "Create it and publish it", "fix the step and run it" or "save and test" is two or three cards, each shown only after the previous result is on screen. "Create X" ends after `create`: report the saved result, then *offer* the next stage.
-- **Never advance a stage unasked.** Saving never publishes and runs always execute the active publication (§1, §9). After a save, say that runs still use the old publication (or that none exists) and offer `publish`; never call it on your own.
-- **Send exactly what the card shows.** Build the final payload first, resolve every gap (slug, connection, step fields) before the card, and send that payload unchanged after the yes.
-- **Never guess ids, slugs or names.** Use an `id`, run `id` or `executionId` only when a tool result in this conversation returned it; a slug only when the user stated it or a result returned it. Take connector, operation and field names only from the catalog (`list_connectors`, `get_connector`, `get_operation_schema`), never from memory.
-- **Read before update.** Read the workflow (`get` or `get_by_slug`) in this conversation before `update` or `soft_delete`, and use the `id` that read returned: `update` to an unknown id **creates** a new workflow with that id (§8.6).
-- **Never retry a failed write or execution unasked.** `create`, `publish`, `run`, `retry_run`, `test_step` and `execute_operation` are not idempotent: each call stores or executes again. On an error, report it, propose a fix, and show a new card.
-- **Report outcomes, not HTTP codes.** Several outcomes arrive as HTTP 200 with the intended status in the envelope (§4.4). A run's success is its `result`, never its `status` (§7.1).
-- Every ⚠️ step renders the Review card with `show_widget`; Markdown only when that tool is unavailable or the call fails.
+- **A Review card before every write and every execution.** `create`, `update`, `publish`, `run`, `retry_run`, `cancel_run`, `test_step`, `execute_operation` and `delete` each get a ⚠️ step that renders the Review card with `show_widget` (Markdown only when that tool is unavailable) and waits for the user. One approval covers exactly one call, never a chain.
+- **Validate before the card.** Before every `create` or `update` card, run `validate_schema` on the exact `args` (only if the live tool lists it).
+- **One stage, one gate; never advance a stage unasked.** Saving (`create` / `update`) changes only the draft; `publish` makes every later run execute that snapshot (§1, §9.1); `run` executes it for real (§10.1). "Create X" ends at the save: report the saved result and *offer* the publish. "Create it, publish it and run it" said in one breath is still three cards, each shown after the previous result is on screen.
+- **Delete is permanent, and only on the user's own request (P1, §8.7).** Never as clean-up (test and sandbox workflows included), never as part of another request or a chain, never in bulk, never on an inferred match. Two confirmations: the ⚠️⚠️ card, then a reply that names the slug. When the user only wants it to stop, offer turning it off first (P2).
+- **Never handle credentials (P9).** No tokens, client ids or secrets in a step's `config`; use a connection or `${secret:<slug>}`. Never ask for a secret's value, and don't echo credential-like values a result shows.
+- **Never show or reconstruct `engine_request.url` (P6).** The tool returns it as `"[redacted]"`; report only `method`, `status` and `duration_ms`.
+- **Never guess** a Run As username (P5), a connection slug (P9), a functional-area code (P3) or an id: take each from a read or from the user.
+- **Failures:** report the message in plain words and propose a fix. Never retry a save, publish, run, test, cancel or delete on your own, and never retry `ACCESS_DENIED` (P4).
 
 ## Review card
 
@@ -34,46 +29,41 @@ Every ⚠️ step shows this card and waits for the reply. Never call the tool b
 
 **Render procedure (required, in this order):**
 1. If `mcp__visualize__read_me` / `mcp__visualize__show_widget` are deferred, load both in one call: `ToolSearch` → `select:mcp__visualize__read_me,mcp__visualize__show_widget`.
-2. Once per conversation, call `read_me` with modules `["elicitation"]` (platform `desktop` unless the client is mobile), silently.
-3. Call `show_widget` with the HTML card below and a specific `title` such as `review_create_workflow_order_approval` or `review_run_order_approval`.
+2. Once per conversation, call `read_me` with modules `["elicitation"]` (silently).
+3. Call `show_widget` with the HTML card below and a specific `title` such as `review_create_workflow_order_intake`.
 4. End the turn. Don't restate the card in prose (one short line at most). Call the tool only after a button click or a reply.
 5. Only if those tools are neither loaded nor deferred, or `show_widget` fails, use the Markdown fallback. Never put `<details>` or HTML in the fallback.
 
-**Plain words** (visible summary and All settings only; Markdown preview and JSON keep exact names)
+**Plain words** (visible summary and All settings only; Markdown preview and JSON keep exact names) (P11):
 
 | Source value | Say |
 |---|---|
-| trigger `type` `manual` / `webhook` / `schedule` | Manual start / Webhook ({methods}, or all methods) / Schedule ({cadence}) |
-| trigger `enabled: false` | off |
-| schedule `interval` N + `frequency` | every N {frequency} |
-| schedule `cron_expression` | cron `{expression}` (shown as written) · {timezone, default UTC} |
-| step `runAfter` `{ "a": ["Succeeded"] }` | after a succeeds; `{}` or absent → first wave |
-| `config.onError` `stop` | stops the run if it fails; any other value or none → run continues |
-| step nested in `actions` / `else` / `cases` / `default` | inside {parent} (true branch / false branch / case {case} / default) |
-| `max_steps` N | up to N steps per run (default 200) |
-| `execution_limits.enabled: true` + `max_queued_runs` N | webhook runs skipped while N are waiting |
-| `defaults.pivotly_connection_slug` | default Pivotly connection {slug} |
-| run `wait` `"true"` + `timeoutMs` N | wait up to N/1000 s for the result |
-| run `wait` `"false"` | start and return at once |
-| `enabled: false` on the workflow | disabled |
+| trigger `type: "manual"` | Manual start |
+| trigger `type: "webhook"` + `config.methods` | Webhook · {methods} (none set: all six, §6.5.2) |
+| trigger `type: "schedule"` + `interval` + `frequency` | Schedule · every {N} {frequency} · {timezone, default UTC} |
+| trigger `type: "schedule"` + `cron_expression` | Schedule · cron `{expression}` · {timezone} |
+| trigger or item `enabled: false` | off (item: webhooks refuse new runs) |
+| step `runAfter: { "<a>": […] }` | after {a} succeeds |
+| step `runAfter: {}` or absent | first wave (only the first start step runs, P7) |
+| step `config.onError: "stop"` | stops the run if it fails |
+| step inside `actions` / `else.actions` | inside {parent} / inside {parent}, else branch |
+| `max_steps: N` | step budget N (default 200) |
+| `execution_limits` `{ "enabled": true, "max_queued_runs": N }` | queue limit N for webhook and schedule runs |
+| the default Pivotly connection in `defaults` | default Pivotly connection {slug} |
+| `area: ["<code>"]` | folder {code} |
+| `default_run_as_username` | runs as {username} by default |
+| `acl_required: true` | restricted · ACL grants needed |
+| `wait: false` / `timeoutMs: N` | starts without waiting / waits up to N/1000 s |
+| `timeout_s: N` | time limit N s |
+| connector, operation and field values | as written |
 
-Connector, operation and field values are shown as written; explain them only with the catalog's `displayName`, `description` or `ui_schema.label`.
+**Icons** (Tabler outline): create / update `ti-git-branch` · publish `ti-rocket` · run / retry_run `ti-player-play` · cancel_run `ti-player-stop` · test_step `ti-flask` · execute_operation `ti-plug` · delete `ti-trash`.
 
-**Icon** (Tabler outline): workflow writes and `publish` → `ti-route`; `run` and `retry_run` → `ti-player-play`; `cancel_run` → `ti-player-stop`; `test_step` → `ti-flask`; `execute_operation` → `ti-plug`.
+**Visible summary:** header "Setting" | "Value". A save lists the starts (one row per trigger) and one row per step (`{id}` → "{connector} · {operation} · after {a} succeeds"). A publish, run, test, execute, cancel or delete card shows the saved or live facts it acts on (slug, draft version, publication version, step, connection, run id), read just before the card.
 
-**Visible part per operation:**
+**Warning line per operation (P11):** `create` "The slug is permanent and unique across all item types · schedules sync on save" · `update` "Replaces the whole definition · runs keep the current publication until a publish" · `publish` "Every later run executes this snapshot" · `run` and `retry_run` "The steps really execute" · `test_step` and `execute_operation` "Really executes {connector} · {operation}" · `cancel_run` "Reliably stops only a run that hasn't started (P8)" · `delete` (⚠️⚠️) "Permanent, no undo · the publication goes · the slug can never be used again · a second confirmation follows".
 
-| Operation | Title · subtitle | Summary (header row) | Settings line | Warning line | Proceed button |
-|---|---|---|---|---|---|
-| `create` | `name` (else slug) · "New workflow · {description or slug}" | "Step" \| "Connector · operation · runs after": one row per step, nested steps indented; then one row per trigger ("Trigger · {displayName}" \| plain trigger) | "Draft only, not runnable until published · {max_steps, default connection, execution_limits}" | "The slug {slug} is permanent and unique across all config-item types." Add "Schedule triggers are synced to the scheduler on save." when there are any. | Create workflow ↗ |
-| `update` | `name` · "Update · version {v} → {v+1}" | as create; mark rows ` · new`, ` · changed`, ` · removed` against the stored `cfgData` | as create, then "Changed: {…}" naming every change outside steps and triggers | "Replaces the whole stored definition. Runs keep using publication {n} (or none) until you publish." Add "Re-enables the workflow." when `enabled: true` goes to a disabled one. | Update workflow ↗ |
-| `soft_delete` | `name` · "Disable · version {v} → {v+1}" | "Setting" \| "Value": Slug, Enabled (Yes → No), Active publication | — | "Webhooks refuse it, but `run` still works and the publication stays active. Schedules are re-synced, not removed." | Disable workflow ↗ |
-| `publish` | `name` · "Publish · saved version {v} → publication {n+1}" | "Setting" \| "Value": Slug, Saved version, Current publication (or none), Steps, Triggers, Enabled | "No checks run on publish; every call makes a new version." | "Every later run and webhook call executes this snapshot." | Publish workflow ↗ |
-| `run` | `name` · "Run · publication {n}" (schedule-only: "Arm schedule · publication {n}") | "Setting" \| "Value": Slug, Publication, Wait, Step budget | "{wait plain words} · runs end after 30 min" | "The published steps really execute: their calls and writes happen." Schedule-only: "No run starts; the schedule is armed." | Run workflow ↗ (Arm schedule ↗) |
-| `retry_run` | `name` · "Retry run · {short run id}" | "Setting" \| "Value": Original run, its result, Started | — | "Creates a new run with the original's trigger data, not pinned to a publication." | Retry run ↗ |
-| `cancel_run` | `name` · "Cancel run · {short run id}" | "Setting" \| "Value": Run, Status now, Started | — | "A processing run is flagged and finished as canceled by the engine." | Cancel run ↗ |
-| `test_step` | `{step_id}` · "Test step · saved draft of {slug}" | "Setting" \| "Value": Step, Connector · operation, Input keys | "Saved draft, not the publication · 30 s limit" | "The step really executes: HTTP calls are made and records are written. Nothing goes to run history." | Test step ↗ |
-| `execute_operation` | `{connectorName} · {operationName}` · "Run operation · connection {connectionSlug}" | "Setting" \| "Value": one row per `params` key | "30 s limit" | "Executes the operation for real with that connection." | Run operation ↗ |
+**Buttons:** "Create workflow ↗", "Save workflow ↗", "Publish workflow ↗", "Run workflow ↗", "Retry run ↗", "Cancel run ↗", "Test step ↗", "Execute operation ↗", "Delete permanently ↗", always with "Request changes ↗".
 
 **HTML card** (the `widget_code` for `show_widget`; theme colors only through CSS variables, font weights 400/500 only). Keep the `<style>` block and the closing `<script>` exactly as written; fill only the `{…}` parts:
 ```html
@@ -101,18 +91,18 @@ Connector, operation and field values are shown as written; explain them only wi
   </div>
   <div style="border-top:0.5px solid var(--border);margin:14px 0 12px"></div>
   <div style="display:grid;grid-template-columns:1fr 1fr;row-gap:8px;font-size:13px">
-    <span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">{Step or Setting}</span><span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">{Connector · operation · runs after, or Value}</span>
+    <span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">Setting</span><span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">Value</span>
     <span style="color:var(--text-secondary)">{Label}</span><span style="font-weight:500">{plain value}</span>
   </div>
-  <p style="font-size:13px;color:var(--text-secondary);margin:14px 0 0">{settings line}</p>
-  <p style="font-size:13px;color:var(--text-warning);margin:6px 0 0">{warning, one line}</p>
+  <p style="font-size:13px;color:var(--text-secondary);margin:14px 0 0">{notable settings, joined with ·}</p>
+  <p style="font-size:13px;color:var(--text-warning);margin:6px 0 0">{warning line for this operation}</p>
   <div style="display:flex;gap:8px;margin-top:14px">
-    <button onclick="sendPrompt('Yes, {operation} {target}')">{Proceed button text}</button>
+    <button onclick="sendPrompt('Yes, {operation} {target}')">{Button label} ↗</button>
     <button onclick="sendPrompt('I want to change something in {target}')">Request changes ↗</button>
   </div>
 </div>
 <details class="rc-panel"><summary>All settings</summary>
-  <p class="rc-group">{Group: Identity, Steps, Triggers, Run settings, Request}</p>
+  <p class="rc-group">{Group, e.g. Identity, Triggers, Steps, Limits}</p>
   <div class="rc-kv"><span class="k">{Label}</span><span>{plain value, or <code>exact_id</code>}</span></div>
 </details>
 <details class="rc-panel"><summary>Markdown preview</summary>
@@ -131,430 +121,344 @@ document.querySelectorAll('.rc-json').forEach(function(el){
 });
 </script>
 ```
-- **All settings:** every value, nothing left out, one label | value row each, grouped: Identity (slug, name, description, full_path, enabled, area, id), Steps (per step: id, displayName, connector, operation, every `config` key and value, runAfter, onError, nested steps), Triggers (per trigger: id, type, enabled, every `config` key), Run settings (`variables`, `max_steps`, `execution_limits`, `defaults`, other stored keys), Request (`wait`, `timeoutMs`, `version`, `max_steps`, `step_id`, `input_data`, `connectionSlug`, `params`, run `id`).
-- **Markdown preview:** rendered tables, exact names in `<code>`: one for steps (`id`, `connector`, `operation`, `runAfter`, `config`), one for triggers (`id`, `type`, `enabled`, `config`), one key | value table for the rest. "—" for unset.
-- **JSON:** the exact `{ "operation", "args" }` that will be sent.
+*All settings* holds every other value of the call in grouped label | value rows (one value per row). *Markdown preview* renders the exact names and values as tables: one row per trigger, one row per step (columns `id`, `connector`, `operation`, `runAfter`, connection), then the remaining keys. *JSON* is the exact `operation` and `args` that will be sent. Nothing is left out of the three panels.
 
-Example visible part (create): `ti-route` · "Order approval" · "New workflow · Approves open orders"; rows load_orders → "pivotly_data · read · first wave", is_express → "logic · condition · after load_orders succeeds", Trigger · Manual → "Manual start"; settings "Draft only, not runnable until published · up to 200 steps per run"; warning about the permanent slug; buttons "Create workflow ↗" and "Request changes ↗".
+For `delete` (⚠️⚠️) the second confirmation (P1) is asked in chat after the click, with no button for it.
 
 **Markdown fallback (only when the render procedure can't run):**
 > **{Target display name}**
 > {What happens} · {description}
 >
-> | Step | Connector · operation · runs after |
+> | Setting | Value |
 > |---|---|
 > | {Label} | **{plain value}** |
 >
-> {settings line} · {warning}
+> {notable settings} · {warning line}
 >
-> Reply **yes** to {proceed action}, **change** to adjust something first, or **show settings** / **show markdown** / **show JSON** to see more.
+> Reply **yes** to {verb} the workflow, or **show settings** / **show markdown** / **show JSON** to see more.
 
-On request: settings as a two-column Markdown table (Setting | Value), markdown as Markdown tables with exact names in backticks, JSON in a fenced `json` block. Writes without steps use the header "Setting | Value".
+On request: settings as a two-column Markdown table, markdown as rendered tables with exact names in backticks, JSON in a fenced ` ```json ` block.
 
 ## Mental model
 
-- A **workflow** is a config item (`item_type` `workflow`) with an `id` (UUID) and a `slug` unique across **all** config-item types, soft-deleted ones included, and permanent once saved (§1, §6.2). Its `cfg_data` holds **steps** (each calls one **operation** of one **connector**: HTTP, database, Pivotly data, AI prompt, or `logic` control flow) and **triggers** (manual, webhook, schedule).
-- **Author** (`create`, `update`) stores a draft; each save bumps `version`. Saving checks **only structure** (step and trigger ids, `runAfter` references and cycles, inline credentials, `execution_limits`), never connectors, operations or field values (§6.3).
-- **Publish** copies the saved `cfg_data` verbatim into a new immutable **publication** (1, 2, …); the latest is the **active** one (§9).
-- **Run** executes the **active publication**, never the draft; a workflow whose only triggers are schedules is **armed** instead (§10.1). Runs move `pending` → `processing` → `complete`; the outcome is in `result` (§7).
-- **Test a step** (`test_step`) executes one step of the **saved draft** for real, without a run (§10.6). Webhook trigger selection also reads the draft (§10.14).
-- **Disable** (`soft_delete`) only sets `enabled: false`: the workflow stays listed and published, `run` still works, only webhooks refuse it. Nothing removes a workflow or a publication (§8.7).
-- The **catalog** (connectors → operations → fields) is the only source for step `connector`, `operation` and `config` names (§10.8–§10.12).
+- A **workflow** is a config item (`item_type` `workflow`) whose `cfg_data` holds **triggers** (manual, webhook, schedule) and a graph of **steps**; each step calls one operation of one connector (§1).
+- **Lifecycle (§1):** `create` writes draft version 1 and each `update` the next draft version → `publish` freezes the current draft as publication version 1, 2, … (counted separately) → a **run** (manual `run`, a webhook delivery or a schedule) executes the publication that is current when it starts, pinned to it → `delete` removes the item and its current publication for good.
+- **Runs never execute the draft.** A save changes nothing that runs until the next publish (§8.6, §14).
+- The **connector catalog** (`list_connectors`, `get_connector`, `get_operation`, `get_operation_schema`) says which connectors, operations and fields a step can use (§10.7–§10.11). The workflow engine, a separate service, decides how steps execute; what only it decides is marked "not documented" here (§1).
 
-## Prerequisites and permissions
+## Prerequisites
 
-- The Pivotly MCP connector must be connected and signed in. On a 401 (for example `meta.code` `USER_NOT_IN_IAM`, "Authenticated user was not found in IAM"), ask the user to reconnect the connector; never retry with other credentials.
-- Permissions (§3.2): `workflow:list` (`list`), `workflow:view` (`get_by_slug`, `get`, `get_publication`, `list_runs`, `execute_operation`), `workflow:create` (`create`), `workflow:change` (`update`), `workflow:delete` (`soft_delete`), `workflow:publish` (`publish`), `workflow:run` (`run`, `test_step`), `workflow-execution:view` / `:run` / `:cancel` (`get_run` / `retry_run` / `cancel_run`), `log:view` (`get_run_logs`), and `workflow:create` **or** `workflow:change` for the catalog reads. A 403 body is `{"error":"Authorization failed. You don't have access to perform this action."}` (not an envelope): name the missing permission and stop.
-- Connections and vault secrets are managed outside this tool. Find connection slugs with the read-only tool `config-item_connection`: `list_by_connector` (`connectorName`) lists live connections of one connector, `get_connection` (`slug`) checks one. The `connectorName` is the step field's `runtime_schema.connection_type` when set (`pivotly` for every `pivotly_*` connector), otherwise the step's connector name (`postgres`, `email`, …). Use only connection slugs that lookup returned, the user named or an existing step already uses, and only secret slugs the user names.
+- The Pivotly MCP server is connected and signed in. The tenant comes from the MCP request's `x-tenant-id` header; request headers are not tool inputs, and the tool sends no `x-app-slug` or `x-run-identity-token` (tool listing).
+- **Permissions** (§3.2, Phase 06 names, P4): as in the operations table below. A restricted item (`acl_required` true) also needs an ACL allow for the action (§3.3). A specific deny wins over `*.*` (P4).
+- `get_by_slug` and `get` return an `access` block (`can_edit`, `can_execute`, `can_publish`, `can_delete`, `can_manage`): read it before offering an action the user can't take (§3.3).
+- Never send: credentials, `run_as_id` (the tool has none, P5), `data.id` or `parameters.id` on create, `data.version` (ignored, §6.1).
+
+## Reference files
+
+- `references/connectors.md`: read before building or fixing any step, and to explain a step's `error_message`.
+- `references/access-troubleshooting.md`: read when a run fails on access, sign-in or a connection.
+- `references/run-control.md`: read to test a step when `test_step` is unavailable, to stop a run that is executing, or to run a run again.
 
 ## Tool: `config-item_workflow`
 
-Call shape: `{ "operation": "<one of 20>", "args": { … } }`. `operation` is required; `args` defaults to `{}` and accepts only the keys below (unknown keys are refused). The listing has **no `annotations` and no `outputSchema`**: side effects come from the reference doc, and results are the raw API response, with the body shapes given per operation. Each result's text is `upstream_status: <HTTP status>` on the first line, then the raw body; `isError` is `true` when the HTTP status is not 2xx **or** the envelope has `error: true` (so `run`'s HTTP-200 / envelope-422 `NOT_PUBLISHED` is an error, while `cancel_run`'s envelope-400 no-op with `error: false` is not). Read the result before chaining, and always check the envelope's `status`, `error` and `message`.
+Call shape: `{ "operation": "<op>", "args": { … } }`; `validate_schema` adds `validate_schema_as`. Results are the raw API envelope (see Shared mechanics), except that `test_step`'s `engine_request.url` is `"[redacted]"`. The tool listing has no output schema and no side-effect annotations: the shapes and the classification below come from the API reference. The server stops waiting after **30 seconds**: give `run` `wait: false` or `timeoutMs` ≤ 25000 (P8; the tool says below 30000), and `test_step` a `timeout_s` below 25. A call cut off there still runs in Pivotly.
 
-| Operation | § (REST, citation only) | Required args | Optional args | Side effects |
+| Operation | `args` (! required) | Side effects | § | Permission (P4) |
 |---|---|---|---|---|
-| `get_by_slug` | §8.2 | `slug` | — | read |
-| `get` | §8.3 | `id` (UUID) | — | read |
-| `list` | §8.4 `GET /v3/config-items/workflow` | — | `fetchType`, `page` (≥ 0, default 0), `pageSize` (1–100, default 25), `slugContains`, `search`, `sortModel`, `filterModel` | read |
-| `create` | §8.5 | `data` | `parameters` (must not carry `id`) | ⚠️ writes a draft |
-| `update` | §8.6 | `id`, `data` | `parameters` (`id` = `args.id`) | ⚠️ replaces the draft |
-| `soft_delete` | §8.7 | `id` | `data`, `parameters` | ⚠️ disables |
-| `publish` | §9.1 | `slug` | — | ⚠️ goes live, new version each call |
-| `get_publication` | §9.2 | `slug` | — | read |
-| `run` | §10.1 | `slug` | `wait`, `timeoutMs`, `version`, `max_steps`, `_meta` | ⚠️ executes the publication |
-| `list_runs` | §10.2 | `slug` | `page` (≥ 1, default 1), `limit` (1–100, default 10) | read |
-| `get_run` | §10.3 | `slug`, `id` (run id) | — | read |
-| `retry_run` | §10.4 | `slug`, `id` | — | ⚠️ creates a new run |
-| `cancel_run` | §10.5 | `slug`, `id` | — | ⚠️ cancels a run |
-| `test_step` | §10.6 | `slug`, `step_id` | `input_data` | ⚠️ executes one step for real |
-| `list_connectors` | §10.8 | — | — | read |
-| `get_connector` | §10.12 | `name` (connector) | — | read |
-| `get_operation` | §10.10 | `connectorName`, `operationName` | — | read |
-| `get_operation_schema` | §10.9 | `connectorName`, `operationName` | — | read |
-| `execute_operation` | §10.11 | `connectorName`, `operationName`, `connectionSlug` | `params` (object, default `{}`) | ⚠️ executes the operation |
-| `get_run_logs` | §10.13 | `executionId` (run id, RFC 9562 UUID) | — | read |
+| `get_by_slug` | `slug`! | read | §8.2 | `workflow.view` |
+| `get` | `id`! (item id, 8-4-4-4-12 uuid) | read | §8.3 | `workflow.view` |
+| `list` | `fetchType`, `page`, `pageSize`, `slugContains`, `search`, `sortModel`, `filterModel` | read | §8.4 | `workflow.list` |
+| `create` | `data`!, `parameters` (no `id`) | ⚠️ writes draft v1, syncs schedules | §8.5 | `workflow.create` |
+| `update` | `id`!, `data`!, `parameters.id` (= `id`) | ⚠️ writes the next draft version, syncs schedules | §8.6 | `workflow.edit` (an unknown id creates: `workflow.create`) |
+| `delete` | `id`! only | ⚠️⚠️ permanent, no undo | §8.7 | `workflow.delete` |
+| `publish` | `slug`! | ⚠️ go-live | §9.1 | `workflow.publish` |
+| `get_publication` | `slug`! | read | §9.2 | `workflow.view` |
+| `run` | `slug`!, `wait`, `timeoutMs`, `version`, `max_steps`, `_meta` | ⚠️ executes the publication | §10.1 | `workflow.execute` |
+| `list_runs` | `slug`!, `page` (≥ 1, default 1), `limit` (1–100, default 10) | read | §10.2 | `workflow.view` |
+| `get_run` | `slug`!, `id`! (run id) | read | §10.3 | `workflow_execution.view` |
+| `retry_run` | `slug`!, `id`! (run id) | ⚠️ starts a new run | §10.4 | `workflow_execution.execute` |
+| `cancel_run` | `slug`!, `id`! (run id) | ⚠️ cancels or requests a stop | §10.5 | `workflow_execution.cancel` |
+| `list_connectors` | — | read | §10.7 | `workflow.create` or `workflow.edit` |
+| `get_connector` | `name`! (not `installed`) | read | §10.11 | `workflow.create` or `workflow.edit` |
+| `get_operation` | `connectorName`!, `operationName`! | read | §10.9 | `workflow.create` or `workflow.edit` |
+| `get_operation_schema` | `connectorName`!, `operationName`! | read | §10.8 | `workflow.create` or `workflow.edit` |
+| `execute_operation` | `connectorName`!, `operationName`!, `connectionSlug`!, `params` | ⚠️ a real outside call | §10.10 | `workflow.view` |
+| `get_run_logs` | `executionId`! (run id) | read | §10.12 | `log.view` |
+| `test_step` | `slug`!, `step`!, `payload`, `input_data`, `steps`, `variables`, `item`, `index`, `timeout_s` | ⚠️ a real outside call, nothing stored | §10.15 | `workflow.execute` |
+| `validate_schema` | `validate_schema_as`! + that operation's `args` | read, writes nothing | — | — |
 
-**Arg rules** (from the tool schema; names exactly as listed):
-- `slug`: for `run`, `list_runs`, `get_run`, `retry_run`, `cancel_run`, `test_step` it must match `^[a-z0-9_-]+$`, 1–100 characters; for `get_by_slug`, `publish`, `get_publication` any non-empty string.
-- `id`: config-item id for `get` / `update` / `soft_delete` (no UUID check by the API: a non-UUID returns 500); run id for `get_run` / `retry_run` / `cancel_run` (RFC 9562 UUID, else 400 `Invalid UUID`).
-- `fetchType`: `list` | `paginated`. `sortModel`, `filterModel`: JSON **strings** (§5.2, Shared mechanics).
-- `data` (create / update / soft_delete): `id`, `slug` (1–255), `item_type` (1–100), `cfg_data` (object), `name` (≤ 255), `description` (≤ 1000 or null), `full_path` (≤ 500), `parent_item_id` (UUID, not used by workflows), `enabled` (boolean or null), `version` (ignored), `area` (array of string). No other keys.
-- `wait`: string or boolean (sent as `"true"` / `"false"`); `timeoutMs`: number (also accepts string or boolean; not validated by the API); `max_steps`: integer > 0; `_meta`: `{ callChain?: [{ slug, execution_id? }] }`, sent only by a parent workflow; never set it yourself.
-- `step_id`: non-empty string. `input_data`: any value (object expected). `params`: object.
+Run ids are RFC 9562 uuids; `run`, `list_runs`, `get_run`, `retry_run`, `cancel_run` and `test_step` need a slug matching `^[a-z0-9_-]+$`, 1–100 characters (§6.2).
 
-### Read operations (no confirmation)
+### Reads
 
-- **`list`** (§8.4): the one way to find workflows. Paginated rows (camelCase) plus `pagination { page, page_size, total_records }`; disabled and deleted rows included. `search` matches name or slug; `%` and `_` act as wildcards. For "which are disabled / mine / in a folder", send `filterModel` as a JSON string, e.g. `"{\"items\":[{\"field\":\"enabled\",\"operator\":\"is\",\"value\":false}]}"`; several items combine with AND. Fields are camelCase row keys: `enabled`, `isDeleted`, `name`, `slug`, `description`, `fullPath`, `createdBy`, `modifiedBy`, `createdAt`, `modifiedAt` (verified live 2026-10-29). ⛔ Never filter on `area`: it fails with 500 `Failed to fetch config items` and the next calls get 502 for a while; for folders, list and group by `area` yourself. ⚠️ An unknown field or malformed JSON is **ignored silently** and returns every workflow: use only those names, and when the total equals the unfiltered total, say the filter may not have applied. Add `fetchType: "list"` to get every row at once. (The doc's §8.1 column filter is not a tool operation: `list` returns the same rows.)
-- **`get_by_slug`** (§8.2) / **`get`** (§8.3): one camelCase record (`id`, `slug`, `name`, `version`, `enabled`, `isDeleted`, `cfgData`, `area`, …), disabled ones included. Errors: `workflow with slug "<slug>" not found`; `Config item not found`; `Config item type mismatch: expected workflow, got <type> not found` (the id is another item type).
-- **`get_publication`** (§9.2): `{ workflow_slug, version, snapshot_hash, source_cfg_version, published_by, published_at, entrypoint_node_id, trigger_kind, operation_refs, workflow_pub_id }`. **`data: null` with `Workflow has no active publication`** (HTTP 200) means never published, **or no such slug**. `source_cfg_version` is the config-item `version` that was published: when the record's `version` is higher, something was saved after the last publish (possibly only a disable).
-- **`list_runs`** (§10.2): `data { executions[], total, page, limit }`, most recent first. Each execution: `id`, `workflow_id`, `status`, `result`, `error_message`, `started_at`, `ended_at`, `requested_to_start_at`, `workflow_version` (here: the config-item version the publication came from), `duration`, `item_slug`, `item_name`, retry lineage (`retry_of_run_id`, `retry_count`, `max_retries`, `retry_reason`); `trigger_data`, `config`, `metadata`, `result_data` are always `null` in the list. Empty, null and 0 values are omitted. A non-workflow slug returns an empty list.
-- **`get_run`** (§10.3): the execution with payload fields, plus `workflow_version` (the **publication** version run; `null` for a retry), `snapshot` (the `cfg_data` executed), `definition { workflow_pub_id, version, source_cfg_version, snapshot }`, and `step_logs[]`: StepNode `{ id, step_id, step_name, step_type (action | loop | condition | switch | trigger), connector_type, step_order, status (pending | running | complete), result (success | warning | error | skipped | canceled | null), started_at, ended_at, duration, detail (input and error detail), result_data (output), result_meta_data, connector_request (always null) }`; loops add `iterations[]` and `summary { iterations_count, total_items, terminated_by }`; condition / switch add `evaluated_branch` and `branches`. **A failed step's reason is in `result_meta_data.error_message`** (`detail` is usually `null`), and loop iterations are `iterations[] { iteration_index, result, steps[] }`. Errors: `Execution not found`, `Execution not found for this workflow`.
-- **`get_run_logs`** (§10.13): `data { memoryLogs[], stepLogs[] }`. `stepLogs` is a flat list of step rows with raw `status` / `result` values, **excluding steps inside loop iterations** (use `get_run`). `memoryLogs` exist only on the server instance that ran the request and vanish on restart; empty is normal. An unknown id returns empty arrays.
-- **Catalog** (§10.8–§10.12), ordered by name, active entries only:
-  - `list_connectors` → ConnectorDefinition[] `{ name (the step's connector), displayName, description (always ""), status, executorType, authType, authTypes, configs { icon…, category, documentation_url, connectionFields, auth_config } }`. `authType` is derived from the executor type and never reports OAuth or Pivotly auth.
-  - `get_connector` (`name`) → the connector plus `operations[] { name (the step's operation), displayName, description, config { fields, output_schema, error_code_slugs }, schema (same as config) }`. 404 `Connector not found`.
-  - `get_operation` → one operation in that shape. 404 `Connector operation not found`.
-  - `get_operation_schema` → `{ fields: CatalogField[], requiredGroups? }`. CatalogField: `connector_name`, `field_slug`, `semantic_type` (§7.3), `source` (may carry `location`), `runtime_schema { location, required, expression_allowed, type?, min?, max?, default?, enum?, connection_type?, dynamic_options? }`, `ui_schema { label, help_text, order, … }`. `requiredGroups` (only when defined): each inner list needs **at least one** field set. 404 `Operation not found`. Catalog read failure: 500 `INTERNAL_ERROR`.
+- **`get_by_slug` / `get`** return the record with camelCase read names (`id`, `itemType`, `slug`, `name`, `description`, `version` = draft version, `enabled`, `fullPath`, `cfgData`, `area`, `aclRequired`, `createdAt`, `modifiedAt`, `modifiedByIdentity`, …) plus `access` (§8.2, §8.3, §6.1).
+- **`list`** (§5.2, §8.4): `fetchType` `paginated` (default) | `list` (every row); `page` 0-based (default 0), `pageSize` 1–100 (default 25); `slugContains`, `search` (name or slug, case-insensitive); `sortModel` `[{ "field", "sort": "asc" | "desc" }]` (default `createdAt` desc); `filterModel` `{ items: [{ field, operator, value? }], logicOperator, quickFilterValues, quickFilterLogicOperator }` or a bare array of items. Fields: `id`, `itemType`, `isDeleted`, `version`, `enabled`, `parentItemId`, `name`, `description`, `slug`, `fullPath`, `depth`, `cfgData`, `createdAt`, `createdBy`, `createdByIdentity`, `modifiedAt`, `modifiedBy`, `modifiedByIdentity`, `deletedAt`, `area`, `aclRequired`. Operators: `contains`, `doesNotContain`, `startsWith`, `endsWith`, `equals`/`is`/`=`, `doesNotEqual`/`not`/`!=`, `>`/`after`, `>=`/`onOrAfter`, `<`/`before`, `<=`/`onOrBefore`, `isEmpty`, `isNotEmpty`, `isAnyOf`. `%` and `_` are wildcards. A malformed model is ignored silently; a value a field can't hold gives 500 `Failed to fetch config items`. Result `pagination` `{ page, page_size, total_records }`. Don't filter on `area` (500 then 502s on 2026-10-29): list and group yourself (P3).
+- **`get_publication`** (§9.2): `data` `null` when nothing is published (`message` `Workflow has no active publication`), else `{ workflow_slug, version, workflow_pub_id, snapshot_hash, source_cfg_version, published_by, published_at, entrypoint_node_id, trigger_kind }` and the publication's operation references (always `[]` from `publish`). It doesn't return the snapshot or the default Run As account. Draft `version` greater than `source_cfg_version` means the draft was saved after the last publish.
 
-### Authoring operations (⚠️ confirm each)
+### `create` and `update`: `args.data`
 
-**`create`** (§8.5), permission `workflow:create`. `args.data`:
-
-| Field | Req | Notes |
-|---|---|---|
-| `slug` | ! | New slug: `^[a-z][a-z0-9_-]{0,99}$` (1–100 characters, starts with a letter; longer slugs save but can never run). Unique across all config-item types. |
-| `item_type` | ! | `"workflow"` |
-| `cfg_data` | ! | A JSON object (`{}` accepted); see cfg_data |
-| `name` | ? | ≤ 255; default the slug |
-| `description` | ? | ≤ 1000 or null |
-| `full_path` | ? | ≤ 500; default the slug |
-| `enabled` | ? | default `true` |
-| `area` | ? | Functional Area slugs, each published and active; default `[]`. On create, ask once (Create a workflow, step 2) |
-| `id`, `version` | ✗ | Never send `id` (here or in `parameters`); `version` is ignored (→ 1) |
-
-Returns HTTP 201, snake_case record (`id`, `slug`, `version` 1, `enabled`, `cfg_data` as stored after rewrites, …) and `meta { action: "insert", id, slug, version, item_type, scheduleSync }`. Not idempotent: a second call fails on the slug. Creating does not publish.
-
-**`update`** (§8.6), permission `workflow:change`. `args.id` = the id from your read. `args.data` uses the create schema, so `slug` (= the stored slug), `item_type` (`"workflow"`) and `cfg_data` are **required every time**.
-- `cfg_data` **replaces the stored definition wholesale** (no merge): take the full `cfgData` you read, change it, and send all of it.
-- `name`, `description`, `full_path`, `enabled`: absent keeps the stored value. Only `description` can be cleared (`null` or `""`). Never send `null` for `name`, `full_path` or `parent_item_id` (400); `enabled: null` or a blank `name` / `full_path` fails with 409 `23502`.
-- `area`: absent keeps; an array replaces; `[]` clears.
-- `version` ignored; the stored version goes +1. **No concurrency check: last writer wins.**
-- Updating a disabled workflow keeps `enabled` unless you send `enabled: true`. An unknown `id` creates a new workflow with that id (`meta.action` `insert`).
-- Returns HTTP 200, same shape as create with `meta.action` `update`.
-
-**`soft_delete`** (§8.7), permission `workflow:delete`. Send only `args.id` unless the user asks for more. Sets `enabled: false` and bumps `version`; `is_deleted` stays `false`. A `data.cfg_data` in the body **replaces** the stored definition, so never send one here. The structural checks S2–S6 rerun on the stored definition: a workflow whose stored steps now fail them cannot be disabled until fixed. Re-enable with `update` sending `enabled: true` (and the full required data).
-
-**Save errors** (create, update, soft_delete; fix the payload, new card):
-
-| Message / code | Cause and fix |
-|---|---|
-| `Duplicate trigger ID: <id>` / `Duplicate step ID: '<id>'` | S1 / S2: make ids unique |
-| `Step '<id>' references non-existent step '<ref>' in runAfter` | S3: `runAfter` keys must be top-level step ids; `runAfter` must be an object, never an array |
-| `Circular dependency detected: <a> → <b> → <a>` | S4: break the cycle |
-| `Step '<id>' uses inline Pivotly credentials (client_id/client_secret) — this is no longer supported. …` | S5: remove the credentials; set `config.connection.slug` or the workflow default connection |
-| `execution_limits must be an object`, `execution_limits.enabled must be a boolean`, `execution_limits.max_queued_runs must be a positive integer (>= 1)`, `execution_limits.max_concurrent_runs must be a positive integer (>= 1)` | S6 |
-| 409 `23505` `Slug "<slug>" already exists. …` | Slug taken by a workflow (soft-deleted included): pick another or `update` the existing one |
-| 400 `22023` `Slug "<slug>" already exists with item_type "<type>"; cannot save as "workflow".` | Slug taken by another item type: pick another |
-| 400 `22023` `Slug mismatch for id <id> (existing="<old>", provided="<new>")` | Slugs are immutable: send the stored slug |
-| 400 `22023` `Unknown or unpublished Functional Area(s): <slugs>. Code: FA_NOT_PUBLISHED` | An `area` entry (sent, **or stored when not sent**) is not a published, active Functional Area: ask the user, then send `area` without it |
-| 409 `23514` | Slug fails `^[a-z][a-z0-9_-]{0,127}$` |
-| `ID should not be provided for creation. Use PATCH for updates.` / `ID mismatch between URL and body.` | Remove `id` on create / make ids equal on update |
-| 500 `Internal server error` | Often a `null` entry in `steps[]` or `triggers[]`: remove it |
-
-The tool runs S1–S6 and the `null`-step check itself before calling the API, so those failures arrive as tool input-validation errors naming the field path and rule, e.g. `args.data.cfg_data.steps.1.id: Duplicate step ID: 'a' (doc §6.3 S2)`. Nothing was sent or stored; fix and show a new card.
-
-### Publish (⚠️ confirm)
-
-**`publish`** (§9.1), permission `workflow:publish`. No body. Copies the stored `cfg_data` **verbatim, with no validation**, into a new publication that becomes active at once; runs already started keep theirs. Every call makes a new version, even with no change. Disabled workflows publish too. Returns `{ workflow_slug, version, workflow_pub_c_id }`, `message` `Workflow published` (`workflow_pub_c_id` is the same value as `workflow_pub_id` in `get_publication`). Errors: 404 `WF_NOT_FOUND` `Workflow not found`.
-
-### Run and follow (⚠️ confirm `run`, `retry_run`, `cancel_run`)
-
-**`run`** (§10.1), permission `workflow:run`. Decisions in order: recursion guard (`_meta`) → lookup by slug → schedule-only check → concurrency cap (default 3 pending + processing runs) → start against the active publication.
-- `wait` default `"true"` waits up to `timeoutMs` (default 60000, clamped 0–180000; `0` returns at once). **Send `timeoutMs` ≤ 25000** (or `wait: "false"`) and poll `get_run` afterwards: the MCP server gives every downstream call 30 s, so a longer wait ends in `downstream call failed: portal_unreachable` although the run was created and keeps going (verified live).
-- `version` only picks the config-item version used for the pre-run decisions; it **never changes what runs**. A non-integer returns 500.
-- `max_steps` overrides `cfg_data.max_steps` for this run (default 200). Every other body key is ignored: **manual runs get no trigger payload**, so `${trigger_data.…}` is empty.
-- Disabled workflows still run.
-
-| Result (HTTP 200 unless stated) | Envelope `status` | `data` / meaning | Next |
+| Key | Type | `create` | `update` |
 |---|---|---|---|
-| Started, or wait timed out | 202 | `{ execution_id, status: "running" }` | poll `get_run` with that id |
-| Finished, not success or no response | 202 | `{ execution_id, status: "complete", result, message }` | report `result`; on `error` read `get_run` |
-| Finished with `success` and a response step | the response's `statusCode` | `{ statusCode?, headers?, body? }` | report. ⚠️ Observed live (dev, 2026-10-26): manual runs with an `http` `response` step still returned the plain 202 row above |
-| Schedule-only workflow armed | 202 | `{ workflow_slug, scheduled: true, published_version, schedule_sync }`, `Schedule armed. …` | report; no run started |
-| Schedule-only, not published | 422, `error: true` | `meta.code` `NOT_PUBLISHED` | offer publish |
-| Not published (normal path) | HTTP **409** | `error_code` `NOT_PUBLISHED`, `Workflow is not published` | offer publish |
-| Concurrency cap | 429, `error: true` | `Concurrent execution limit reached` | wait for runs to finish, ask before retrying |
-| Recursion guard | 422, `error: true` | `meta.code` `RECURSION_DEPTH_EXCEEDED` / `SELF_OR_CYCLIC_CALL` | stop |
-| No such slug | HTTP 404 | `NOT_FOUND` | check the slug |
+| `slug` ! | string | `^[a-z][a-z0-9_-]{0,99}$` so it can be run (tool; the API stores up to 128, §6.2); unique across **all** config item types and never used before | the **current** slug (it can't change) |
+| `item_type` ! | string | exactly `workflow` | exactly `workflow` |
+| `cfg_data` ! | object | the configuration (below) | the **complete** configuration: it replaces the stored one, omitted keys are lost |
+| `name` | string ≤ 255 | absent or `""` → the slug | absent → unchanged; blank refused (409 `23502`) |
+| `description` | string ≤ 1000 or null | absent → `null` | absent → unchanged; `null`/`""` clears |
+| `full_path` | string ≤ 500 | absent or `""` → the slug | absent → unchanged; blank refused |
+| `enabled` | boolean or null | absent/`null` → `true` | boolean only; `false` turns the workflow off (P2) |
+| `parent_item_id` | uuid | not checked against items, not nullable | absent → unchanged; leave it out unless asked |
+| `area` | string[] | functional-area **codes** (P3); absent → `[]` | absent → unchanged; `[]` clears |
+| `acl_required` | boolean | only `false` (`true` refused) | a change needs ACL administration (§6.1) |
+| `version`, `id` | — | never send (`id` forbidden) | never send `version`; `id` may only equal `args.id` |
 
-A 500 while waiting (`…(<run id>): <reason>` or `Failed to fetch execution context`), or a tool error `downstream call failed: portal_unreachable` on `run`, happens **after** the run was created: it keeps going. Follow it with `list_runs` / `get_run`; never run again. The same `portal_unreachable` on a read is a slow Portal: wait a moment and read again (reads are safe to repeat).
+Send `acl_required` only on `create` or `update`, and only when the user asks (P3). Unknown keys in `data` are dropped silently (§6.1).
 
-**`retry_run`** (§10.4), permission `workflow-execution:run`. Creates a **new** run copying the original's trigger data and configuration (`retry_of_run_id`, `retry_count` + 1, `retry_reason` `Manual retry requested`); the original is unchanged. The new run is **not pinned to a publication**; ⚠️ whether the engine picks it up is deployment-dependent, and one never picked up stays `pending` and counts toward the cap. Returns the new execution: check it with `get_run`. Error: 500 `Failed to retry execution`. ⚠️ On the current engine a retry is **never** picked up (verified 2026-10-26 and 2026-10-28; it is created without a publication): don't offer `retry_run`; offer `run` instead, and `cancel_run` any retry already made. See `references/run-control.md`.
+**`cfg_data` keys** (all optional, §6.3): `triggers` (§6.5), `steps` (§6.4), `variables` (object copied into each run), `max_steps` (run step budget when a run sends none; default 200), `execution_limits` (`{ enabled?, max_queued_runs?, max_concurrent_runs? }`, integers ≥ 1 or null; the queue limit applies to webhook and schedule runs only, §6.6), `default_run_as_username` (P5), `run_as_id` (stored only, never applied to runs, §6.3.2: keep the stored value, never set it), `defaults` (its key pivotly\_connection\_slug is the fallback connection slug for Pivotly steps; how the engine applies it is not documented), `request_type`, `max_step_outputs`, `status` (editor keys, not read by the API). Other keys are stored unchanged.
 
-**`cancel_run`** (§10.5), permission `workflow-execution:cancel`. `pending` → canceled at once (`complete` / `canceled`); `processing` → `cancel_requested`, finished as canceled by the engine (timing not documented); already `complete` or `cancel_requested` → HTTP 200, envelope `status` 400, **`error: false`**, `data.error` `Execution is already terminal or not cancelable` (harmless; report it as "nothing to cancel"). **Always verify with `get_run`** before saying it stopped. ⚠️ On the current engine a run shows `pending` while it executes, so cancelling an executing run only marks the record: the run keeps going and ends `success` (verified 2026-10-28). `cancel_run` reliably stops only runs that never started (for example stuck retries). To stop an executing run, use the stop-switch pattern in `references/run-control.md`.
+**Saving rewrites (§8.5):** triggers are normalized (an entry without an `id` gets a uuid; absent or empty `triggers` with steps → one default manual trigger), schedule configs are rebuilt, and on steps whose connector starts with `pivotly_` the keys of `body`, `query`, `headers` and `path` that the operation's stored field list doesn't name are removed without notice (§6.4.2).
 
-### Test a step (⚠️ confirm)
+**Success:** `create` 201, `update` 200; `data` is the stored record in snake_case (`cfg_data`, `full_path`, `acl_required`, …); `meta` `{ action: "insert" | "update", id, slug, version, item_type, scheduleSync }`. `scheduleSync` is `{ upserted, deleted, skipped: [{ triggerId, reason, details? }] }` or `{ error }` (the save stands; saving again retries the sync) (§6.5.3).
 
-**`test_step`** (§10.6), permission `workflow:run`. Runs one step (nested ones too) from the **saved draft**, not the publication, so save first. No run is created and nothing is logged, but **side effects are real**. 30 s limit.
-- `input_data` (default `{}`) becomes the step's context, available as `${trigger_data.…}` and as top-level names. ⚠️ Engine-defined: when the step has `runAfter`, `input_data` is non-empty, has none of the dependency ids as keys, and the config refers to `<firstDependency>.data`, it is wrapped as `{ "<firstDependency>": { "data": <input_data> } }`, so a dependency's output can be pasted directly.
-- Returns `data` = the step's output (`{}` when none).
-- Errors: 404 `Workflow not found: <slug>` / `Step <step_id> not found in workflow <uuid>` (engine examples); 500 `Failed to execute step` (**the specific reason is not returned**; check config against `get_operation_schema`); 500 `Step execution timed out. …`; 503 `Workflow engine is unavailable` (tell the user; don't loop).
-- **404 with the bare message `not found`** (no slug or step named) for every slug and step means the engine's step-test route is unavailable in this environment (seen on dev, 2026-10-26; the Portal's step Test button fails the same way). Say step testing is unavailable here, don't retry, and offer the **sandbox run** in `references/run-control.md`: the step plus mocks of the steps it reads, as a separate `<slug>-steptest` workflow, so the real one is untouched.
+**Update facts (§8.6):** no version check, last write wins; an id that matches no item **creates** a workflow with that id (always take `id` from a read); a Configuration Transport lock refuses changes to `item_type`, `name`, `description`, `slug` or `cfg_data` (`CFG_ITEM_LOCKED`), while `enabled`, `full_path`, `parent_item_id`, `area` and `acl_required` still go through (P4).
 
-### Execute a catalog operation (⚠️ confirm)
+Example (`create`; the step names a connection slug the user picked, P9):
+```json
+{ "operation": "create", "args": { "data": {
+  "slug": "order-intake", "item_type": "workflow", "name": "Order intake",
+  "cfg_data": {
+    "triggers": [ { "id": "trg-new-order", "displayName": "New order", "type": "webhook", "enabled": true, "config": { "methods": ["POST"] } } ],
+    "steps": [ { "id": "notify", "displayName": "Notify", "connector": "email", "operation": "send", "config": { "connection": "<connection slug>" }, "runAfter": {} } ],
+    "max_steps": 50 } } } }
+```
+→ `data.version` 1, `meta.action` `insert`, `meta.scheduleSync` `{ "upserted": 0, "deleted": 0, "skipped": [] }`.
 
-**`execute_operation`** (§10.11), permission `workflow:view`. The platform's dropdown-population call: runs `operationName` of `connectorName` with the connection `connectionSlug` and `params`, 30 s limit, and returns the operation's result data. It **executes for real**. ⚠️ Whether the engine handles it is engine-defined: an engine error ends in 404 (`<engine text> not found`, `Operation execution failed (<status>) not found`) or 500 `Internal server error`; when every call fails this way, treat it as unavailable. `connectionSlug is required not found` means the slug was missing.
+### `validate_schema`
 
-## Not available through this tool
+Read-only, writes nothing, needs no confirmation, crosses no stage. Use it only if the live tool's `operation` enum lists it; if it isn't there, or a call is refused because `operation` doesn't accept it, skip every validation step for the rest of the conversation (that is not a payload problem).
+- Inputs: `validate_schema_as` `"create"` | `"update"` and **exactly** the `args` that operation will be sent.
+- Checks the tool's own save rules: field shapes, step checks S1–S4, trigger ids, `execution_limits`, `null` entries. Not checked: unpublished `area` codes, `default_run_as_username`, slug uniqueness, a lock (checked when Pivotly saves) and connectors, operations and step fields (checked only at run time) (tool listing).
+- **Passed:** the result starts `validation: passed`; show the card for the same `args`, optionally with one muted line from `not_checked`.
+- **Rejected:** an error listing each issue with its path (`operation "create": args.data.slug: …`). Don't show the card. Fix mechanical issues yourself (a missing `item_type`, your own type or shape mistake); a fix that changes a value the user gave or what they asked for is shown and asked first; values only the user knows are asked. Validate again; after 3 failed rounds, stop and report.
+- A pass never replaces the user's yes, and the save can still fail on the not-checked rules.
 
-- **Webhook triggering** (§10.14, §10.15): external systems call it with client credentials; there is no tool operation. You can author webhook triggers (cfg_data) and explain their behaviour, but never ask for or handle client ids or secrets.
-- **The live run event stream** (§10.7): not exposed. Follow runs by polling `get_run`.
-- Log export and clearing, connector installation, queue and job-schedule administration, and the AI authoring assistant are out of scope (§13).
+### `delete` (⚠️⚠️, P1)
 
-## cfg_data
+`{ "operation": "delete", "args": { "id": "<item id>" } }`, no body. Removes the item **and its current publication** at once: runs, schedules and webhooks can no longer start it. Kept: version history, earlier publication versions (so started runs keep their definition), run and job records, ACL grants; schedules are switched off at their next due time (§8.7, §6.5.3). **The slug can never be used again**, by any item type (409 `23505`). A second delete answers 404. Success `data` `{ id, item_type, slug, version }`, `message` `delete`. Refusals: `NOT_FOUND` (missing, or not visible to you), `ACCESS_DENIED` (needs `workflow.delete`), `CFG_ITEM_LOCKED` (the lock must be overridden first). Only through the workflow "Delete (permanent)" below.
 
-No schema validates `cfg_data`; it must be a JSON object. Unknown keys are stored and published unchanged (§6.3).
+### `publish`
 
-| Key | Type | Notes |
+`{ "operation": "publish", "args": { "slug": "order-intake" } }` (§9.1). Freezes the stored draft `cfg_data` as is (content not validated; one with `enabled` `false` can be published) as the next publication version, copying `acl_required` and `area`, and resolves `default_run_as_username` against you. It becomes current at once; started runs keep their version. Every call makes a new version. Success `data` `{ workflow_slug, version, workflow_pub_c_id }`, `message` `Workflow published`. Refusals: `WF_NOT_FOUND` (404), `ACCESS_DENIED`, the `RUN_AS_USERNAME_*` and `RUN_AS_*` codes (P5). Verify with `get_publication` (its `workflow_pub_id` equals `workflow_pub_c_id`).
+
+### Runs
+
+- **`run`** (§10.1) starts a run of the **current publication**. `wait` `"true"` (default; a boolean is sent as text) waits up to `timeoutMs` (0–180000, default 60000); any other value returns at once. `version` reads a draft version only for the schedule-only check and the `max_steps` fallback: it never chooses what runs. `max_steps`: positive integer step budget. `_meta.callChain` feeds the recursion guards; leave it out. A manual run carries **no trigger data** (§6.7). You start the run; it acts as the publication's default account when it has one, else as you; there is no `run_as_id` (§10.1, tool listing, P5). A manual run is refused while 3 runs of the workflow (server default) are pending or processing (§6.6, §10.1). Every answer is HTTP 200 (§4.3):
+
+| Case | Envelope `status` | `data` |
 |---|---|---|
-| `steps` | Step[] | The graph. Structural checks only. |
-| `triggers` | Trigger[] | Entry points. Absent or empty with non-empty `steps`: replaced on create/update by one manual trigger `{ id: <uuid>, displayName: "Manual", type: "manual", enabled: true, config: { type: "manual" } }`. |
-| `variables` | object | Copied onto each new run (`{}` when absent). ⚠️ Whether runs put them in expression scope is engine-defined; the step test does not. |
-| `max_steps` | integer > 0 | Step budget, default 200; other values ignored at run time |
-| `execution_limits` | object | `{ enabled?: boolean, max_queued_runs?: integer ≥ 1 \| null, max_concurrent_runs?: integer ≥ 1 \| null }`. With `enabled: true` and `max_queued_runs` N, a webhook run is **skipped** (result `skipped`, `MAX_QUEUED_EXCEEDED`) while N runs are `pending`. ⚠️ Enforcement of `max_concurrent_runs` is not determinable. |
-| `defaults` | object | Workflow-level step defaults, e.g. `{ "pivotly_connection_slug": "pivotly-connection" }`: `defaults.pivotly_connection_slug` names the Pivotly connection used by Pivotly connector steps that name none. Not validated. |
-| `parent_workflow_id` | string | Stored only |
+| `wait` not true | 202 | `{ execution_id, status: "running" }` |
+| finished with `success` and a recorded response | its `statusCode` (default 200) | the recorded response (engine-defined; when one is recorded is not documented) |
+| finished otherwise, or `success` without a response | 202 | `{ execution_id, status: "complete", result, message }` |
+| still running at `timeoutMs` | 202 | `{ execution_id, status: "running" }` |
+| schedule-only workflow (all triggers schedules): armed, no run | 202 | `{ workflow_slug, scheduled: true, published_version, schedule_sync }` |
+| refused: not published (schedule-only), recursion, concurrency | 422 / 429, `error: true` | `meta.code` `NOT_PUBLISHED`, `RECURSION_DEPTH_EXCEEDED`, `SELF_OR_CYCLIC_CALL`; message `Concurrent execution limit reached` |
 
-**Structural checks at save** (top-level steps only; nested steps are not checked), first failure wins: S1 unique trigger ids (missing ids generated); S2 unique step ids; S3 every `runAfter` key is a top-level step id; S4 no `runAfter` cycle; S5 no inline `client_id` / `client_secret` (or `oauth.client_id` / `oauth.client_secret`) in Pivotly-executor steps; S6 `execution_limits` shape. **Check these yourself before the card.**
+  Real HTTP errors: 409 `NOT_PUBLISHED` (no current publication, or restricted without a `view` grant), 403 `ACCESS_DENIED` (restricted, no `execute` grant), 404 `NOT_FOUND`.
+- **`list_runs`** (§10.2): `data` `{ executions: [Execution], total, page, limit }`, newest first. Execution: `id`, `workflow_id`, `status` (`pending`, `processing`, `cancel_requested`, `complete`), `result` (`not_set`, `success`, `warning`, `error`, `skipped`, `cleared`, `canceled`, `not_found`), `error_message`, `started_at`, `ended_at`, `requested_to_start_at`, `workflow_version` (here the draft version the publication came from), `created_by_identity`, `run_as_identity`, `effective_run_as_id`, `duration`; payloads are `null` in the list.
+- **`get_run`** (§10.3): the Execution with `trigger_data`, `config`, `metadata`, `result_data`, plus `workflow_version` (the **publication** version it ran), `snapshot` (the published `cfg_data` it ran), `definition`, and `step_logs`: a tree of `{ step_id, step_name, step_type (trigger | action | loop | condition | switch), status (pending | running | complete), result, started_at, ended_at, duration, result_data, result_meta_data, connector_request }`; loops add `iterations[].steps` and `summary { iterations_count, total_items, terminated_by }`, conditions and switches add `evaluated_branch` and `branches` (only the evaluated one holds steps). A failed step's reason is in `result_meta_data.error_message` (P8).
+- **`get_run_logs`** (§10.12): `{ memoryLogs: [] (always empty), stepLogs: [...] }`, top-level steps only (loop-inner steps left out); an unknown id gives empty arrays. Prefer `get_run`'s tree.
+- **`retry_run`** (§10.4): a new run of the current publication with the original run's input; not linked to the original; no concurrency limit. Observed 2026-10-28: the new run stays `pending` forever, so offer `run` instead and `cancel_run` a retry already made (P8).
+- **`cancel_run`** (§10.5): a `pending` run is marked `cancel_requested`, then `complete` / `canceled`; a `processing` run is marked `cancel_requested`. Already terminal: HTTP 200 with envelope 400 and `data.error` `Execution is already terminal or not cancelable`. Observed: an executing run stays `pending`, the cancel only marks the record and the run ends `success` anyway; it reliably stops only runs that never started (P8, `references/run-control.md`).
 
-**Other save rewrites:** schedule trigger configs are normalized (below); for a step whose `connector` starts with `pivotly_` and has an `operation`, keys under `config.body`, `config.query`, `config.headers`, `config.path` that the operation does not declare there are removed.
+### Connector catalog
 
-### Step (§6.4)
+- **`list_connectors`** (§10.7): active connectors sorted by `name`: `{ name, displayName, description (always ""), status, executorType, authType, authTypes, configs }`. `authType` doesn't reflect OAuth; `authTypes` does.
+- **`get_connector`** (§10.11): the connector plus `operations: [{ name, displayName, description, config, schema }]`.
+- **`get_operation`** (§10.9): one operation; `config` = `schema` = `{ fields, output_schema, error_code_slugs }`.
+- **`get_operation_schema`** (§10.8): `{ fields: [...], requiredGroups? }`; each field `{ connector_name, field_slug, semantic_type, runtime_schema (e.g. required, location), source (source.location), ui_schema (order, label, advanced), is_active, … }`. `requiredGroups`: at least one field per group must be filled. Not found: 404 `Operation not found`.
+- **`execute_operation`** (§10.10, ⚠️): runs one operation through the engine with the saved connection `connectionSlug` and `params` (default `{}`), outside any workflow, for real, within 30 s. `data` is the engine's `data` member (shape not documented). Every engine refusal arrives as **404** with the engine's text; an unreachable engine as 500.
 
-| Key | Req | Notes |
-|---|---|---|
-| `id` | ! | Unique among top-level steps; used in `runAfter`, `${<id>…}` and logs. Not a reserved name (below). |
-| `displayName` | ? | Label |
-| `connector` | ! | Catalog connector `name`. Unknown names fail only at run time (`Connector '<name>' not found`). |
-| `operation` | ! | Catalog operation `name`; unknown names fail only at run time |
-| `config` | ? | Operation inputs, placed by location (below); also `config.onError` (`stop` ends the run on failure; anything else, `retry` included, continues) and `config.connection`: `{ slug, connectionId? }` or the slug as a plain string (both verified live; the Portal stores the string). With neither, Pivotly steps use `cfg_data.defaults.pivotly_connection_slug` (verified live). |
-| `runAfter` | ? | Object: upstream step id → allowed statuses. Absent or `{}`: first wave. |
-| `actions` | ? | `logic` `condition`: true branch; `foreach` / `do_while`: loop body |
-| `else` | ? | `{ actions: Step[] }`: `condition` false branch |
-| `cases` / `default` | ? | `switch`: `[{ case, actions }]` / `{ actions }` |
-| `position`, `triggeredBy` | ? | Editor only |
+### `test_step` (⚠️, P6)
 
-`step_id`, `connector_slug`, `operation_slug`, `connection_slug`, `errorStrategy` and `retryPolicy` have **no effect**; never use them.
+Runs one step on the engine with a test context (§10.15). Nothing is stored and it is not in run history, but the step's outside call is **real** (an email is sent, a record is written). `args`: `slug`!; `step`! `{ connector!, operation!, id?, connection? (slug or null), config? }` plus kept keys such as `cases`, `else`, `default`; `payload` (the Portal's Test Input box: trigger test data under `trigger_data`, earlier steps' sample outputs under their ids); `input_data` (trigger data); `steps` (earlier steps' outputs by id; not `cfg_data.steps`); `variables`; `item`; `index` (≥ 0); `timeout_s` (> 0, ≤ 300; Pivotly uses 60 when absent, so always send one below 25). The Portal sends the step without its nested child steps; triggers can't be tested. The members of the engine's answer are not documented; read it for the outcome, since any engine success is HTTP 200 even if the step failed inside. `engine_request` is `{ method, url: "[redacted]", status, duration_ms }` (in `meta.engine_request` on engine errors; `status` `null` when no answer came). Errors: 400 (the engine's `detail`: the step can't run as sent), 502 (engine refused), 503 `The step hook is not configured…` / `…is unavailable…`, 504 `…did not answer within…`.
 
-**Where field values go in `config`** (§6.4.1), from `get_operation_schema`: a field's location is `source.location` if present, else `runtime_schema.location`. Location `path` or `query` → `config.<location>.<field_slug>`. Any other location: if two or more fields share it → `config.<location>.<field_slug>`; if only one has it → flat at `config.<location>`. No location → `config.<field_slug>`. Expressions are allowed where `runtime_schema.expression_allowed` is `true`. Required fields (`runtime_schema.required`) and `requiredGroups` are **not checked at save**; check them yourself.
+## Steps
 
-**Per-connector detail: read `references/connectors.md`** before building or fixing a step. It gives the connection to look up for each connector, where dropdown values come from (domains, systems, data views, prompts, reports, scripts, workflows), the `config` placements and `${<id>}` output shapes that live runs confirmed for every connector (or marks them catalog only), the options that behave differently from their labels (`http` `timeout`, `retries`, `contentType`, `pivotly_data` `record_status`, `latency`), the operations that are broken (`switch`, `pivotly_ingest` `create_ingest_batch`, `pivotly_transactions` get by id, script parameters), database parameter syntax, and what each step `error_message` means.
+Build every step from the catalog, never from memory (§10.7–§10.11); `references/connectors.md` says what live runs confirmed for each connector.
 
-**Step output** (`${<id>}` and `get_run` `result_data.output`) is the operation's output **itself**, never wrapped in `data` or `body` (an `http` `request` step's output is the response body). The catalog `output_schema` is usually just `{"type":"object"}` and is wrong for `http` `request`; take shapes from `references/connectors.md` or from a run's `get_run`.
+1. `list_connectors` → pick the connector by `name`. 2. `get_connector` (or `get_operation_schema`) → the operation and its fields, `runtime_schema.required` and `requiredGroups`. 3. Fill each field as below; ask the user for values only they know. 4. Find the connection (P9).
 
-**`runAfter` statuses** (§6.4.2): any step `Succeeded` / `Failed`; `condition` `true` / `false`; `switch` a `case` value or `default`; `foreach` `completed`; `do_while` `condition_false` / `max_iterations`. A step runs once every key has one of its statuses; ready steps run concurrently, wave by wave. A step whose dependencies can never be met **never runs and is not logged**. ⚠️ Engine-defined.
+**Step object (§6.4):** `id` (unique among top-level steps; referenced by `runAfter`), `displayName`, `connector`, `operation`, `config` (or `configs`), `runAfter` (`{ "<step id>": [...] }`: keys are the steps that must finish first; the values aren't validated), nested `actions`, `else.actions`, `cases[].actions`, `default.actions` (loop, condition and switch steps; not checked at save), `executor_type`. Save checks on top-level steps only: **S1** duplicate `id`, **S2** a `runAfter` key that isn't a top-level step id, **S3** a `runAfter` cycle, **S4** inline `client_id` / `client_secret` on a Pivotly executor family; a `null` entry gives 500.
 
-⚠️ **Observed live (dev, 2026-10-26), contradicting the reference; recheck before relying on them:**
-- **Only the first start step runs.** Of the top-level steps with an empty or absent `runAfter`, only the first in `steps[]` runs, plus the steps chained after it. Every other start step is skipped **silently** (not logged; the run still ends `success`), with or without `triggeredBy`. Give every workflow **exactly one** start step and chain everything else from it with `runAfter`. For work that should run side by side (independent branches, several integrations), nest it as sibling steps in the `actions` of one always-true `condition` (`"expression": "${True}"`): nested siblings all run, a failing one doesn't stop the others, and nested `runAfter` between siblings works (verified live).
-- **`switch` never routes.** `evaluated_branch` stays `null` and no case or default step runs, whichever shape (`cases` on the step, in `config`, or both). Use a chain of `condition` steps instead.
-- **Branch statuses are not enforced.** Steps gated on `condition` `true` / `false` or on a `switch` case / `default` all ran regardless. Put branch work **inside** `actions` / `else.actions` (that routing works) rather than gating top-level steps on `true` / `false`.
-- **`Failed` gating does not fire.** After a step failed, neither its `["Failed"]` nor its `["Succeeded"]` dependents ran. Don't design error-handling paths with `runAfter`; `config.onError: "stop"` does end the run with `result` `error`.
-- `foreach` reports `completed` even when its body failed (`result` `error` on the loop step, `loop body failed in N step(s)`); dependents gated on `completed` still run.
+### Where field values go
 
-**`logic` operations:** `condition`, `switch`, `foreach`, `do_while` (no `parallel`). `foreach` iterations: `maxIterations` or 10,000 at most; `do_while`: default 1,000, max 10,000.
+The editor stores each catalog field at `config.<location>.<field_slug>`, where `location` is the field's `source.location`, else its `runtime_schema.location`; a `header` location is written `headers`. `azure_blob` steps keep `url`, `method` and `body` as top-level `config` keys and put header locations in `config.headers`. A step's connection goes in `config.connection` as a slug string (the schedule trigger editor writes `{ "slug": "<slug>" }`) (§6.4.1). Where the two locations disagree, follow `references/connectors.md`.
+
+**Graph rules observed live (P7, dev 2026-10-26; recheck before relying on them):**
+- Only the first top-level step with an empty or absent `runAfter` runs; other start steps are skipped silently. Give every workflow **exactly one start step**; for work side by side, nest it as siblings in the `actions` of one always-true `condition` (`"expression": "${True}"`).
+- `switch` never routes: use a chain of `condition` steps.
+- Branch statuses aren't enforced: put branch work inside `actions` / `else.actions`, not in top-level steps gated on `true` / `false`.
+- `Failed` gating doesn't fire: use `config.onError: "stop"`; only `stop` ends a run on failure (`retry` acts like continue).
+- `foreach` reports `completed` even when its body failed.
+- Expressions use Python semantics with JS-style helpers (`str()`, `len()`, `'a' if x else 'b'`, `.toUpperCase()`; no `a ? b : c`, no `'n=' + 3`, no `sum()`); `${var.<name>}` works; object outputs need `steps['<id>']` inside an evaluated expression; `@{…}` is accepted; quoted `true` / `false` become `True` / `False`; an empty-list result comes back as `None`. The API documents no expression syntax (§6.7).
+- The `http` `response` operation sends `${…}` in `body` unresolved. Author `response`, never the removed `webhook_response`; offer to switch a step that still names it, as an `update` (P10).
+- Parameters don't reach a script started from a Pivotly script step; data access is checked per `system` (P7).
+
+**No credentials (P9, §6.4 S4):** a Pivotly step uses a connection on the step or the workflow default in `defaults`; other steps use a connection or `${secret:<slug>}`.
 
 ### Triggers (§6.5)
 
-`{ id?, type (manual | webhook | schedule), displayName?, enabled?, config?, position? }`. A workflow whose triggers are **all** schedules, with at least one not `enabled: false`, is **schedule-only**: `run` arms it instead of running.
-- **manual:** `config: { "type": "manual" }`.
-- **webhook** (read from the **saved draft**): `config.methods` (or `http_methods`, `method`; string or array, case-insensitive, from `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`; none valid → all six), `responseMode` (`last_node`: reply with the run's final output), `responseCode` (default 200), `responseHeaders`, `responseContentType`, `responseData` (`none`: empty body). The trigger must be `enabled` to match; a disabled workflow refuses webhooks.
-- **schedule:** send either `interval` (≥ 1) + `frequency` (`seconds`, `minutes`, `hours`, `days`, `weeks`, `months`) or `cron_expression` (6 fields with seconds, or 5); `interval` + `frequency` wins. Also `timeZone` / `timezone` (default `UTC`), `startDateTime` / `start_date`, `endDateTime` / `end_date` (must be later than now and the start), `max_executions`, `retry_policy { max_retries?, retry_delay? }`, `connection`. `enabled: false` disables the schedule.
-  - Stored normalized: `{ type: "schedule", cron_expression, timezone, start_date?, end_date?, max_executions?, retry_policy?, connection?, interval?, frequency? }`; other keys dropped. Cron from interval N: seconds `*/N * * * * *`; minutes `0 */N * * * *`; hours `0 0 */N * * *`; days `0 0 0 */N * *`; weeks `0 0 0 * * <weekday of start>` (N ignored); months `0 0 0 <day of start> */N *` (weekday and day from the start date in the **server's** time zone).
-  - Normalization never fails a save: on bad input the config is kept **as sent** and may then be skipped by the sync.
-  - After every save, `meta.scheduleSync` `{ upserted, deleted, skipped[{ triggerId, reason, details }] }` reports the scheduler sync. `reason` `missing_cron` (no usable cron) or `invalid_cron` (does not parse, or fires more often than every 10 s). `{ error }` means the sync failed but the save succeeded. **Always report skipped schedules.** A config that failed normalization (for example an `endDateTime` in the past) is kept as sent and then shows up as `missing_cron`: name the real cause. Setting a schedule trigger to `enabled: false` still reports it under `upserted`; to stop a schedule, save `enabled: false`, then publish (its own card), and confirm with `list_runs` after the next fire time. Verified live: an armed `interval` 15 `minutes` schedule fired on the quarter hour and ran the publication. ⚠️ Whether the scheduler starts runs before a publication exists is not determinable; scheduled runs need a publication.
-
-### Expressions (§6.7)
-
-String values in step `config` may embed `${…}`, resolved when the step executes:
-- `${<stepId>}` / `${<stepId>.a.b[0].c}`: a prior step's output (type preserved when the whole value is one reference).
-- `${trigger_data.<path>}`: the webhook payload (`method`, `content_type`, `headers`, `body`, `query`, `path`, `path_segments`, `timestamp`, `auth_context`); empty on manual runs.
-- `${item}`, `${item.<path>}`, `${index}`: current element and 0-based index in `foreach` / `do_while`.
-- `${secret:<slug>}`: a vault secret, never logged.
-- Anything else is evaluated (operators, comparisons, property access) with `item`, `index`, `steps` (all outputs by step id) and primitive outputs in scope; use `steps["<id>"]` for object outputs or ids with `-`.
-- Not supported: `${trigger.<field>}`. Max 10,000 characters. **A failed expression is not an error**: the literal `${…}` text is passed on. ⚠️ These are the step-test engine's semantics; queued runs may differ by deployment.
-
-**What queued runs actually evaluate** (verified live on dev, 2026-10-26; this supersedes the reference where they differ):
-- **Python semantics, with JS-style helpers.** Works: `str(x)`, `len(x)`, `'hi' if a > b else 'lo'`, `a and b`, `'abc'.upper()`, plus `.toUpperCase()`, `.toLowerCase()`, `.replaceAll()`, `.startsWith()`, `.split()`, `.length`. Fails: `a ? b : c` (`invalid syntax`), `'n=' + 3` (`can only concatenate str (not "int") to str`): wrap numbers in `str()`. Only some functions are allowed: `sum(...)` fails with `Function 'sum' not defined`; aggregate in the source query instead. An expression whose result is an empty list (`${[]}`) comes back as `None`, so `foreach` over it fails; a step output that is `[]` loops 0 times.
-- **`${var.<name>}` works** (the reference says it doesn't): it reads `cfg_data.variables` and values set by `variable` steps. `${<initialize-step-id>.<name>}` reads the same value. A bare `${<name>}` is `null`.
-- **Object outputs are not in scope by bare id** inside an evaluated expression (`len(read_rows)` → `'read_rows' is not defined`): use `steps['read_rows']`, e.g. `${len(steps['read_rows'])}`, `${steps['read_rows'][0]['title']}`. Plain path references work only with dots and no leading index: `${read_rows}`, `${fetch_order.customer.name}`; `${read_rows[0]}` and `${read_rows.0.title}` don't resolve.
-- `@{<expression>}` is accepted like `${…}`. `${a} and ${b}` inside longer text is interpolated (`Total: ${var.n} units`).
-- ⚠️ **String literals containing `true` / `false` are rewritten** to `True` / `False` (`${'true story'}` → `True story`). Avoid those words inside quoted strings in expressions.
-- ⚠️ **`http` `response` doesn't resolve any `${…}`** in `body` (object, whole reference or `steps[...]`): it is sent literally. Build the value in a `compose` step if you need it elsewhere, and tell the user a response body can't carry run data here.
-
-**Reserved names** (never step ids): `item`, `index`, `steps`, `trigger_data`, `true`, `false`, `null`, `undefined`, `NaN`, `Infinity`, `Math`, `Date`, `JSON`, `Array`, `Object`, `String`, `Number`, `Boolean`, `console`, `process`, `require`, `module`, `eval`, `Function`. Saving does not reject them.
-
-**Example `cfg_data`** (§6.8 shape):
-```json
-{
-  "triggers": [
-    { "id": "t-manual", "displayName": "Manual", "type": "manual", "enabled": true, "config": { "type": "manual" } },
-    { "id": "t-hook", "displayName": "Order webhook", "type": "webhook", "enabled": true,
-      "config": { "methods": ["POST"], "responseMode": "last_node", "responseCode": 200 } }
-  ],
-  "variables": { "region": "emea" },
-  "max_steps": 200,
-  "defaults": { "pivotly_connection_slug": "conn-pivotly-ops" },
-  "steps": [
-    { "id": "load_orders", "displayName": "Load open orders", "connector": "pivotly_data", "operation": "read",
-      "config": { "connection": "conn-pivotly-ops", "domain": "order", "system": "erp",
-                  "filters": { "status": "open" }, "limit": 100 },
-      "runAfter": {} },
-    { "id": "is_express", "displayName": "Express order?", "connector": "logic", "operation": "condition",
-      "config": { "condition": "${trigger_data.body.express}" },
-      "runAfter": { "load_orders": ["Succeeded"] },
-      "actions": [ { "id": "notify", "connector": "http", "operation": "request",
-                     "config": { "url": "https://hooks.example.com/orders", "method": "POST", "body": "${load_orders}" } } ],
-      "else": { "actions": [] } }
-  ]
-}
-```
-A schedule trigger looks like `{ "id": "t-nightly", "type": "schedule", "enabled": true, "config": { "cron_expression": "0 0 2 * * *", "timeZone": "Europe/Berlin" } }`. Field placement in `config` above follows the doc's example; confirm each field's location with `get_operation_schema` before saving. `conn-pivotly-ops` is a placeholder: use a slug from `config-item_connection` `list_by_connector` (`connectorName` `pivotly`). The example has one start step (`load_orders`) with the branch work nested in `actions`, the shape that runs reliably (see the observed-behavior notes under Step).
+- Trigger object: `id`, `type` (`manual` | `webhook` | `schedule`), `enabled`, `displayName`, `description`, `config`. Duplicate ids are refused (`Duplicate trigger ID: <id>`). On update keep the stored trigger ids: a schedule trigger with a new id creates a new schedule, and a removed id stops firing (§6.5.3).
+- **Webhook:** `config.methods` (or `http_methods`, `method`), from `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` (none set: all six); the first enabled webhook trigger matching the method is used. Response settings `responseMode` (`last_node`), `responseCode`, `responseHeaders`, `responseContentType`, `responseData` (`none`); signature check `config.verifier` `{ provider: bamboohr | intercom | mailchimp, secret_slug }` (§6.5.2). Outside callers use the webhook route, which this tool doesn't call.
+- **Schedule:** `config` keeps only `type`, `cron_expression` (5 or 6 fields), `timezone` (from `timeZone` or `timezone`, default `UTC`), `start_date` / `end_date` (from `startDateTime` / `endDateTime`), `max_executions`, `retry_policy`, `connection`, `run_as_id` (keep as stored, P5), and `interval` (≥ 1) + `frequency` (`seconds`, `minutes`, `hours`, `days`, `weeks`, `months`), converted to a cron. A failed rebuild saves the trigger as sent, with no error. The sync skips a trigger with `missing_cron`, `invalid_cron` (unparsable, or firing more often than every 10 s) or `invalid_run_as_id`, listed in `meta.scheduleSync.skipped`. A fire runs the publication current then (§6.5.3).
 
 ## Shared mechanics
 
-- **Envelope** (§4): success `{ data, meta, status, error: false, message?, pagination? }`; error `{ data: null, meta, status, error: true, message, details?, error_code? }`. Request-validation 400s list issues in `details[] { field, message, code }`; two or more issues read `Schema validation error`. The 403 is a raw `{ "error": … }` body.
-- **Envelope status vs HTTP status** (§4.4): `run` returns HTTP 200 for 202 (started / finished / armed), 422 (recursion, schedule-only not published) and 429 (cap); `cancel_run` returns HTTP 200 with envelope 400 and `error: false` for a no-op. Always branch on `status` and `error` in the body.
-- **Key styles** (§6.1): read operations (`get_by_slug`, `get`, `list`) return **camelCase** (`itemType`, `cfgData`, `fullPath`, `isDeleted`, `createdAt`); writes take and return **snake_case** (`item_type`, `cfg_data`, `full_path`). When building `update` from a read, map `cfgData` → `data.cfg_data`, `fullPath` → `data.full_path`, `itemType` → `data.item_type`; reads always show `parentItemId` as `null`, so never copy it. List and run args are camelCase (`pageSize`, `timeoutMs`, `executionId`) while run payloads are snake_case (`execution_id`, `step_logs`); keep each as written.
-- **Pagination** (§5): `list` 0-based `page` + `pageSize`, `fetchType: "list"` for all rows; `list_runs` 1-based `page` + `limit` with totals in `data`; catalog unpaginated.
-- **`sortModel` / `filterModel`** (`list`): JSON strings. `sortModel` `[{"field":"modifiedAt","sort":"desc"}]` (default `createdAt` descending). `filterModel` is an items array or `{ items, logicOperator, quickFilterValues, quickFilterLogicOperator }`, items `{ field, operator, value? }`, operators `contains`, `doesNotContain`, `equals`, `doesNotEqual`, `startsWith`, `endsWith`, `isEmpty`, `isNotEmpty`, `is`, `not`, `isAnyOf`, `=`, `!=`, `>`, `>=`, `<`, `<=`, `after`, `before`, `onOrAfter`, `onOrBefore`. Fields are camelCase row keys. **Malformed or unknown values are ignored silently**, so check that results actually narrowed.
-- **Run `status`** (§7.1): `pending`, `processing`, `cancel_requested`, `complete` (also `not_set`, `staged`, `preprocessing`). **Run `result`** (§7.2): `not_set`, `success`, `warning`, `error`, `skipped`, `cleared`, `canceled`, `not_found`. `complete` says nothing about success: read `result`.
-- **Limits** (§7.5): run deadline 30 min; concurrent runs per workflow default 3; nested workflow calls depth default 5; step test 30 s; minimum schedule interval 10 s.
-- **Connectors** (§7.3 lists 35; dev had 41 on 2026-10-28; the catalog is authoritative): `compose`, `cosential`, `email`, `excel_business`, `google_drive`, `google_sheets`, `http`, `hubspot`, `jira`, `logic`, `mysql`, `onedrive`, `oracle`, `outlook_personal`, `outlook_work`, `postgres`, `procore`, `salesforce`, `sharepoint`, `slack`, `sqlserver`, `syteline`, `teams`, `variable`, `workday`, `zoho_crm`, and 15 Pivotly connectors: `pivotly_data`, `pivotly_data_view`, `pivotly_egress`, `pivotly_files`, `pivotly_iam`, `pivotly_ingest`, `pivotly_jobs`, `pivotly_knowledge`, `pivotly_prompt`, `pivotly_report`, `pivotly_script`, `pivotly_transactions`, `pivotly_variables`, `pivotly_workers`, `pivotly_workflow`.
+- **Envelope (§4):** success `{ data, meta, status, error: false, message?, pagination? }`; error `{ data: null, meta, status, error: true, message, error_code?, details? }`. Request-validation `details` is `[{ field, message, code }]` with `invalid_type`, `too_small`, `too_big`, `invalid_format`, `invalid_value` (§4.5, §11.2). A five-character class code in `error_code` maps by class: `22` → 400, `23`/`40` → 409, `42501` → 403 (§4.6). Some codes are embedded in `message` as `Code: <CODE>` (`FA_NOT_PUBLISHED`, `ACL_MANAGE_GRANT_REQUIRED`).
+- **Read the body, not only the status:** `run` and `cancel_run` answer HTTP 200 with another envelope `status` (202, 400, 422, 429) (§4.3).
+- **Mixed case styles, reproduced as the API spells them:** item reads use camelCase (`cfgData`, `fullPath`, `aclRequired`, `parentItemId`); save requests and responses use snake_case (`cfg_data`, `full_path`, `acl_required`); `list` and `run` arguments are camelCase (`fetchType`, `pageSize`, `slugContains`, `timeoutMs`) next to snake_case `max_steps`; the catalog mixes `displayName`, `executorType` with `field_slug`, `semantic_type`. To update from a read, send `cfgData` as `data.cfg_data` with its inner keys unchanged.
+- **Paging:** `list` 0-based (`pagination.total_records`); `list_runs` 1-based (`data.total`).
 
 ## Workflows
 
-**Get a workflow ready to run (setup checklist)**
+### Setup checklist (P9)
+Before the first run, and when a run fails on access, sign-in or a connection, check with reads, one item at a time: every connection a step names (`config-item_connection` `get_connection`); each Pivotly data step's `system` (`config-item_system` `get_by_slug`); the data access in that system; each script a step runs (`config-item_script` `get_by_slug`); script steps needing no parameters (P7); published and enabled (`get_publication`, `enabled`). The user or their admin makes the changes; guide them with `references/access-troubleshooting.md`.
 
-Run this before the first run of a new workflow, and whenever a run fails on access, sign-in or a connection. Most of it is Portal setup that needs an admin and touches sensitive settings, so the agent checks with reads, and the user (or their admin) makes the changes, one step at a time. Use plain words and the Portal's button names; never ask for a secret's value. Fixes for each item, in plain language, are in `references/access-troubleshooting.md`.
+### Find and read
+1. Slug known → `get_by_slug`; else `list` with `search` or `slugContains` (or `fetchType: "list"`), then `get_by_slug`.
+2. `get_publication` → say what is live: publication `version`, `published_at`, and whether the draft `version` is newer than `source_cfg_version`.
+3. Summarize in plain words (Review card vocabulary): starts, steps in order, enabled, folder, default account. Offer the next action the `access` block allows.
 
-| # | Check | Agent checks (reads) | If it's missing, the user does |
-|---|---|---|---|
-| 1 | Every connection a step names exists and reaches its system | `config-item_connection` `get_connection`; for databases, a `test_connection` step and its `connected` value | Create or reconnect it in the Portal; a database host must be reachable from the cloud, never `localhost` (playbooks E, F) |
-| 2 | Every Pivotly data step's `system` exists | `config-item_system` `get_by_slug` | Create the system, or use one that exists |
-| 3 | The workflow may read and write that data in that system | `system` `core` → normally allowed. Any other system → Pivotly data steps run as the shared **Workflow Engine** account, which needs a role in that system | Choose: use `core`, move the writes into a script (row 4), or have an admin give the Workflow Engine access, knowing every workflow gets it (playbook A) |
-| 4 | Each script a step runs can sign in and use its secret | Read the script's `client_id` and secret name; test-run it | Service account exists, its Client ID matches the script, its key is in the named secret, the secret is approved for that script, and the service account has data access in the script's system (playbooks B, C, D, A) |
-| 5 | Script steps need no parameters | The script doesn't call `declare_param` | Parameters don't reach scripts started from a workflow; keep values in the script or a domain record |
-| 6 | Published and enabled | `get_publication` | Publish (its own card) |
+### Build steps
+Follow "Steps": catalog reads, the location rule, one start step and the P7 branch rules, connections only from `config-item_connection` `list_by_connector` (with the field's `runtime_schema.connection_type` when set, `pivotly` for every Pivotly connector, else the step's connector name), the user's own naming, or an existing step (P9); no credentials. Dropdown values come from the tools `references/connectors.md` names.
 
-Then run once, read `get_run`, and if a step fails, match its `error_message` in `references/access-troubleshooting.md` and continue from that playbook.
+### Create a workflow
+1. Gather: slug (`^[a-z][a-z0-9_-]{0,99}$`, free), name, triggers, steps (Build steps).
+2. **Folder question (P3), once, unless the user named one:** the `area` codes other workflows already use (`list` with `fetchType: "list"`, most used first, at most 4), **No folder** (default) and "another folder" (find its code with `config-item_functional-area` `list_published`; match a display name or `fa-` slug to the area's `code`; never strip `fa-`; offer the list when nothing matches).
+3. Default Run As only if the user gives an exact service-account username (P5).
+4. Validate, only if the live tool lists `validate_schema` (otherwise go to step 5): `validate_schema` with `validate_schema_as: "create"` and the exact `create` args. Rejected → fix mechanical issues; ask before changing a value the user gave; validate again; after 3 rounds stop and report. Passed → step 5.
+5. ⚠️ Preview the same payload → Review card (render, then wait). A requested change → back to step 4.
+6. `create` with exactly that payload. Report `data.version` and every `meta.scheduleSync.skipped` entry. On error: report, propose a fix (Error table), back to step 4. Never retry unasked.
+7. **STOP.** The workflow is a draft and can't run yet (§8.5). Offer: Test a step, Publish.
 
-**Find and read a workflow**
-1. `list` with `search` (or `get_by_slug` when the slug is known). Several matches or none → ask.
-2. Show name, slug, `version`, `enabled`, steps (id · connector · operation · runs after) and triggers in plain words.
-3. `get_publication`: report "published as version {n} from saved version {source_cfg_version}", "saved changes since the last publish" when `version` > `source_cfg_version`, or "never published".
+### Update a workflow
+1. `get_by_slug` (or `get`) → `id`, `slug`, the complete `cfgData`.
+2. Apply only what the user asked to a copy of the stored `cfg_data` (keep trigger ids, steps and every other key); send `slug`, `item_type`, `cfg_data`, plus only the changed top-level fields.
+3. Validate, only if the live tool lists `validate_schema` (otherwise go to step 4): `validate_schema` with `validate_schema_as: "update"` and the exact `update` args. Rejected → fix or ask as in Create; after 3 rounds stop. Passed → step 4.
+4. ⚠️ Preview what changes, then the whole definition → Review card (render, then wait). A requested change → back to step 3.
+5. `update`. Report the new `version` and `meta.scheduleSync`. On `CFG_ITEM_LOCKED` see the Error table; never retry unasked.
+6. **STOP.** Runs still execute the current publication. Offer: Publish.
 
-**Build steps from the catalog** (reads only)
-1. `list_connectors` → pick the connector by `name` / `displayName` with the user.
-2. `get_connector` (`name`) → pick the operation.
-3. `get_operation_schema` → list required fields, `requiredGroups` and options; ask the user for values only they know (connection slug, domain, URL, …). Never invent field slugs.
-4. Place each value in `config` by the location rule; use expressions only where `expression_allowed` is `true`. Check the operation in `references/connectors.md`: its verified placement, its output shape (for the next step's references), and whether it is broken or only catalog-checked.
-5. Connection and dropdown values: look them up with the tools listed in `references/connectors.md` (Before any step); never type a slug from memory.
+### Test a step (P6)
+1. `get_by_slug` → take the step from the saved `cfgData` (or the user's unsaved change: say it isn't saved).
+2. Mock inputs: `payload` / `steps` / `item` from a realistic sample the user gives or a past run's `get_run` output.
+3. ⚠️ Preview the step, connector · operation, connection and `timeout_s`, warning "Really executes …" → Review card (render, then wait).
+4. `test_step` with `timeout_s` below 25. Report the outcome and `engine_request` `method`, `status`, `duration_ms` only. One card per call.
+5. 503, 504, a timeout or 404 on the route: don't loop; use the sandbox run in `references/run-control.md` (each of its saves, publish and run with its own card).
 
-**Create a workflow**
-1. Build `data` (`slug`, `item_type: "workflow"`, `name`, `description`, `cfg_data`) with steps from the catalog and connection slugs from `config-item_connection`. Check S1–S6 yourself, that no step id is reserved, and these two that the save does not enforce:
-   - **Exactly one start step.** Every other top-level step has a `runAfter` leading back to it (only the first start step runs; see Step).
-   - **No credentials anywhere.** No `client_id`, `client_secret`, `password`, token or API key in any step's `config`, nested steps included. The save refuses them only on steps that carry a Pivotly `executor_type`, which catalog-built steps never do. Use a connection or `${secret:<slug>}`.
-2. **Folder (optional, ask once).** Unless the user already named one, ask which folder (Functional Area) to file it in, as one short question with options: the `area` values other workflows already use (from `list` with `fetchType: "list"`, most used first, at most 4), **No folder** (default, files it under Unassigned), and "another folder" (the user types its name; use the `fa-…` slug). There is no tool that lists Functional Areas, so don't invent one; say only published folders are accepted and that an admin creates folders in the Portal. Skipped or unanswered → `area` left out.
-3. ⚠️ Preview → Review card (render, then wait). Show the folder in Identity ("Folder: fa-finance" or "Folder: none").
-4. `create` with exactly that payload. On error: report, propose a fix, new card. Never retry unasked. `FA_NOT_PUBLISHED` → that folder doesn't exist or isn't published: offer to save without a folder (new card) and to file it later.
-5. Report `id`, `version` 1, the folder, stored triggers (generated ids, default manual trigger) and every `meta.scheduleSync.skipped` entry. Say it is a draft that cannot run yet.
-6. Offer: "Test a step" and "Publish a workflow".
+### Publish a workflow
+1. `get_by_slug` + `get_publication` → the saved draft `version`, the current publication version, the triggers that will go live, the default account.
+2. ⚠️ Preview those saved facts, "Draft v{n} becomes publication v{m+1}", warning "Every later run executes this snapshot" → Review card (render, then wait).
+3. `publish`. On `RUN_AS_*` see P5; never retry unasked.
+4. Verify with `get_publication` (`version`, `source_cfg_version`, `published_at`) and report that, not the call's status.
+5. **STOP.** Offer: Run.
 
-**Update a workflow**
-1. `get` (or `get_by_slug`) in this conversation; keep its `id`, `slug`, `version` and full `cfgData`.
-2. Apply the change to the **complete** definition; keep untouched steps and triggers exactly. Check S1–S6, one start step and no credentials (as in Create).
-3. ⚠️ Preview the full payload (`args.id`, `data.slug` = stored, `item_type`, complete `cfg_data`, changes marked) → Review card (render, then wait).
-4. `update`. Report new `version` and `meta.scheduleSync`. Say runs still use the previous publication.
-5. Offer: "Test a step" and "Publish a workflow".
+### Run and follow (P8)
+1. `get_publication` → refuse early if `data` is `null` (offer Publish). Run the Setup checklist before a first run.
+2. ⚠️ Preview the publication version, `wait: false` (or `timeoutMs` ≤ 25000) and the step budget, warning "The steps really execute" → Review card (render, then wait).
+3. `run`. Envelope 202 `running` → keep `execution_id`. `downstream call failed: portal_unreachable` → the run started anyway: find it with `list_runs`; never run again for the same request (P8).
+4. Poll `get_run` until `status` is `complete`. While executing it stays `pending`; growing `step_logs` mean "running" (P8).
+5. Report `result`, each step's result, and for a failure `result_meta_data.error_message` explained with `references/connectors.md`. A step missing from `step_logs` never ran, even when `result` is `success`: name it (P7).
 
-**Test a step** (the draft must be saved first)
-1. Confirm the step exists in the saved `cfgData`; build `input_data` (for a dependent step, the upstream output you expect).
-2. ⚠️ Preview `slug`, `step_id`, `input_data`, the step's connector and operation, and that its calls really happen → Review card (render, then wait).
-3. `test_step`. Show the output. On `Failed to execute step`, compare the step's `config` with `get_operation_schema` (required fields, `requiredGroups`, locations) and propose a fix through "Update a workflow". On a bare `not found`, step testing is unavailable in this environment: switch to the sandbox run (`references/run-control.md`).
+### Run again, stop, or cancel (P8)
+- **Run again:** offer `run` (its own card), not `retry_run`: manual runs have no input, so `run` equals a retry; a webhook run's payload must be resent by the calling system. A `retry_run` already made sits `pending` and counts toward the limit: `cancel_run` it.
+- **Cancel:** `get_run`, then ⚠️ preview the run id and its status, warning "Reliably stops only a run that hasn't started" → Review card (render, then wait). Then `cancel_run`, and report the run's state from `get_run` afterwards.
+- **Stop an executing run:** `cancel_run` and turning the workflow off don't stop it; a run's deadline is 30 minutes after its start (§10.1; how the engine enforces it is not documented). For long or looping workflows, build the stop switch in `references/run-control.md` beforehand.
 
-**Publish a workflow**
-1. `get` and `get_publication`; show what will be published: saved `version`, steps, triggers, enabled state, and the current publication (or none).
-2. ⚠️ Review card for `publish` (render, then wait). Never publish as part of a save approval.
-3. `publish`. Then `get_publication` and report the active `version` and `source_cfg_version` (it must equal the saved `version` you showed).
-4. Offer: "Run a workflow".
+### Turn a workflow off or back on (P2)
+1. `get_by_slug` → the full `data`.
+2. ⚠️ Preview `enabled: false` (or `true`) with "Webhooks refuse new runs; `run` still works; the publication stays active" → Review card (render, then wait).
+3. `update` with `slug`, `item_type`, the complete `cfg_data` and `enabled`. Never call this "delete", and never delete to stop a workflow. To stop schedules, see Schedule.
 
-**Run a workflow and follow it**
-1. `get_publication`: no publication → stop and offer "Publish a workflow". Mention saved changes not yet published.
-2. ⚠️ Review card for `run` with `wait`, `timeoutMs` (≤ 25000) and any `max_steps` (render, then wait).
-3. `run` once. Interpret the envelope (table under `run`). Schedule-only → report the armed schedule and stop.
-4. `status` `running` → poll `get_run` with the `execution_id`, spacing calls, until `status` `complete` (runs end within 30 minutes). While it executes, `get_run` shows `status` `pending`: growing `step_logs` mean it is running, so say "running", not "waiting". Never call `run` again for the same request.
-5. Report `result`. On `error` / `warning`: show the failing `step_logs` entries (`step_id`, `result`, `result_meta_data.error_message`, looking inside `iterations[].steps` for loops) and, if useful, `get_run_logs`. Also compare the logged step ids with the definition: **a step missing from `step_logs` never ran** (an extra start step, an unmet `runAfter`, or a blocked self-call), even when `result` is `success`. Name those steps.
+### Schedule
+- **Add or change:** a schedule trigger (§6.5.3) → Update a workflow → report `meta.scheduleSync` (`upserted`, `skipped` reasons) → STOP → Publish a workflow (its own card).
+- **Stop (P2):** set that schedule trigger's `enabled: false` → Update (the save still reports it under `meta.scheduleSync` `upserted`) → STOP → Publish (its own card) → after the next fire time, confirm with `list_runs` that no new run started (verified on dev 2026-10-28).
+- On a schedule-only workflow `run` arms the schedules instead of running (`data.scheduled` true) (§10.1).
 
-**Run again, stop, or cancel a run** (details and the verified workarounds: `references/run-control.md`)
-1. `list_runs` / `get_run` to identify the run id and its current `status` / `result` / `step_logs`.
-2. **Run again** after a failure: offer `run` (its own card), not `retry_run`, which the current engine never picks up. For webhook runs, the payload must be resent by the calling system.
-3. **Stop an executing run:** `cancel_run` can't (it only marks the record). If the workflow has a stop switch, set its flag; otherwise tell the user the run will finish (at most 30 minutes) and offer to add a stop switch for next time.
-4. **Cancel a run that never started** (a stuck retry, or a run still without step logs): ⚠️ Review card for `cancel_run` → call once → confirm with `get_run`.
+### Delete (permanent) (P1)
+Only when the user asks to delete **this** workflow by name or slug.
+1. Read: `get_by_slug` (or `get`) and `get_publication`. Say what goes: the slug, the saved version, the active publication version, its schedule and webhook triggers; and that the slug can never be used again.
+2. If the user only wants it to stop, offer Turn off (P2) first.
+3. ⚠️⚠️ Preview those facts, button "Delete permanently ↗", warning "Permanent, no undo · the publication goes · the slug can never be used again · a second confirmation follows" → Review card (render, then wait).
+4. After the click, ask in chat: "Reply with the slug `<slug>` to delete it permanently." Only that exact slug goes on; any other reply cancels.
+5. `delete` with `args.id` only. Report `data` (`slug`, `version`); `get_publication` now returns `data` `null`. Never retry; never delete anything else in the same turn.
 
-**Disable or re-enable a workflow**
-1. `get`; explain what disabling does and does not do (Mental model). ⚠️ Review card for `soft_delete` (render, then wait) → `soft_delete` with `args.id` only → report `enabled: false` and the new `version`.
-2. Re-enable: "Update a workflow" with `enabled: true` and the unchanged full `cfg_data`.
+## Error table
 
-**Schedule a workflow**
-1. Add or change a schedule trigger through "Update a workflow" (or "Create a workflow"); prefer `interval` + `frequency` or a 6-field `cron_expression`, and state the time zone.
-2. After the save, check `meta.scheduleSync`: `upserted` counts synced schedules; report any `skipped`.
-3. Scheduled runs execute the publication: offer "Publish a workflow". For a schedule-only workflow, `run` (its own card) arms the schedule.
+| Error | Meaning | What to do |
+|---|---|---|
+| `details[]` with `invalid_type` / `too_small` / `too_big` / `invalid_format` (400) | a field breaks a request rule (§11.2) | fix that `field`; validate again |
+| `Duplicate step ID` / `references non-existent step` / `Circular dependency detected` (400) | S1–S3 | fix step ids or `runAfter` |
+| `uses inline Pivotly credentials` (400) | S4 | remove the credentials; use a connection or the default in `defaults` (P9) |
+| `Duplicate trigger ID` / `execution_limits…` (400) | §6.5.1, §6.6 | unique ids; integers ≥ 1 |
+| 409 `23505` `Slug "<slug>" already exists…` | another workflow has it | another slug, or update that workflow (ask) |
+| 409 `23505` naming an internal index | the slug belonged to a deleted item | it can never be used again: another slug |
+| 400 `22023` `…already exists with item_type…` / 409 `23514` | slug held by another type / bad pattern | another slug, `^[a-z][a-z0-9_-]{0,99}$` |
+| 400 `22023` `Slug mismatch for id…` | update sent another slug | send the stored slug |
+| 400 `22023` `…Code: FA_NOT_PUBLISHED` | an `area` code isn't a published, active area (P3) | name the code; one the user didn't send was unpublished since: offer to remove it, or `[]` |
+| `ACL_MANAGE_GRANT_REQUIRED` / 403 `42501` | restricting needs ACL administration (§6.1) | create unrestricted; an admin restricts it later |
+| 403 `ACCESS_DENIED`, or `You do not have the <permission> permission.` | missing permission or ACL grant (P4) | name the permission (operations table); never retry |
+| 404 `NOT_FOUND` / `WF_NOT_FOUND` | missing, **or** not visible to you (P4) | say both; check the slug or id |
+| 409 `CFG_ITEM_LOCKED` | locked by Configuration Transport (P4) | change it in its source and promote again; only `area`, `enabled`, `full_path`, `parent_item_id`, `acl_required` changes go through; a delete needs the lock overridden |
+| 409 `23502` | blank `name` / `full_path`, or `enabled` `null`, on update | send real values or leave them out |
+| `RUN_AS_USERNAME_INVALID` / `_NOT_FOUND` / `_AMBIGUOUS` (save or publish) | not a string / no such service account / several match (§6.3.1) | ask for the exact username, or leave it blank; never guess (P5) |
+| `RUN_AS_INITIATOR_INACTIVE` / `RUN_AS_INVALID` / `RUN_AS_TENANT_MISMATCH` / `RUN_AS_NOT_DELEGATED` / `RUN_AS_NOT_AUTHORIZED` | you aren't an active human user / not an active service account / other tenant / no live delegation / the account lacks `workflow.execute` (§6.3.3) | explain; the user or an admin fixes the account or delegation (P5) |
+| `meta.scheduleSync.skipped` / `meta.scheduleSync.error` | a schedule wasn't scheduled (§6.5.3) | fix the cron or interval; saving again retries the sync |
+| `run` 409 `NOT_PUBLISHED` / envelope 422 `NOT_PUBLISHED` | nothing published (or restricted without `view`) | Publish first |
+| `run` envelope 429 `Concurrent execution limit reached` | 3 runs pending or processing | wait for them; `cancel_run` a stuck retry (P8) |
+| `downstream call failed: portal_unreachable` | the 30 s server limit cut the wait (P8) | the run goes on: `list_runs` / `get_run`; don't run again |
+| `Execution not found` / `…for this workflow` | wrong run id, or another workflow's run | take the id from `list_runs` |
+| `Operation not found` / `Connector operation not found` / `Connector not found` (404) | not in the catalog | re-read `list_connectors` / `get_connector` |
+| `execute_operation` 404 with engine text | the engine refused (§10.10) | read the text; check the connection |
+| `test_step` 503 / 504 / 502, or 404 on the route | step test unavailable (P6) | sandbox run, `references/run-control.md` |
+| `test_step` 400 with the engine's `detail` | the step can't run as sent | fix the step's `config` |
+| 401 `Missing bearer token` / `Token validation failed` / `USER_NOT_IN_IAM` | sign-in problem (§3.1) | the user signs in to the Pivotly connector again |
 
 ## User phrasing → call
 
 | User says | Call |
 |---|---|
-| "which workflows do we have", "find the order workflow" | `list` (`search`) |
-| "show me order-approval", "what does it do" | `get_by_slug` (`slug`) |
-| "workflows created by me", "disabled workflows" | `list` with `filterModel` (`createdBy` equals the user id / `enabled` is false) |
-| "is it published", "is my change live" | `get_publication` + `get_by_slug` (compare versions) |
-| "build a workflow that …" | catalog reads → ⚠️ `create` |
-| "add a step", "change the URL", "rename it" | `get` → ⚠️ `update` (full `cfg_data`) |
-| "run it every night at 2" | ⚠️ `update` with a schedule trigger, then offer ⚠️ `publish` |
-| "publish it", "make it live" | ⚠️ `publish` → `get_publication` |
-| "run order-approval" | `get_publication` → ⚠️ `run` |
-| "did the last run succeed", "show recent runs" | `list_runs` → `get_run` |
-| "why did it fail" | `get_run` (`step_logs`) → `get_run_logs` |
-| "retry that run", "run it again" | ⚠️ `run` (not `retry_run`) → `references/run-control.md` |
-| "stop that run" | `get_run`: never started → ⚠️ `cancel_run`; executing → stop switch, `references/run-control.md` |
-| "test the load_orders step" | ⚠️ `test_step`; on the bare `404` → sandbox run, `references/run-control.md` |
-| "put it in the Finance folder", "move it to another folder", "take it out of the folder" | `get` → ⚠️ `update` (full data, `area` = Functional Area slugs; `[]` clears) |
-| "which workflows are in the Finance folder", "which folder is it in" | `list` / `get_by_slug`, then group by `area` (no folder filter) |
-| "which connectors can I use", "what can the http connector do" | `list_connectors` / `get_connector` |
-| "which connection should the step use", "do we have a Postgres connection" | `config-item_connection` `list_by_connector` (`connectorName`) |
-| "my workflow doesn't work", "access denied", "401", "secret not allowed", "set this up so it runs" | Setup checklist → `references/access-troubleshooting.md` |
-| "what fields does this operation need" | `get_operation_schema` |
-| "what options are there for this dropdown" | ⚠️ `execute_operation` |
-| "turn the workflow off" / "back on" | ⚠️ `soft_delete` / ⚠️ `update` with `enabled: true` |
-| "trigger it from our system", "call the webhook" | Not available through this tool; author a webhook trigger and explain |
+| "show me the order-intake workflow", "what does it do" | `get_by_slug` + `get_publication` |
+| "which workflows do we have", "find the invoice workflow" | `list` (`search`) |
+| "build a workflow that…", "add a step that…" | Build steps → Create / Update |
+| "check this before saving", "is this valid?" | `validate_schema` (`validate_schema_as: "create"` or `"update"`) |
+| "put it in the Finance folder" | P3: code from `config-item_functional-area` `list_published` → `update` `area` |
+| "run it as the integration account" | P5: no `run_as_id`; offer `default_run_as_username` (exact username) → Update → Publish |
+| "test the load_orders step" | Test a step (P6): `test_step`, else the sandbox run |
+| "publish it", "make it live" | Publish a workflow |
+| "run it", "run it and show me the result" | Run and follow (P8) |
+| "did it work", "why did my run fail" | `list_runs` → `get_run` (`result_meta_data.error_message`) |
+| "retry that run" | P8: `run`, not `retry_run` |
+| "stop that run", "cancel it" | P8: `cancel_run` if it never started; else the stop switch |
+| "turn the workflow off", "stop the webhook" | P2: `update` `enabled: false` (never delete) |
+| "turn it back on" | P2: `update` `enabled: true` |
+| "stop the nightly schedule" | P2: schedule trigger `enabled: false` → `update` → `publish` → `list_runs` |
+| "delete the workflow" | P1: Delete (permanent), double confirmation |
+| "clean up the test workflow" | P1: nothing is deleted unless the user asks to delete that workflow by name; offer Turn off |
+| "which connectors can I use", "what fields does send need" | `list_connectors`, `get_connector`, `get_operation_schema` |
+| "my workflow doesn't work", "access denied" | P9: Setup checklist → `references/access-troubleshooting.md` |
 
 ## Pitfalls
 
-- **Draft vs publication.** Saves change the draft; runs execute the publication. `test_step` and webhook trigger selection read the draft, so a step can pass `test_step` while runs still execute the old one, and a webhook trigger that exists only in the draft is honoured.
-- **Update replaces `cfg_data`.** A partial `cfg_data` deletes every step and trigger you left out. No concurrency check: re-read right before building the payload.
-- **Save checks only structure.** Unknown connectors, operations, misplaced or missing fields save and publish fine, then fail at run time. Use `get_operation_schema` and `test_step`.
-- **Disable is not delete.** `soft_delete` leaves the workflow listed, published and runnable with `run`; only webhooks refuse it. There is no way to remove a workflow or publication.
-- **Slugs** are unique across every config-item type and permanent. Keep them to `^[a-z][a-z0-9_-]{0,99}$`: 101–128-character slugs save and publish but can never run or be tested. Run operations resolve a slug among all item types, so a non-workflow slug gives odd results rather than 404.
-- **`get_publication` returns `data: null` with HTTP 200** for both "never published" and "no such slug".
-- **Two "not published" shapes:** HTTP 409 `error_code` `NOT_PUBLISHED`, and HTTP 200 / envelope 422 `meta.code` `NOT_PUBLISHED` for schedule-only workflows.
-- **`status` `complete` is not success.** Read `result`. Steps whose `runAfter` can never be met are silently absent from `step_logs`.
-- **Failed expressions pass literal `${…}` text** to the connector instead of failing; check outputs in `test_step`, or in `get_run` when step testing is unavailable.
-- **Silent skips** (observed live): extra start steps, `switch` cases and blocked self-calls don't run and aren't logged, yet the run can end `success`. Check `step_logs` against the definition.
-- **Script parameters** (observed live): `pivotly_script` `run` started the script, but `declare_param` saw `param_inputs not available` with `body` as `[{ name, value, data_type }]`, `config.param_inputs` and `body.param_inputs`. Tell the user parameters don't reach the script from a workflow step here, and check the script's output.
-- **Data access is per system:** a Pivotly data step failing with `READ_ACCESS_DENIED` or `upsert requires insert and update access` usually means the connection has no grant on that `system`, not a workflow fault. Confirm with the user before switching systems.
-- **`onError`**: only `stop` ends the run on failure; `retry` behaves like `continue`.
-- **Manual runs get no trigger payload**; steps reading `${trigger_data.…}` see nothing unless started by webhook (or given `input_data` in `test_step`).
-- **`get_run_logs` omits loop-iteration steps**, and retries are not pinned to a publication; `get_run` is the complete view.
-- **Functional Areas:** a stored `area` entry that stops being published blocks every update and disable (`FA_NOT_PUBLISHED`) until `area` is sent without it.
-- **Functional Areas are folders.** `area` is a field every config-item type has (not part of the workflow definition): a list of `fa-…` slugs. Users may say "folder"; Portal versions with Functional Areas group the inventory by `area` (an item in several areas shows in each, none shows as Unassigned), older ones don't show it at all. An `update` that leaves `area` out keeps it, so filing never touches steps (verified live 2026-10-28). Only published areas are accepted: if the user names one that isn't, say so and ask; areas are created and published in the Portal, not with this tool.
-- **Doc vs tool layers:** the tool takes REST path values as args with the doc's names (`slug`, `id`, `executionId`, `connectorName`, `operationName`, and `name` for `get_connector`). `publish` returns `workflow_pub_c_id`, `get_publication` returns `workflow_pub_id` for the same value. The tool's `test_step` refuses an empty `step_id`, which the API would turn into a 500.
+- **Draft vs publication:** runs execute the current publication; saving changes nothing that runs until the next publish; `run`'s `version` doesn't choose what runs (§1, §10.1, §14).
+- **Update replaces `cfg_data`:** send the complete object every time; omitted keys, steps and triggers are lost; a new trigger id creates a new schedule (§6.1, §8.6, §6.5.3).
+- **Save checks only structure:** there is no content validator; connectors, operations, fields and connections are only tried at run time (§6, tool listing).
+- **Update with an unknown id creates a workflow** (§8.6).
+- **Delete is permanent:** the workflow and its publication go, schedules switch off at their next due time, and the slug can't be used again (P1, §8.7).
+- **`enabled: false` doesn't stop `run`:** it only makes webhooks refuse new runs, and the publication stays active (P2, §10.1, §10.13).
+- **Slugs longer than 100 characters** can be saved and published but never run (§6.2).
+- **Manual runs carry no trigger data** (§6.7); a webhook run's input can't be resent by `run`.
+- Keys of `pivotly_` steps that the operation's stored field list doesn't name are removed at save (§6.4.2).
+- **Observed on dev 2026-10-26 (P7):** only the first start step runs; `switch` never routes; branch statuses and `Failed` gating aren't enforced; `foreach` reports `completed` despite body failures; `http` `response` sends `${…}` unresolved; script parameters don't arrive; data access is per `system`.
+- **Observed on dev 2026-10-26 and 2026-10-28 (P8):** waits over 30 s end in `portal_unreachable` although the run goes on; `get_run` shows `pending` while executing; `retry_run` runs are never picked up; `cancel_run` doesn't stop an executing run.
+- **Filtering `list` on `area`** failed with 500 and then 502s (2026-10-29, P3): group by `area` yourself.
+- `get_run_logs` leaves out loop-inner steps and `memoryLogs` is always empty (§10.12).

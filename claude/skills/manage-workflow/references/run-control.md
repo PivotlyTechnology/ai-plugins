@@ -8,7 +8,7 @@ Verified on the dev tenant on 2026-10-28. Recheck the plain operations first (`t
 
 | Operation | What happens | Cause |
 |---|---|---|
-| `test_step` | `404` with the bare message `not found`, for every workflow and step (the Portal's step **Test** button too) | The workflow engine has no step-test route in this deployment |
+| `test_step` | Until 2026-11-04: `404` with the bare message `not found`, for every workflow and step (the Portal's step **Test** button too). The step test then moved to a new step-test service, and the tool follows it; not yet rechecked live | Old: the workflow engine had no step-test route in this deployment. New: when the step-test service isn't configured or doesn't answer, the call fails with 503 or 504: use the sandbox run below |
 | `cancel_run` on a run that is executing | Answers `complete` / `canceled` at once, but the run keeps going and later ends `success` | A run stays `pending` while it executes (the engine never sets `processing`), so the cancel takes the "not started" path and only marks the record. The engine doesn't see it and overwrites the result when it finishes |
 | `cancel_run` on a run that never started | Works (`complete` / `canceled`) | — |
 | `retry_run` | Creates a new run that stays `pending` forever (`workflow_version` `null`, no steps) | It creates the run the old way, without a publication or the marker the engine claims runs by. Only `run` starts runs the engine picks up |
@@ -28,13 +28,13 @@ Use this instead of `test_step`. It runs the step for real (same side effects as
    Ask the user for a realistic sample, or take it from a past run's `get_run` output.
 4. **Save the sandbox** as a separate workflow `<slug>-steptest` (one per workflow; reuse it by `update` next time): the mock steps first (one start step, the others chained), then the step under test, same `defaults` and connections as the original. Card: create (or update) → publish → run, each confirmed, saying the step really executes.
 5. **Read the result** with `get_run`: the step's `result_data.output` is what the real step returns; on failure, `result_meta_data.error_message`. Explain it, propose the fix in the real workflow, and offer to rerun the sandbox after the change.
-6. **Clean up** anything the step wrote (sample records), and leave the sandbox disabled (`soft_delete`); it can still be run later.
+6. **Clean up** anything the step wrote (sample records), with the user's OK. **Keep the sandbox workflow** for the next test: never delete it as cleanup. A delete is permanent (the workflow and its publication go, and its slug can never be used again), so it happens only when the user asks for it, after the double confirmation in SKILL.md. Its only trigger is manual, so it never runs by itself.
 
 Verified: a sandbox with a mocked list upstream ran the real `foreach` → `pivotly_data` `upsert` and returned the saved record.
 
 ## Stop a run that is executing: the stop switch
 
-`cancel_run` can't stop an executing run, and disabling the workflow doesn't either (it only blocks webhooks). Every run ends by itself within 30 minutes. For workflows that loop or run long, build a stop switch in **before** it's needed:
+`cancel_run` can't stop an executing run, and turning the workflow off (`update` with `enabled: false`) doesn't either: it only makes webhooks refuse new runs. Every run ends by itself within 30 minutes. For workflows that loop or run long, build a stop switch in **before** it's needed:
 
 1. Choose a flag the user can set without editing the workflow, e.g. a record in a domain they can write (`source` = `stop-<workflow slug>`).
 2. In each loop round, first read the flag (`pivotly_data` `read` with that filter, `limit` 1), then `variable` `set` `stop` = `${len(steps['<read step id>'])}`.
