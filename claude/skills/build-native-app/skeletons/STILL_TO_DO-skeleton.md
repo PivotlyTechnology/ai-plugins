@@ -7,7 +7,10 @@ item.
 **How to use:**
 
 - Keep only the sections that have something in them, in this order. With nothing left at all, send only the
-  line under "Nothing left" and no choice.
+  "**Open the app:**" line (when this run published or republished the app) and the line under "Nothing left",
+  and no choice.
+- Open the message with the "**Open the app:**" line when this run published or republished the app (F18, F39);
+  otherwise leave it out.
 - Plain words first (the user may not be technical): name what the user sees in the app ("the Submit button on
   Timesheets"), explain a platform word once in brackets ("workflow (an automated process)"), and put slugs and
   other technical names in the last column only. The administrator section stays exact.
@@ -21,6 +24,8 @@ item.
   made from `ADMIN_SETUP-skeleton.md`.
 
 ---
+
+<when this run published or republished the app:> **Open the app:** <Portal address>/applications/<app_slug>
 
 **Still to do**
 
@@ -133,7 +138,7 @@ value unpredictable.*
 ### 8. Functional Area
 | Area | Code | To do | Why |
 |---|---|---|---|
-| <name> | `<code>` (slug `fa-<code>`) | create and publish / publish | groups <App>'s items in the Portal; ask <user's name> to tag the items afterwards |
+| <name> | `<code>` (slug `fa-<code>`) | create and publish / re-enable and publish / publish | groups <App>'s items in the Portal; ask <user's name> to tag the items afterwards |
 
 **The setup file for your administrator:** <file name> (<PDF / Markdown: why not PDF>). It has every table above
 with step-by-step Portal instructions.

@@ -25,22 +25,34 @@ On the first change request, once step 0 is done, run `--start` (see "`check_del
 edit yet: acknowledge, ask "anything else before I update the design?" and keep gathering until an explicit
 end signal; new input is not consent. On the end signal, run `--close-batch` (F19 steps 1–3).
 
+**A change after the batch closed** (F19 step 3, D-102). A change or bug report that arrives while this amend is under way but after `--close-batch` (at the delta approval, at the preview, or later, before the amend ends) re-opens the batch and is never edited in on its own:
+
+1. Acknowledge it, ask "anything else before I update the design?" and keep gathering until an explicit end signal (new input is not consent), with no edit, preview update or card in between.
+2. Then run `--close-batch` again, never `--start` while that amend is under way (`check_delta.py --close-batch <docset>`): this is still the same amend, with the same tracking item and Change-log line, neither of them edited (never an edit of the line or of the tracking item's title).
+3. The added changes go in one dated follow-up line under that Change-log line, in exactly these words: `<date> · <OI-…> · added: <the changes>` (D-33), ending `; now <full amend | v<N>/>` when the added changes make a package fix a full amend or move its target from "path stays" to a new `v<N>/`; the amend then runs as that kind from step 4 on (F19 step 3).
+4. Then redo step 4 in full for the added changes, the documents first ("The doc-grounded delta" below: the documents updated keystone-first, the close-out passes and the consistency check, then the delta check again), and step 5 (a fresh preview, its approval and `--preview-approved` again).
+
+A defect found by the acceptance run before the amend ends re-opens its batch the same way, except a publish-only fix (D-28, "The publish-only fix" below), which stays one call (F19 step 3).
+
+A change that arrives after the amend ended (its tracking item closed) starts a new amend at step 1 with `--start` (D-102).
+
 ## The doc-grounded delta
 
 In F19 step 4's order:
 
 1. Settle the app's Functional Area first, as `functional-area.md` says (F42: from the live app's `area` and
    LLD-4 §8, both read at step 0; the delta's new items take its code).
-2. Update the affected documents keystone-first and derive the code change in the same pass. A page the delta
+2. Then, after the area and before the first document is changed, say in exactly these words: "Updating the design documents for this change. This can take a few minutes; I'll show you the changes when they're ready." It waits for nothing, so it has no **Next** block (F37, D-102).
+3. Update the affected documents keystone-first and derive the code change in the same pass. A page the delta
    adds gets the P16 slug check before the documents use its slug (as `intake.md`, "The slug rule" says: a
    slug found, disabled or not, is taken).
-3. Changes made outside the skill, found at step 0, are part of this delta: update the design documents and LLD-4 from their live values, keystone-first. The amend's kind follows from all its changes together: names, descriptions, menu values (`label`, `display_order`) or the app's `permission_codes`, `area`, `multi_tenant` or `offline` (F17, F42, F44, D-83, D-84, D-95, D-96) only make a manifests-only amend; claims, a page added or removed, a page's `show_in_menu` (a page turned into a detail page or back, F31), or a page's `data[]`, `actions[]` or route `path` make the full amend, so `surface.json`, the page registry (`src/pages/index.js`), `src/pivotly/pageFields.json` (from LLD-1, for a page `GenericPage` renders) and `preview.js` follow (D-48).
-4. Add the amend item: `python3 <skill>/scripts/issues.py add --class amend --source amend --title "<the change>"`
+4. Changes made outside the skill, found at step 0, are part of this delta: update the design documents and LLD-4 from their live values, keystone-first. The amend's kind follows from all its changes together: names, descriptions, menu values (`label`, `display_order`) or the app's `permission_codes`, `area`, `multi_tenant` or `offline` (F17, F42, F44, D-83, D-84, D-95, D-96) only make a manifests-only amend; claims, a page added or removed, a page's `show_in_menu` (a page turned into a detail page or back, F31), or a page's `data[]`, `actions[]` or route `path` make the full amend, so `surface.json`, the page registry (`src/pages/index.js`), `src/pivotly/pageFields.json` (from LLD-1, for a page `GenericPage` renders) and `preview.js` follow (D-48).
+5. Add the amend item: `python3 <skill>/scripts/issues.py add --class amend --source amend --title "<the change>"`
    (it stays open; `gate` and `phase0` ignore it).
-5. After the amend item is added, write its dated line in LLD-4's "Change log" as for a package fix: the date, "amend", the cause, what changes (naming each change made outside the skill that it takes in), the target `v<N>/` folder or "path stays", and the item's id (D-33).
-6. Re-run the F10 close-out passes (a change can ripple across the set) until `issues.py gate` passes, then
+6. After the amend item is added, write its dated line in LLD-4's "Change log" as for a package fix: the date, "amend", the cause, what changes (naming each change made outside the skill that it takes in), the target `v<N>/` folder or "path stays", and the item's id (D-33). A re-opened batch adds neither again: its changes go in the follow-up line ("Batching" above, F19 step 3).
+7. Re-run the F10 close-out passes (a change can ripple across the set) until `issues.py gate` passes, then
    run the consistency check (F10).
-7. Present the delta only when the delta check exits 0 (`check_delta.py <docset> --src <src>`).
+8. Present the delta only when the delta check exits 0 (`check_delta.py <docset> --src <src>`).
 
 ## The publish-only fix
 
@@ -50,6 +62,7 @@ finish) is one call through that item's skill, with its own card and yes; then t
 acceptance run is repeated. No marker, document, build or kit is involved, and nothing is packed (D-44).
 Changing the item's definition (a parameter, a column, a page's claims) is a design change: the full
 sequence (F19).
+A publish-only fix of the app also gives the app's link (`publish.md`, "The app's link", F18).
 
 ## `check_delta.py` markers
 
@@ -104,7 +117,7 @@ D-26):
 3. The new `v<N>/` with its upload and landing check.
 4. The page updates.
 5. `--republish-gate`, for a live app.
-6. The app update, the republish and the acceptance run.
+6. The app update, the republish, the app's link (`publish.md`, "The app's link", F18, D-102) and the acceptance run.
 7. For a live app with removals or renames, its removal pass (as "The live-app sequence" says), then the acceptance run again (with none, the first acceptance run is the last).
 8. The amend item closed; for a live app only after the last acceptance run (F19 step 7).
 9. The new kit last (D-81), then fresh copies (F22).
@@ -113,10 +126,11 @@ D-26):
 `area`, `multi_tenant` or `offline`, and nothing under `<src>` but `preview.js`, updated to
 preview the change (F19). It skips the build, `verify` and the upload (`runtime_package.path` stays) and
 still runs every `check_delta.py` step, for a live app `--republish-gate` before the app update; with them the
-preview, `check_surface.py` on the updated manifest files, the manifest updates, the republish and the
-acceptance run, ending with the acceptance run, the amend item closed, then the fresh kit (`upload.md`, "The
+preview, `check_surface.py` on the updated manifest files,
+the manifest updates, the republish, the app's link and the acceptance run (F18, D-102),
+ending with the acceptance run, the amend item closed, then the fresh kit (`upload.md`, "The
 app kit", D-44). A change of only `permission_codes`, `area` or `multi_tenant` needs no
-republish and no acceptance run (the role screens read the saved draft and publish copies neither `area` nor
+republish, no app's link and no acceptance run (the role screens read the saved draft and publish copies neither `area` nor
 `multi_tenant`, `app.md` §6.8): the item is closed after the app update. A change of `offline` needs the
 republish, since the Portal reads the published value, but no rebuild (`app.md` §6.8, D-95). A live
 `multi_tenant: true` is always resent, since an absent key counts as `false` (`app.md` §6.2, §8.5, D-96).
@@ -187,6 +201,7 @@ correction (F17, F29). Its steps, in order:
   (F16).
 - `check_delta.py --republish-gate <docset>` for a live app.
 - The app update and the republish (F17, F18).
+- The app's link (`publish.md`, "The app's link", F18, D-102).
 - The acceptance run.
 - `issues.py close <id> --resolution "…"` on the amend item.
 - The kit, the last upload: the new `v<N>/`'s kit, or, when no new `v<N>/` was uploaded, the fresh kit in the
@@ -208,7 +223,8 @@ with both builds:
 1. Compatible changes first: additions (new attributes, views, picklist values, pages), updated and published
    in the F14 order.
 2. The new build in a new `v<N>/`, the page manifests as updates, `--republish-gate` (before the app
-   manifest is updated), the app update, the republish and the acceptance run.
+   manifest is updated), the app update, the republish, the app's link (`publish.md`, "The app's link",
+   F18, D-102) and the acceptance run.
 3. Removals and renames of what the old build uses, only after that, as a further pass in the F14 order with
    its removal rule (mind existing data), followed by the acceptance run again. An amend with no removals or
    renames has no such pass, and its first acceptance run is the last.

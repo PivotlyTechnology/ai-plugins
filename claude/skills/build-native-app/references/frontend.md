@@ -21,7 +21,7 @@ skill built: it has `src/pivotly/bridge.js`, `src/pivotly/preview.js`, `src/pivo
 is used by `amend.md` for a source restored in an amend (F19 step 0).
 
 1. Unpack it into `<app folder>`.
-2. Replace each file that stays as shipped with the current scaffold's, and name each one replaced (see "Copying the scaffold: customized vs as shipped" below). Keep its layout (`src/shell/`, `src/pivotly/shell.json`); one with no `src/shell/` follows F29 (see "The layout (`src/shell/Shell.jsx`)" below).
+2. Replace each file that stays as shipped with the current scaffold's, and name each one replaced (see "Copying the scaffold: customized vs as shipped" below). Keep its layout (`src/shell/`, `src/pivotly/shell.json`); one with no `src/shell/` follows F29 (see "The layout (`src/shell/Shell.jsx`)" below). Its `src/pivotly/theme.js` is customized, so it is kept; one built before D-102 is brought up to date before the palette or a `lightText` entry is set in it (see "A `theme.js` kept from before D-102" below; F21, F35, D-102).
 3. A file that should stay as shipped but differs from the current scaffold may hold a hand change that would be lost: name it and ask before replacing it (such a change belongs in a component under `src/pages/`).
 4. Add every customized file it lacks from the scaffold: `src/pages/index.js` (with its pages registered), `src/pivotly/shell.json`, `src/pivotly/pageFields.json` (filled from LLD-1 for the pages `GenericPage` renders, D-49), and `src/pivotly/design.json`, `src/styles/fonts.css` and `src/styles/app.css` (as shipped until a handoff fills them, F34, F35).
 5. Add every as-shipped file it lacks (such as `src/components/PageNotice.jsx` and `src/pivotly/lazyOptions.js`): the current `App.jsx` and `main.jsx` import them, so without them the source does not build.
@@ -56,7 +56,7 @@ calls: the analysis names it and the preview is checked for it (F43).
 | `src/pivotly/pageFields.json` | the field specs of the pages `GenericPage` renders (D-49) |
 | `src/pivotly/surface.json` | the declared surface (F15) |
 | `src/pivotly/shell.json` | the default layout's settings (F29) |
-| `src/pivotly/design.json` | the colour scheme and the design's values (F34, F35) |
+| `src/pivotly/design.json` | the colour scheme, the design's values and, in generate mode, `buttonIcons` (F34, F35) |
 | `src/styles/fonts.css`, `src/styles/app.css` | the font imports and the global stylesheet (F35) |
 | `src/pages/index.js` | the page registry (F20) |
 | new files under `src/pages/` | the app's own pages, each with its CSS module beside it when it needs one |
@@ -65,7 +65,7 @@ calls: the analysis names it and the preview is checked for it (F43).
 
 **As shipped** (F13): the rest of `src/pivotly/` (`config.js`, `bridge.js`, `api/`, `hooks.js`, `storage.js`,
 `access.js`, `PivotlyProvider.jsx`, `useMe.js`, `format.js`, `options.js`, `lazyOptions.js`, `schema.js`,
-`shellData.js`, `icons.jsx`), `App.jsx`, `main.jsx`, `src/components/`, `GenericPage.jsx`, `index.html`,
+`shellData.js`, `icons.jsx`, `palette.js`), `App.jsx`, `main.jsx`, `src/components/`, `GenericPage.jsx`, `index.html`,
 `vite.config.js`, `scripts/`, `README.md`, and in generate mode `src/shell/Shell.jsx`. A page that needs other
 behaviour gets its own component under `src/pages/`.
 
@@ -186,6 +186,14 @@ A font is never linked from another host (P14); the theme's `fontFamily` and `he
 
 Icons are built as the design draws them: inside a Mantine control (a Select's chevron, a Modal's close button, the menu's burger) the control's own icon; any other icon from the design's own SVG, embedded as a component under `src/shell/` (or beside the page that uses it), else the same icon from `@tabler/icons-react`, else an SVG the user uploads or the user's yes to leave it out; never a text symbol. An icon replaced or left out is named in the Technical Design's §4.
 
+**Button icons in generate mode** (F35, D-102). Generate mode has no design to draw them, so buttons carry icons wherever one fits:
+
+- Every labelled `Button` gets a leading Tabler icon in its `leftSection` (`size={16}`, `stroke={1.75}`, `aria-hidden`), from `buttonIcon(<action>)` in `src/components/ButtonIcon.jsx` (its action table); a "Next" button's chevron goes in its `rightSection`.
+- An action the table lacks gets the closest `@tabler/icons-react` icon by meaning, or none when nothing fits.
+- A row action with no label is an `ActionIcon` with an `aria-label` and a `Tooltip`.
+- In generate mode set `src/pivotly/design.json` `buttonIcons` to `true` (the scaffold ships `false`). Then the stock components (`RecordCrud`, `RecordForm`, `ConfirmDialog`, `JsonDialog`, `PageNotice`, `ReportView`, `GenericPage`'s disabled action placeholders, `App.jsx`'s Retry) show theirs too; in the other build modes it stays `false`, and buttons follow the design. With it off, `buttonIcon()` returns `undefined`.
+- Page code that opens `ConfirmDialog` passes `confirmIcon`, the `ButtonIcon` action of its confirm button (`'delete'` for a delete; the default `'confirm'` is a check mark), as `RecordCrud` does.
+
 **Styling, first choice first:**
 
 1. theme tokens;
@@ -199,6 +207,21 @@ An inline `style={{}}` is only for a computed value.
 **The colour scheme** comes from the design: `design.json` `colorScheme` `light` or `dark` for a design with only
 that one (`main.jsx` forces it), `auto` otherwise.
 
+**Pivotly's palette in generate mode** (F35, D-102). In generate mode there is no design to take colours from, so the app uses Pivotly's brand palette: `PIVOTLY_TOKENS` in `src/pivotly/palette.js`, which ships as is, imported in `src/pivotly/theme.js` and set there as `export const appTheme = buildTheme(PIVOTLY_TOKENS)` (the scaffold's `theme.js` ships `buildTheme({})`, with that import shown in its comment), with `design.json` `colorScheme` left `auto`.
+
+| Role | Colour |
+|---|---|
+| Primary | the logo's blue, `#00ADE1` (the `pivotly` palette, shade 6) |
+| Accents for badges, charts and highlights | the logo's green (success), pink and yellow (a warning): `pivotlyGreen`, `pivotlyPink`, `pivotlyYellow` |
+| Errors and destructive actions | Mantine's red, since the logo's pink is not an error colour |
+| Text | the wordmark's dark grey `#333333`; `autoContrast` puts it on the filled blue, where white text would be too faint |
+
+**Palette text on light backgrounds** (F35, D-102). Text drawn in a palette colour on a light background (links, outlines, light and subtle buttons, the active menu item) uses the darker shades `PIVOTLY_TOKENS.lightText` names (blue 8 and 9, green 9, pink 8, yellow `#806D00`, and Mantine's red 9 for destructive light buttons, whose entry also sets the error colour), through `appCssVariables` in `palette.js`, which `main.jsx` passes to `MantineProvider` as its `cssVariablesResolver`, so it reads at 4.5:1 or more in the light scheme. Filled controls keep their colours, and the dark scheme keeps Mantine's own. `palette.js` ships as is in every build mode, so an app that keeps an older `theme.js` (one built before D-102, kept by a refresh, F21) still builds: its theme has no `lightText`, and `appCssVariables` then changes nothing. Colours the user gives get the same test: a palette whose main shade reads below 4.5:1 as text on white gets a `lightText` entry too.
+
+**A `theme.js` kept from before D-102** (F21, F35, D-102). A kept `src/pivotly/theme.js` whose `buildTheme` does not pass `autoContrast` and `lightText` on (one built before D-102) gets the current scaffold's `buildTheme`, its `VALUE_KEYS` and its token comment before `PIVOTLY_TOKENS` or a `lightText` entry is set in it; its own tokens, `components` and `appTheme` are kept, and the change is named. `verify` fails a `theme.js` that sets `PIVOTLY_TOKENS`, `lightText` or `autoContrast` without passing them on (see "What `verify` checks (F15)" below), so a kept theme cannot hide unreadable text. A refresh (see "The four build modes" above, step 2) and an amend's restored source reach this before any colour is set.
+
+Colours or a colour scheme the user gives (in the description, at field 5, at the design set's review or in a later change) win over it: those colours become the theme tokens instead (a ten-shade palette from each colour named). The user's colours go in `theme.js`, never in `palette.js`, which stays as shipped. The Technical Design's §4 records which colours are used and where they came from (the user's, or Pivotly's default). The logo is never Pivotly's: `shell.json` `logo` stays the user's own or `null` (F29).
+
 **What `verify` checks (F15):**
 
 | Fails on | Warns on |
@@ -208,6 +231,7 @@ that one (`main.jsx` forces it), `auto` otherwise.
 | a `url()` to another host | CSS that targets Mantine's internal `.mantine-…` classes |
 | an `@fontsource` import elsewhere that is not a subset file of the static package (`latin-` or `latin-ext-`, a weight, optionally `-italic`) | an `app.css` rule outside its list |
 | a missing `src/styles/app.css`, which `main.jsx` imports | |
+| a `src/pivotly/theme.js` that sets `PIVOTLY_TOKENS`, `lightText` or `autoContrast` but whose `buildTheme` does not pass `autoContrast` and `lightText` on (one kept from before D-102: bring it up to date as "A `theme.js` kept from before D-102" above says; F35, D-102) | |
 
 ## The visual check before the preview
 
@@ -217,7 +241,7 @@ Handoff mode only. F34 (D-61):
 2. **Fixing.** A difference that is not an accepted row is fixed and the pair taken again. Pixel-diff scores are not used (sample data never matches the design's text exactly).
 3. **Sample content.** The preview's sample data uses the design's own content: the same names, rows and counts as its screenshots (F13).
 4. **The preview message** shows, for each screen, the pair as one image and the list of what matches, each accepted substitution and each remaining difference with its reason. It says the preview matches the design only when nothing remains.
-5. **`src/pivotly/design.json`** (customized per app; shipped with `colorScheme` `auto`, `width` null and an empty `expect`) holds the design's colour scheme (F35), its width and `expect`: the values the rendered app must show, taken from the design source or from the stand-in the map accepted, each optional: `pageBackground`, `bodyFont`, `headingFont`, `primaryColor`, `radius` and `menuWidth` (the layout marks its menu with `data-pivotly-menu`, else the first `nav` is measured). `verify`'s render walk compares each with the computed styles at that width and fails on a difference, and on a font `expect` names that is not loaded; an empty `expect` compares nothing (F15).
+5. **`src/pivotly/design.json`** (customized per app; shipped with `colorScheme` `auto`, `width` null, an empty `expect` and `buttonIcons` `false`) holds the design's colour scheme (F35), its width and `expect`: the values the rendered app must show, taken from the design source or from the stand-in the map accepted, each optional: `pageBackground`, `bodyFont`, `headingFont`, `primaryColor`, `radius` and `menuWidth` (the layout marks its menu with `data-pivotly-menu`, else the first `nav` is measured). `verify`'s render walk compares each with the computed styles at that width and fails on a difference, and on a font `expect` names that is not loaded; an empty `expect` compares nothing (F15).
 
 **At Step 7, `check_handoff.py` runs again** (F33), from the local working directory (F27), with `--surface` and
 `--design`:
@@ -347,9 +371,11 @@ the slug from intake, P2, and the tenant as LLD-2 records it, P3) and deliver th
 own preview capability). Opened outside Pivotly it runs in preview mode on the sample data (P11).
 
 **Its approval (5a).** Ask whether it opened and works, and ask for the 5a approval only after the user has used
-it; never describe a preview the user could not open. Nothing is saved, published or uploaded. Iterate freely; a
-design change goes back through F19 first (`amend.md`). Stop for the user's explicit approval of the preview in a
-later turn; only then does anything persist (F13).
+it; never describe a preview the user could not open. Nothing is saved, published or uploaded. The preview may
+take several rounds. A change asked for at the preview is a design change: it goes back through F19 first and is
+batched as F19 says (`amend.md`, "Batching"), never applied on its own as it arrives (D-102); a new preview round
+follows the delta. Stop for the user's explicit approval of the preview in a later turn; only then does anything
+persist (F13).
 
 ## Baking and `verify`
 

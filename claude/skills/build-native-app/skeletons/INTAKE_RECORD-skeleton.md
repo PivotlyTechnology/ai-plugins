@@ -40,7 +40,8 @@ and each failure is fixed or is a known **Needs manual fix** item in §7.
   no checksum) and, when the user supplied their copy, its size and SHA-256 and whether the sizes match.
 - **Functional Area** (F42), settled after the Step 3 checks and before the Phase-0 fixes: <name> · code
   `<code>` · state `set` / `skipped` / `waiting for the administrator`, and per item its tag (tagged / already
-  tagged / waiting for its tool / not tagged). Add a line when it changes; never edit one.
+  tagged / waiting for its tool / skipped: its draft differs from its published version (listed for the user) /
+  not tagged). Add a line when it changes; never edit one.
 - **Slug the file sends** as `X-App-Slug`, read at Step 1 before the folder step: the injected `appSlug`, the
   declared slug, or what else was found, and what the user decided. The app slug above is the one settled
   here and checked (or one changed since, F26), and the base folder's tag holds it unless §2 names an

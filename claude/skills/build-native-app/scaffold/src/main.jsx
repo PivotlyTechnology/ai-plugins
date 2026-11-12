@@ -11,6 +11,8 @@ import './styles/app.css';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { PivotlyProvider } from './pivotly/PivotlyProvider';
 import { appTheme } from './pivotly/theme';
+// Shipped as is, so it is there whatever theme.js the app keeps (D-102).
+import { appCssVariables } from './pivotly/palette';
 import design from './pivotly/design.json';
 import App from './App';
 
@@ -33,7 +35,7 @@ const queryClient = new QueryClient({
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <MantineProvider theme={appTheme} defaultColorScheme={COLOR_SCHEME} forceColorScheme={COLOR_SCHEME === 'auto' ? undefined : COLOR_SCHEME}>
+    <MantineProvider theme={appTheme} cssVariablesResolver={appCssVariables} defaultColorScheme={COLOR_SCHEME} forceColorScheme={COLOR_SCHEME === 'auto' ? undefined : COLOR_SCHEME}>
       <QueryClientProvider client={queryClient}>
         <PivotlyProvider>
           <App />

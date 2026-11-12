@@ -52,17 +52,32 @@ Every write goes through `manage-functional-area` with its own yes (F3).
 
 - **Per option:** each option says it may be refused when the hint below does not show its claim: `functional_area.create` for a create, `functional_area.edit` for a re-enable, `functional_area.publish` for a publish (F42).
 - **The hint:** before offering a create or a publish, read the user's own claims through `admin-roles-permissions` (`list_my_claims`), as a hint only: it lists direct role assignments, not group roles, and a publish needs `functional_area.publish` held through a platform-scope role. Both options are always offered (F42).
-- **A refusal or a failure** is not retried: the area is recorded `waiting for the administrator` with the code chosen or proposed, and it becomes an administrator item of the closing summary (create and/or publish `fa-<code>`, then the items are tagged by a later amend, F39). The build goes on with its items saved untagged (F42).
+- **The notice:** a refusal or a failure is told to the user first, in a message of its own, never only in a progress table or a record (F42, D-102). It gives the error the tool returned (its status, code and message, as F17 shows a rejected write) and what it means: for a 403, the claim it lacks (`functional_area.create`, `functional_area.edit` or `functional_area.publish`, a publish needing it through a platform-scope role). Then exactly:
+
+  "The Functional Area **<name>** (`fa-<code>`) couldn't be <created / re-enabled / published>. I've noted it for your Pivotly administrator (it's in the closing summary), and I'll go on without it: this app's items are saved without an area, and a later change can tag them once the area is published."
+
+  It is a notice, not a stop: the next step starts in the same turn, so it has no **Next** block (F37).
+- **A refusal or a failure** is not retried: the area is recorded `waiting for the administrator` with the code chosen or proposed, and it becomes an administrator item of the closing summary (create, re-enable and/or publish `fa-<code>`, then the items are tagged by a later amend, F39). The build goes on with its items saved untagged (F42).
 
 ## Tagging
 
-Once the area is published, every config item in the design set (new, extended and reused, the app included) carries its code in the item-level `area`, through its owning skill (F42, D-84):
+Once the area is published, every config item in the design set (new, extended and reused, the app included) carries its code through its owning skill, in every place that skill's tool takes an `area` of codes, checked on the live tool as F23 says (F42, D-84):
 
-- **Which tools:** only one whose tool accepts an item-level `area` of codes, checked on the live tool as F23 says. A tool with no `area` field, or whose `area` items carry a pattern requiring `fa-`, does not; a description that says "slugs" with no such pattern takes codes (A-24). Today that leaves out the pages and most other types; a page save carries it only once the app-page tool accepts codes (F17).
-- **Domains and data views:** once the domain tool takes an item-level `area`, a domain also gets the code in its `cfg_data.area`, kept equal to its item-level `area` because the Data Modeling catalog still reads it (a legacy string becomes a list holding it and the code). A data view's `cfg_data.area` is left as it is.
+- **Where:** the item-level `area`, the `area` inside `cfg_data`, or both, kept equal (F42, D-102).
+- **Which tools:** a tool with no `area` field, or whose `area` items carry a pattern requiring `fa-`, takes none; a description that says "slugs" with no such pattern takes codes (A-24). The platform checks every config item's `area` against Functional Area codes (Core 00235, `fnc_cfg_item_save`), so a `fa-` pattern is the tool's fault and never a reason to send a slug (F42).
+- **Today (A-24):**
+
+  | The tool takes | Tools |
+  |---|---|
+  | Both places | domain, data view |
+  | The item-level `area` only | app, data extension, form, functional area, process, rule set, workflow |
+  | `fa-` slugs only | app page: pages wait until the app-page tool takes codes (F17) |
+  | None | action, picklist, report, script, prompt, event rule, template, system, connection |
+
+- **A legacy `cfg_data.area` string** becomes a list holding it and the code (F42). The item-level `area` holds codes only, so a legacy `cfg_data.area` value that is not a published area code stays in `cfg_data.area` only. "Kept equal" covers the codes: Core refuses anything else in the item-level `area` with `FA_NOT_PUBLISHED` and writes nothing (F42, D-102).
 - **Added, never replacing:** the code is added to the item's list. The one exception: a save of an item that still holds a code no longer published drops that code, shown on the card. An update or delete that does not send `area` re-checks the stored codes and fails whole (400, `FA_NOT_PUBLISHED`, nothing written) on one no longer published; sending `area` without that code gets past it (`app.md` §6.1).
 - **Never repeated:** an item that already carries the code is not saved for it.
-- **When:** a new or extended item gets it in its Phase-0 save; a reused item that needs nothing else gets one area-only update in Phase 0, on the plan like any other call (F14); the app gets it with its Step 9 save, in its item-level `area`, never in `cfg_data` (F17).
+- **When:** a new or extended item gets it in its Phase-0 save; a reused item that needs nothing else gets one area-only update in Phase 0, on the plan like any other call (F14); the app gets it with its Step 9 save, in every place the app tool takes an `area` (today only its item-level `area`, F17).
 - **Republish:** a domain or data view whose area changed is published again right after, since its area grants are cached at publish (`data-access-control.md` §1.2, D-85). Before its area-only update, its saved draft is compared with its published version; when they differ, the item is skipped and listed for the user, since publishing would release someone else's changes (F42).
 - **Waiting for its tool:** an item whose tool cannot carry the code is not tagged and is listed in LLD-4 §8 as waiting for its tool.
 - **`FA_NOT_PUBLISHED`:** a save refused with it is not retried with the slug: stop and show it (F17).

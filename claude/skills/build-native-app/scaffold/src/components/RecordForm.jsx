@@ -7,6 +7,7 @@ import { loadOptions, picklistOptionsKey } from '../pivotly/options';
 import { lazySource } from '../pivotly/lazyOptions';
 import { LazySelect } from './LazySelect';
 import { GatedButton } from './GatedButton';
+import { buttonIcon } from './ButtonIcon';
 import { NO_PERMISSION } from '../pivotly/access';
 
 const FIELDSET_STYLE = { border: 0, padding: 0, margin: 0, minWidth: 0 };
@@ -60,8 +61,8 @@ export function RecordForm({ fields = [], initial = {}, onSubmit, onCancel, subm
         </Stack>
       </fieldset>
       <Group>
-        <GatedButton allowed={submitAllowed && !disabled} disabled={busy} loading={busy} onClick={submit}>{submitLabel}</GatedButton>
-        {onCancel && <Button variant="default" onClick={onCancel}>Cancel</Button>}
+        <GatedButton allowed={submitAllowed && !disabled} disabled={busy} loading={busy} leftSection={buttonIcon('save')} onClick={submit}>{submitLabel}</GatedButton>
+        {onCancel && <Button variant="default" leftSection={buttonIcon('cancel')} onClick={onCancel}>Cancel</Button>}
       </Group>
     </Stack>
   );

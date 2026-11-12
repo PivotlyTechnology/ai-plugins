@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Modal, Button, Group, Text } from '@mantine/core';
 import CodeMirror from '@uiw/react-codemirror';
 import { json } from '@codemirror/lang-json';
+import { buttonIcon } from './ButtonIcon';
 
 // Shared jsonb viewer/editor dialog. mode: 'view' (read-only) | 'edit' (editable + validate-on-save).
 // onSave(parsed) receives the parsed JSON value (or null for empty). Invalid JSON blocks save with an error.
@@ -31,8 +32,8 @@ export function JsonDialog({ opened, onClose, value, mode = 'view', title = 'JSO
       <CodeMirror value={text} height="360px" editable={!readOnly} readOnly={readOnly} extensions={[json()]} onChange={(v) => setText(v)} />
       {error && <Text c="red" size="sm" mt="xs">{error}</Text>}
       <Group justify="flex-end" mt="md">
-        <Button variant="default" onClick={onClose}>{readOnly ? 'Close' : 'Cancel'}</Button>
-        {!readOnly && <Button onClick={save}>Save</Button>}
+        <Button variant="default" leftSection={buttonIcon(readOnly ? 'close' : 'cancel')} onClick={onClose}>{readOnly ? 'Close' : 'Cancel'}</Button>
+        {!readOnly && <Button leftSection={buttonIcon('save')} onClick={save}>Save</Button>}
       </Group>
     </Modal>
   );
@@ -48,7 +49,7 @@ export function JsonPreview({ value, label = 'value', editable = false, onChange
   return (
     <Group gap="xs" wrap="nowrap">
       <Text size="sm" style={{ fontFamily: 'monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 240 }}>{summary}</Text>
-      <Button size="compact-xs" variant="light" onClick={() => setOpen(true)}>{editable ? 'Edit' : 'View'}</Button>
+      <Button size="compact-xs" variant="light" leftSection={buttonIcon(editable ? 'edit' : 'view')} onClick={() => setOpen(true)}>{editable ? 'Edit' : 'View'}</Button>
       <JsonDialog opened={open} onClose={() => setOpen(false)} value={value} mode={editable ? 'edit' : 'view'} title={label} onSave={onChange} />
     </Group>
   );

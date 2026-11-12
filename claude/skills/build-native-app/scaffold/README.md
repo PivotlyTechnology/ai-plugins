@@ -42,6 +42,12 @@ verifies the single-file build, and hands `dist/index.html` over for upload.
   visibility, or a gated form's `route` action) and saving or deleting (the record action and the domain's data
   access) are checked apart, when the page loads; a control the user may not use is disabled with "You don't
   have permission to perform this action.", the same message a write refused by data access or row rules shows.
+- `pivotly/palette.js` — Pivotly's palette (`PIVOTLY_TOKENS`, generate mode's theme through `pivotly/theme.js`)
+  and `appCssVariables`, which `main.jsx` passes to `MantineProvider`: the darker text shades the `lightText` token
+  names, in the light scheme only (F35, D-102). Shipped as is, so an app keeping an older `theme.js` still builds.
+- `components/ButtonIcon.jsx` — icons on buttons (F35, D-102): `buttonIcon(action)` gives a button's leading
+  icon when `pivotly/design.json` has `"buttonIcons": true` (generate mode), else nothing; the stock components
+  use it, and so does page code in generate mode.
 - `components/TypedInput.jsx` — the input for one field by its kind (date, time, date-time, integer, decimal,
   currency, percentage, yes/no, tags, JSON, text), from its `type`, its `input` (a typed value stored as text) or
   its `format`; the stock form uses it, and page code uses it for every typed field, styled to match the design
@@ -51,7 +57,7 @@ verifies the single-file build, and hands `dist/index.html` over for upload.
 - `styles/fonts.css` — the design's font from npm (`@import '@fontsource/<font>/latin-<weight>.css'` lines).
 - `styles/app.css` — the global stylesheet (`@font-face`, Mantine CSS variables per colour scheme, `body`);
   a page's or the layout's own look is a CSS module beside its file. `pivotly/design.json` holds the colour
-  scheme and, in handoff mode, the design's values `verify` compares the rendered app with.
+  scheme, `buttonIcons` (true in generate mode) and, in handoff mode, the design's values `verify` compares the rendered app with.
 
 ## Build & verify
 ```bash

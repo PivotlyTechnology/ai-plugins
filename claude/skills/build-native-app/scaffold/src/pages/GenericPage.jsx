@@ -6,6 +6,7 @@ import { executeView } from '../pivotly/api/views';
 import PAGE_FIELDS from '../pivotly/pageFields.json';
 import { DataTable } from '../components/DataTable';
 import { RecordCrud } from '../components/RecordCrud';
+import { buttonIcon } from '../components/ButtonIcon';
 import { canRead, isFormGate, NO_PERMISSION, writeErrorText } from '../pivotly/access';
 
 // Default page. Domain source + record_* actions → full RecordCrud (paged list, search, typed
@@ -112,7 +113,7 @@ export function GenericPage({ pageSlug, navigate }) {
           {shownActions.length > 0 && (
             <Group>
               {shownActions.map((a) => (
-                <Button key={a.action_key} disabled variant="default" title={isRecordAction(a) ? NO_DOMAIN_TITLE : NON_RECORD_TITLE}>{a.action_key}</Button>
+                <Button key={a.action_key} disabled variant="default" leftSection={buttonIcon(a.action_key)} title={isRecordAction(a) ? NO_DOMAIN_TITLE : NON_RECORD_TITLE}>{a.action_key}</Button>
               ))}
             </Group>
           )}

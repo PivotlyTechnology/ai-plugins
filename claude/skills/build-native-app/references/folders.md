@@ -198,7 +198,13 @@ It opens a folder in the Portal's Files screen, exactly (F5, D-42):
 built from the Portal address, the storage location's slug (chosen at Step 1, or the live
 `runtime_package.file_storage_location_slug`) and the folder's id.
 
-**The Portal address** is everything before `/files` in the address of the Portal's Files screen, scheme and any path included (for example `https://pivotly.example.com/vm/portal`); never reduce it to its host.
+Give this folder link, never the app's link of `publish.md` (D-102), only where the user moves a file by hand (F16, F19, D-44, D-75): the manual `index.html` upload, the
+kit's removal step and its manual upload, and a download the transfer cannot make (the kit at F19 step 0, the live
+`index.html` for F28).
+
+### The Portal address
+
+The Portal address is everything before `/files` in the address of the Portal's Files screen, scheme and any path included (for example `https://pivotly.example.com/vm/portal`); never reduce it to its host.
 
 1. It is `pivotly_server_info`'s `portal_url` (read with `api_base_url`, P1, or when a link is first needed) without
    a trailing `/`.
@@ -211,7 +217,3 @@ built from the Portal address, the storage location's slug (chosen at Step 1, or
 3. Record it with its source in LLD-4 (in index.html mode, or for an app without a design set or source, the intake
    record), as the API base is recorded (P1, D-05).
 4. At F19 step 0 no record is restored yet to read an address from: when `portal_url` is absent, ask then.
-
-Give the link only where the user moves a file by hand (F16, F19, D-44, D-75): the manual `index.html` upload, the
-kit's removal step and its manual upload, and a download the transfer cannot make (the kit at F19 step 0, the live
-`index.html` for F28).

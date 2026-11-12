@@ -6,6 +6,7 @@ import { PAGES } from './pages';
 import { isPreview } from './pivotly/bridge';
 import { PREVIEW } from './pivotly/preview';
 import { NoAccess } from './components/PageNotice';
+import { buttonIcon } from './components/ButtonIcon';
 import surfaceDecl from './pivotly/surface.json';
 import { Shell } from './shell/Shell';
 
@@ -88,8 +89,8 @@ export default function App() {
   }
   if (configErrors?.length) return <Center h="100vh" p="md"><Alert color="red" title="App configuration error" maw={560}>{configErrors.join('; ')}. Rebuild the app with the correct values.</Alert></Center>;
   if (notInIam) return <Center h="100vh" p="md"><Alert color="yellow" title="Access not set up" maw={520}>You are signed in, but your account has not been set up in Pivotly yet. Ask an administrator for access.</Alert></Center>;
-  if (!isPreview() && connection === 'no-shell') return <Center h="100vh" p="md"><Alert color="yellow" title="Not signed in" maw={520}>Sign in to Pivotly again, then reopen this app.<Button mt="sm" size="xs" variant="light" onClick={retry}>Retry</Button></Alert></Center>;
-  if (error) return <Center h="100vh" p="md"><Alert color="red" title="Failed to load app" maw={520}>{error}<Button mt="sm" size="xs" variant="light" onClick={retry}>Retry</Button></Alert></Center>;
+  if (!isPreview() && connection === 'no-shell') return <Center h="100vh" p="md"><Alert color="yellow" title="Not signed in" maw={520}>Sign in to Pivotly again, then reopen this app.<Button mt="sm" size="xs" variant="light" leftSection={buttonIcon('retry')} onClick={retry}>Retry</Button></Alert></Center>;
+  if (error) return <Center h="100vh" p="md"><Alert color="red" title="Failed to load app" maw={520}>{error}<Button mt="sm" size="xs" variant="light" leftSection={buttonIcon('retry')} onClick={retry}>Retry</Button></Alert></Center>;
 
   return (
     <Shell app={app} pages={menuPages} current={menuCurrent} navigate={navigate} connection={connection} preview={isPreview()}>

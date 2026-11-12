@@ -1,6 +1,7 @@
 {
-  "_note": "The design this app follows (D-61, D-62), filled in handoff mode from the design source, empty otherwise. colorScheme: \"light\" or \"dark\" when the design has only that one, \"auto\" otherwise (main.jsx). width: the design's screen width in px (its screenshots or static HTML; null when unknown, the render walk then uses 1440). expect: the values the rendered app must show, taken from the design source (or the stand-in the fidelity map accepted), each optional: pageBackground (a CSS colour), bodyFont and headingFont (the first family name), primaryColor (a CSS colour: the filled primary), radius (the default radius, a CSS length), menuWidth (px). verify's render walk compares each with the computed styles at that width and fails on a difference.",
+  "_note": "The design this app follows (D-61, D-62), filled in handoff mode from the design source, empty otherwise. colorScheme: \"light\" or \"dark\" when the design has only that one, \"auto\" otherwise (main.jsx). width: the design's screen width in px (its screenshots or static HTML; null when unknown, the render walk then uses 1440). expect: the values the rendered app must show, taken from the design source (or the stand-in the fidelity map accepted), each optional: pageBackground (a CSS colour), bodyFont and headingFont (the first family name), primaryColor (a CSS colour: the filled primary), radius (the default radius, a CSS length), menuWidth (px). verify's render walk compares each with the computed styles at that width and fails on a difference. buttonIcons: true in generate mode (F35, D-102: a leading icon on every labelled button, the stock components' included, src/components/ButtonIcon.jsx), false otherwise.",
   "colorScheme": "auto",
   "width": null,
-  "expect": {}
+  "expect": {},
+  "buttonIcons": false
 }

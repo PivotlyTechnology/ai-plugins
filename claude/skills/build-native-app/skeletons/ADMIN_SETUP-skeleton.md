@@ -77,7 +77,7 @@ Enable the storage location `fsl-local` (Local Storage).
 <the Functional Area table>
 
 **Steps in the Portal:**
-1. <create the area with the slug and code shown, no parent unless named; publish it>
+1. <create the area with the slug and code shown, no parent unless named, or re-enable the disabled one; publish it>
 
 ---
 

@@ -907,11 +907,14 @@ function walkCssFiles(dir) {
   return out;
 }
 const stripCssComments = (css) => css.replaceAll(/\/\*[\s\S]*?\*\//g, '');
+// src/pivotly/theme.js without its comments ('' when there is none), read by 6k and 6k2.
+const themeSource = () => {
+  const file = path.join(SRC, 'pivotly', 'theme.js');
+  return fs.existsSync(file) ? stripComments(fs.readFileSync(file, 'utf8')) : '';
+};
 // The first family of each font stack the theme names (theme.js fontFamily / headingsFontFamily tokens).
 function themeFonts() {
-  const file = path.join(SRC, 'pivotly', 'theme.js');
-  const code = fs.existsSync(file) ? stripComments(fs.readFileSync(file, 'utf8')) : '';
-  return [...code.matchAll(/\b(?:fontFamily|headingsFontFamily)\s*:\s*(['"`])([^'"`]+)\1/g)]
+  return [...themeSource().matchAll(/\b(?:fontFamily|headingsFontFamily)\s*:\s*(['"`])([^'"`]+)\1/g)]
     .map((m) => m[2].split(',')[0].trim().replaceAll(/^['"]|['"]$/g, ''))
     .filter((name) => name && !GENERIC_FONTS.has(name.toLowerCase()));
 }
@@ -970,6 +973,19 @@ function appCssProblems(css) {
   }
   for (const name of new Set(themeFonts())) {
     if (!faces.has(name.toLowerCase()) && !fontsource.has(name.toLowerCase())) console.warn(`verify: ⚠ fonts (warn) the theme names the font "${name}", but no @font-face in the app's CSS and no @fontsource import loads it, so the browser shows a fallback — embed it (D-62). Not blocking.`);
+  }
+}
+
+// ── 6k2. The theme bridge passes the palette settings on (F35, D-102) ─────────────
+// A theme.js kept from before D-102 (a refresh keeps it) has a buildTheme that drops autoContrast and lightText,
+// so Pivotly's palette or a lightText entry set in it would build and pass while its text stays unreadable.
+{
+  const code = themeSource();
+  // A key quoted or not ('autoContrast': true, "lightText": {…}); VALUE_KEYS' 'autoContrast', has no colon.
+  const usesPalette = /\bPIVOTLY_TOKENS\b|\b(?:lightText|autoContrast)['"]?\s*:/.test(code);
+  const passesOn = /['"]autoContrast['"]/.test(code) && /\btokens\.lightText\b/.test(code);
+  if (usesPalette && !passesOn) {
+    P('src/pivotly/theme.js: sets PIVOTLY_TOKENS, lightText or autoContrast, but its buildTheme does not pass autoContrast and lightText on (a theme.js kept from before D-102) — replace its buildTheme, VALUE_KEYS and token comment with the current scaffold\'s, keeping the app\'s own tokens, components and appTheme (F35, D-102).');
   }
 }
 

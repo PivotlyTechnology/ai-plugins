@@ -21,7 +21,7 @@ follow them there (F17). In the build modes the manifests are the files Step 7 w
 | `multi_tenant` | `true` when the app uses a multi-tenant domain (F7): the Portal's role screens read the saved app's value to offer tenant roles for it (F40, `app.md` §6.5.2); it takes effect at the save and is not published (`app.md` §6.8). A live `multi_tenant: true` is carried over on every update, even once the app uses no multi-tenant domain: an update replaces the whole `cfg_data` (`app.md` §8.5) and an absent key counts as `false` (`app.md` §6.2), while a tenant role may still rely on it. Never set back to `false`; say so when an amend removes the app's last multi-tenant domain. Left out only when neither the design nor the live app has it (F17, D-95, D-96). |
 | `security.permission_codes` | Always sent and never empty, with each gated form's `<page_slug>-<form>-form.create` / `.edit` code (F17, D-83, D-100). |
 | `runtime_package` | `path` is the UUID of the `v<N>/` folder the file was uploaded into, `entry_file` `index.html` (F6, D-04, `app.md` §6.3). Always written `runtime_package.path`, never a bare `path`: `pages[].path` is the page's route (`app.md` §6.6). A `path` that is not a UUID fails the entry page with 500, another folder's id (the base folder's, say) with 404 `Entry file not found` (§2.2 check 4). |
-| `area` | The app's Functional Area code goes in the app save's item-level `area`, never in `cfg_data`; a page save carries it only once the app-page tool accepts codes (F17, F42 point 7, D-84). |
+| `area` | The app save carries the app's Functional Area code in every place the app tool takes an `area` (today only its item-level `area`, F17, F42 point 7, D-102); a page save carries it only once the app-page tool accepts codes (F17, D-84). |
 
 **`security.permission_codes`** (F17). Always sent and never empty: the app tool refuses a save whose `claims`
 has entries without it, and this skill always sends it, although the platform itself does not require the
@@ -170,17 +170,26 @@ saved once (F31). Any divergence is a defect.
 | Results | Only observed results, one per check; a check that did not run is reported as not run, never as passed (F18). |
 | Index.html mode | No Scenario Walkthrough (D-37): check each page and each action listed in the intake record's "1. App" and "4. Items the file uses" against the live app and write each result in its "8. Acceptance" section (F26). A check whose call is an open item marked **Needs manual fix** (D-31) is reported as that known failure, with its item, not as a defect; a check for a feature the file does not have is not applicable. |
 | Accepted | Only when every applicable check ran and each failure is fixed or is a known **Needs manual fix** item (F18, D-37). |
-| A defect | Find its cause with `troubleshooting.md` and fix it as the kind its row names (`amend.md`; on an app without a design set or source, `update-without-source.md`; no row: a full amend, F19), then run the acceptance run again. |
+| A defect | Find its cause with `troubleshooting.md` and fix it as the kind its row names (`amend.md`; on an app without a design set or source, `update-without-source.md`; no row: a full amend, F19), then run the acceptance run again. A defect found before the amend ends re-opens its batch (F19 step 3), except a publish-only fix (D-28), which stays one call. |
 | A check that did not run | Asked again; the app stays unaccepted until it runs. |
 | A new failure in index.html mode | A call the file makes while running may be accepted under D-31 on the user's yes: marked **Needs manual fix** in the intake record's open items with who must fix it, and reported as that known failure. |
+
+## The app's link
+
+After every publish of the app whose app resolve then passes, give the user the address where it runs (F18, D-102). That covers the first publish, the republish of every amend (F19), of a package fix and of an app updated without its source (F28), and a publish-only fix of the app (D-28). Put it on its own line, as a link:
+
+"**Open the app:** <Portal address>/applications/<app_slug>"
+
+The Portal address is F5's: `pivotly_server_info`'s `portal_url`, else the address recorded in LLD-4 or the intake record, else asked once in F5's sentence (`folders.md`, "The Portal address"). `<app_slug>` is the saved slug. Opening it needs a Portal sign-in, and the app opens only for someone who holds its permissions (the list given before the acceptance run, "Who must open the app"). An app saved but not published has no link yet (F18).
 
 ## Still to do
 
 After the acceptance run and before the write-back offer (F25), and at the end of every amend (F19), the
-pipeline ends with one message made from `skeletons/STILL_TO_DO-skeleton.md` (F39, D-70, D-73):
+pipeline ends with one message made from `skeletons/STILL_TO_DO-skeleton.md`, opened, when this run published
+or republished the app, by the "**Open the app:**" line of "The app's link" (F39, D-70, D-73, D-102):
 
 - **Filled from the build's records**, never invented; only the sections that have something in them, in
-  the template's order. With nothing left, the message is the template's one line and no choice is asked.
+  the template's order. With nothing left, the message is the "**Open the app:**" line (when this run published or republished the app), then the template's one line, and no choice is asked.
 - **Plain language**: the user may not be technical. What the user sees in the app first, a platform word
   explained once in brackets, technical names in the last column only.
 - **Impact** in the template's seven phrases only, most serious first: Nobody can open the app · A page
@@ -196,7 +205,7 @@ pipeline ends with one message made from `skeletons/STILL_TO_DO-skeleton.md` (F3
 | Automatic runs and automatic reactions not set up | F14 step 4a, declined or failed |
 | Where the app is stored | only when it is not `fsl-local` (F5); "fix <n>" is a change to the app (F19) |
 | Who can't use the app yet | F40's record and what is not yet in place |
-| For your administrator | in this order: data groups; roles (with their data group, scope, app or tenant and assignment); permissions per role (each on the app's permission list, so the role editor offers it for the app's roles, F17); folder grants ("Report Outputs", F30; `write` on a top-level base folder the skill created, F5; the base folder kept to the maintainers' role, F16); script settings and secrets (F7: a secret's value never shown, each secret allowed for its script); connections not ready (F7); the storage location to enable (F5); the Functional Area to create or publish (F42) |
+| For your administrator | in this order: data groups; roles (with their data group, scope, app or tenant and assignment); permissions per role (each on the app's permission list, so the role editor offers it for the app's roles, F17); folder grants ("Report Outputs", F30; `write` on a top-level base folder the skill created, F5; the base folder kept to the maintainers' role, F16); script settings and secrets (F7: a secret's value never shown, each secret allowed for its script); connections not ready (F7); the storage location to enable (F5); the Functional Area to create, re-enable or publish (F42) |
 | Decisions you put off | decisions put off with a note (F11); "change <n>" starts a change that reopens it at the design gate (F19) |
 | Keep these files | F16, F22; a problem with impact "Changes later will be hard" only when the kit could not be stored |
 

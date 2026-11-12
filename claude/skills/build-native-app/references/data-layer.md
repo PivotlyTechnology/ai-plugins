@@ -41,17 +41,20 @@ Every write refreshes both kinds of record list through the same `['records', do
 - A queued write (202 with `meta.tx_id`) refreshes the lists before it has run: follow it with `followTransaction(tx_id)` (claim `transaction.view`) and invalidate again when it completes (§10.3, §10.5, F20).
 - A refused write shows the permission sentence: see "Permission gating" below.
 
+Every example `Button` carries `leftSection={buttonIcon('<action>')}` (`src/components/ButtonIcon.jsx`, F35, D-102); it shows nothing outside generate mode.
+
 ```jsx
 import { Alert, Button } from '@mantine/core';
 import { useRecordWrite } from '../pivotly/hooks';
 import { writeErrorText } from '../pivotly/access';
+import { buttonIcon } from '../components/ButtonIcon';
 
 export function CloseOrder({ orderId }) {
   const write = useRecordWrite('order');
   const close = () => write.mutate({ parameters: { operation: 'update', core_record_id: orderId }, data: { status: 'closed' } });
   return (
     <>
-      <Button onClick={close} loading={write.isPending}>Close order</Button>
+      <Button leftSection={buttonIcon('confirm')} onClick={close} loading={write.isPending}>Close order</Button>
       {write.isError && <Alert color="red">{writeErrorText(write.error, 'The order was not saved.')}</Alert>}
     </>
   );

@@ -108,6 +108,12 @@ When the upload moves the target (a duplicate name at the `v<N>/` create, or a l
 wrong file landed, F16), add one dated follow-up line under it for each move, never an edit of the line above:
 - `<YYYY-MM-DD> · <OI-…> · target moved to v<N+1>/: <why>`
 
+When a change or an acceptance-run defect arrives after the batch closed and re-opens it (F19 step 3), add one
+dated follow-up line under the amend's line, never an edit of it, ending `; now full amend` when the added
+changes make a package fix a full amend, or `; now v<N>/` when they move its target from "path stays" to a new
+`v<N>/`:
+- `<YYYY-MM-DD> · <OI-…> · added: <the changes>[; now <full amend | v<N>/>]`
+
 An amend that takes in changes made outside the skill (found at F19 step 0, the live value as the target)
 names each in `<what changes>`: the item, the field and the live value taken in.
 
@@ -146,13 +152,14 @@ Folder grants on a role (for example `read` on "Report Outputs") are listed here
 The app's Functional Area (F42): one per app. Never decided from codes on other items.
 
 - **Area:** <name> · code `<code>` · slug `fa-<code>` · state `set` / `skipped` / `waiting for the administrator`
-  · how it was settled (chosen from the list, created and published, published, kept as found on the app) ·
+  · how it was settled (chosen from the list, created and published, re-enabled and published, published, kept as found on the app) ·
   <YYYY-MM-DD>. Add a line when it changes; never edit one.
 
-Per item, its tag (the code in the item-level `area`, added, never replacing, except a code no longer published,
-which a save drops; never `cfg_data.area`, except a domain's, kept equal to its item-level `area` once the domain
-tool takes one):
+Per item, its tag (the code in every place the item's tool takes an `area` of codes: the item-level `area`, the `area`
+inside `cfg_data`, or both, kept equal, F42 point 7; added, never replacing, except a code no longer published,
+which a save drops; the item-level `area` holds codes only, so a legacy `cfg_data.area` value that is not a
+published code stays in `cfg_data.area` only):
 
 | Item (type · slug) | Tag |
 |---|---|
-| <type> · `<slug>` | tagged (<Phase 0 / Step 9>) / already tagged / waiting for its tool (<tool>) / not tagged (area not set) |
+| <type> · `<slug>` | tagged (<Phase 0 / Step 9>) / already tagged / waiting for its tool (<tool>) / skipped: its draft differs from its published version (listed for the user) / not tagged (area not set) |

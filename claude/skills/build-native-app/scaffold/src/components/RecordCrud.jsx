@@ -9,6 +9,7 @@ import { lazySource, loadOptionLabels } from '../pivotly/lazyOptions';
 import { RecordForm } from './RecordForm';
 import { ConfirmDialog } from './ConfirmDialog';
 import { GatedButton } from './GatedButton';
+import { buttonIcon } from './ButtonIcon';
 import { usePivotly } from '../pivotly/PivotlyProvider';
 import { canRead, canWrite, formGate, isFormGate, NO_PERMISSION, pageVisible, writeErrorText } from '../pivotly/access';
 
@@ -36,9 +37,9 @@ function Pager({ page, onPage, pageSize, total, exact, hasMore, waiting }) {
   }
   return (
     <Group gap="xs">
-      <Button size="xs" variant="default" disabled={page <= 1} onClick={() => onPage(page - 1)}>Previous</Button>
+      <Button size="xs" variant="default" leftSection={buttonIcon('previous')} disabled={page <= 1} onClick={() => onPage(page - 1)}>Previous</Button>
       <Text size="sm">Page {page}</Text>
-      <Button size="xs" variant="default" disabled={!hasMore || waiting} onClick={() => onPage(page + 1)}>Next</Button>
+      <Button size="xs" variant="default" rightSection={buttonIcon('next')} disabled={!hasMore || waiting} onClick={() => onPage(page + 1)}>Next</Button>
     </Group>
   );
 }
@@ -210,17 +211,17 @@ export function RecordCrud({ domain, system = 'core', fields = [], actions = [],
   return (
     <Stack>
       <Group>
-        {insertA && <GatedButton allowed={canOpen('create')} onClick={openCreate}>{insertA.action_key}</GatedButton>}
-        {updateA && <GatedButton allowed={readable && canOpen('edit')} disabled={!selected} variant="light" onClick={openEdit}>{updateA.action_key}</GatedButton>}
-        {deleteA && <GatedButton allowed={readable && canDelete} disabled={!selected} color="red" variant="light" loading={busy} onClick={() => setConfirmDelete(true)}>{deleteA.action_key}</GatedButton>}
-        {otherActions.map((a) => <Button key={a.action_key} disabled variant="default" title="Non-record action — needs its run endpoint">{a.action_key}</Button>)}
+        {insertA && <GatedButton allowed={canOpen('create')} leftSection={buttonIcon('create')} onClick={openCreate}>{insertA.action_key}</GatedButton>}
+        {updateA && <GatedButton allowed={readable && canOpen('edit')} disabled={!selected} variant="light" leftSection={buttonIcon('edit')} onClick={openEdit}>{updateA.action_key}</GatedButton>}
+        {deleteA && <GatedButton allowed={readable && canDelete} disabled={!selected} color="red" variant="light" leftSection={buttonIcon('delete')} loading={busy} onClick={() => setConfirmDelete(true)}>{deleteA.action_key}</GatedButton>}
+        {otherActions.map((a) => <Button key={a.action_key} disabled variant="default" leftSection={buttonIcon(a.action_key)} title="Non-record action — needs its run endpoint">{a.action_key}</Button>)}
       </Group>
 
       {readable && searchField && (
         <Group>
           <TextInput placeholder={`Search ${searchField}`} value={search} onChange={(e) => setSearch(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter') applySearch(); }} w={260} />
-          <Button variant="light" onClick={applySearch}>Search</Button>
-          {applied && <Button variant="subtle" onClick={() => { setSearch(''); setApplied(''); setPage(1); }}>Clear</Button>}
+          <Button variant="light" leftSection={buttonIcon('search')} onClick={applySearch}>Search</Button>
+          {applied && <Button variant="subtle" leftSection={buttonIcon('clear')} onClick={() => { setSearch(''); setApplied(''); setPage(1); }}>Clear</Button>}
         </Group>
       )}
 
@@ -250,7 +251,7 @@ export function RecordCrud({ domain, system = 'core', fields = [], actions = [],
         </Group>
       )}
 
-      <ConfirmDialog opened={confirmDelete} title="Delete record" message="Delete the selected record? It is removed from the list, and its attachments are detached for good." confirmLabel="Delete" busy={busy} onConfirm={del} onCancel={() => setConfirmDelete(false)} />
+      <ConfirmDialog opened={confirmDelete} title="Delete record" message="Delete the selected record? It is removed from the list, and its attachments are detached for good." confirmLabel="Delete" confirmIcon="delete" busy={busy} onConfirm={del} onCancel={() => setConfirmDelete(false)} />
 
       {/* Persistent dialog: stays open on outside click (only the X / Cancel closes it). */}
       <Modal opened={!!form} onClose={closeForm} closeOnClickOutside={false} title={form?.mode === 'create' ? 'New record' : 'Edit record'}>

@@ -2,6 +2,16 @@
 
 Before any code (no scaffold copy, no install, no build), author the full design set and take it through the delivery gate (F10, K-01). Steps 1–3, the storage location and folder included, are done before the gate starts (F10). Index.html mode skips the documents, not the wiring: it writes the intake record instead (F21, F26).
 
+## Before the first document
+
+Before the first document is written, tell the user in one message, in exactly these words:
+
+"Starting the design step: I'm now writing the app's design set (14 documents, two of them slide decks). This takes a while, often several minutes, and I'll come back when they're ready for you to open."
+
+It waits for nothing, so it has no **Next** block (F37), and the authoring starts in the same turn (F10, D-102).
+
+Index.html mode writes no design documents, so it gives no notice; an amend gives F19 step 4's notice instead. In a port the count stays 14: `00_SOURCE_ANALYSIS.md` was already written at Step 1b.
+
 ## The 14 documents
 
 Write them in this order, each from its skeleton in `skeletons/`, as files `01_…`–`14_…` in `<docset>` (F10):

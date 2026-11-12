@@ -4,6 +4,7 @@ import { useMutation } from '@tanstack/react-query';
 import { runReport, downloadReportFile, reportProblem } from '../pivotly/api/reports';
 import { saveBlob } from '../pivotly/api/attachments';
 import { GatedButton } from './GatedButton';
+import { buttonIcon } from './ButtonIcon';
 
 // A published report's HTML preview and its PDF download (native-apps reference §10.17, §10.6).
 //   previewSlug  an `html` report with output `html`: its htmlContent is shown in a sandboxed frame (no
@@ -60,8 +61,8 @@ export function ReportView({ title = 'Report', previewSlug, pdfSlug, parameters 
   return (
     <Stack gap="sm">
       <Group gap="sm">
-        {previewSlug && <GatedButton allowed={allowed} variant="light" onClick={() => preview.mutate()} loading={preview.isPending}>Preview</GatedButton>}
-        {pdfSlug && <GatedButton allowed={allowed} variant="default" onClick={() => download.mutate()} loading={download.isPending}>Download PDF</GatedButton>}
+        {previewSlug && <GatedButton allowed={allowed} variant="light" leftSection={buttonIcon('preview')} onClick={() => preview.mutate()} loading={preview.isPending}>Preview</GatedButton>}
+        {pdfSlug && <GatedButton allowed={allowed} variant="default" leftSection={buttonIcon('download')} onClick={() => download.mutate()} loading={download.isPending}>Download PDF</GatedButton>}
       </Group>
       {preview.isError && <Alert color="red" title="The preview did not run">{problemText(preview.error, 'preview')}</Alert>}
       {download.isError && <Alert color="red" title="The PDF was not downloaded">{problemText(download.error, 'download')}</Alert>}
