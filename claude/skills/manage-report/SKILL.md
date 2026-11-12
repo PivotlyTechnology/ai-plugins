@@ -1,6 +1,6 @@
 ---
 name: manage-report
-description: Find, read, list, create, update, disable (soft-delete), dry-run, publish, preview and execute Pivotly reports (config items of item_type report whose cfg_data defines an interactive, html or dataset report with parameters and data sources) and follow their executions, through the Pivotly MCP tool config-item_report. Use it whenever someone mentions a Pivotly report, an rpt- slug, a report template or a PDF, CSV or Excel export built from Pivotly data, even without naming Pivotly, e.g. create a sales summary report from the open orders data view, add a region parameter to the report, preview the report for EMEA, check my report before publishing, publish the report, run the report for APAC and give me the PDF, did my report run finish, turn off that report, Report has not been published, Publish validation failed, Cross-reference validation failed, Unsupported render combination.
+description: Find, read, list, create, update, publish, run, preview and permanently delete Pivotly reports (config items of item_type report whose cfg_data is an html, interactive or dataset report definition with parameters and data sources) through the Pivotly MCP tool config-item_report, checking every save with validate_schema first and following background runs to the end. Use it whenever someone mentions a Pivotly report, an rpt- slug, a report template, a dataset export or running a report, even without naming Pivotly, e.g. build a monthly sales report, add a region parameter to rpt-sales-summary, preview the report before saving, publish the report, run the sales report for south as a PDF, is my report run done, why did the run fail, delete that report for good, Publish validation failed, VALIDATION_FAILED, INVALID_DEFAULT, Report has not been published.
 category: core
 ---
 
@@ -10,16 +10,18 @@ category: core
 
 # Manage Pivotly reports
 
-Drive the whole report lifecycle through one MCP tool, `config-item_report`: author the definition, publish it, run it, preview drafts and follow executions. `§` numbers cite the internal report API reference (revision 2026-10-14). That document is **not shipped** with this skill; everything needed is below.
+`§` numbers cite the internal Report API reference (revision 2026-11-12). That document is not shipped with this skill; everything needed is here.
 
 ## Safety / confirmation policy
 
-- **Never call `create`, `update`, `soft_delete`, `publish` (without `dryRun`) or `execute` without the user's explicit yes to that exact call.** Every ⚠️ step renders the Review card with `show_widget` and waits; Markdown only when that tool is unavailable or the call fails.
-- **One confirmation per call, one gate per stage.** The stages are author (create / update / soft_delete) → publish → run (execute). A yes covers one call, never a chain.
-- **Never advance a stage unasked.** "Create the report" ends at create: report the saved row and *offer* publish. "Create and publish it" is still two gates: the publish gate comes after the saved result is on screen. "Publish and run it" is two gates as well.
-- Reads (`filter`, `get_by_slug`, `get`, `list`, `execution_status`), `publish` with `dryRun: "true"`, and the previews (`preview`, `interactive`, `preview_interactive`, `preview_html_report`) store nothing and need no card. They do run the report's data sources: if one is a `script` source, say in one line that the published script will run, before calling (authoring convention, not a platform rule).
-- Resolve unknowns (slug, id, required parameter values, output format) **before** the card. The card shows the final payload, never a placeholder.
-- Don't retry a failed write on your own. Show the message, propose the fix, and ask again with a new card.
+- **Reads and previews need no confirmation**: `filter`, `get_by_slug`, `get`, `list`, `interactive`, `preview`, `preview_interactive`, `preview_html_report`, `execution_status`, `validate_schema`. Previews run the data sources (they read data) but store and record nothing.
+- **Every write is confirmed, one call per confirmation**: ⚠️ `create`, ⚠️ `update`, ⚠️ `publish`, ⚠️ `execute`, ⚠️⚠️ `soft_delete`. A yes covers exactly the payload on the card, one call, never a chain.
+- **Validate before asking.** Before any `create` or `update` card, run `validate_schema` on the exact args (only if the live tool lists it, see validate_schema). Never ask for approval on a payload that was not validated, unless the live tool lacks it.
+- **One stage, one gate. Never advance a stage unasked.** The stages are draft (create, update) → publish → execute. "Create X" ends at create: report the saved item and *offer* publishing. "Create and publish X", said in one breath, is still two gates: the publish card is shown only after the create result is on screen and shows what was saved. The same holds between publish and execute.
+- **Every ⚠️ step renders the Review card with `show_widget`; Markdown only when that tool is unavailable or the call fails.** Then stop and wait.
+- **`soft_delete` is a PERMANENT delete despite its name** (§8.7): it removes the report and its current publication, cannot be undone, and the slug can never be used again. Besides the card, ask the user to type the report's slug in chat; call only on an exact match.
+- **Never retry a failed write on your own.** Report the error, propose a fix, re-validate, ask again.
+- **Unknown values are asked before the card**, never shown as `<placeholders>` on it.
 
 ## Review card
 
@@ -27,33 +29,37 @@ Every ⚠️ step shows this card and waits for the reply. Never call the tool b
 
 **Render procedure (required, in this order):**
 1. If `mcp__visualize__read_me` / `mcp__visualize__show_widget` are deferred, load both in one call: `ToolSearch` → `select:mcp__visualize__read_me,mcp__visualize__show_widget`.
-2. Once per conversation, call `read_me` with modules `["elicitation"]` (platform `desktop` unless the client is mobile), silently.
-3. Call `show_widget` with the HTML card below and a specific `title` such as `review_create_report_rpt_sales_summary` or `review_execute_report_rpt_sales_summary`.
+2. Once per conversation, call `read_me` with modules `["elicitation"]` (platform `desktop` unless the client is mobile). Don't mention it.
+3. Call `show_widget` with the HTML card below and a specific `title` such as `review_create_rpt_sales_summary`.
 4. End the turn. Don't restate the card in prose (one short line at most). Call the tool only after a button click or a reply.
 5. Only if those tools are neither loaded nor deferred, or `show_widget` fails, use the Markdown fallback. Never put `<details>` or HTML in the fallback.
 
-**Plain words** (visible summary and All settings only; Markdown preview and JSON keep exact names)
+**Card content per step** (icon `ti-file-text` for every report card; header row "Setting" | "Value"):
+
+| Step | Title · subtitle | Summary rows | Warning line | Proceed button |
+|---|---|---|---|---|
+| create | name · "New report · {description or slug}" | Report type, Output, one row per parameter (label → plain type · flags), one row per data source (key → source type `slug`), Functional areas | — | Create report ↗ |
+| update | name · "Update · version {stored version} → next" | as create, marking changed rows "(changed)" | "Replaces the whole report definition" | Update report ↗ |
+| publish | name · "Publish · version {saved version}" | from the **saved** draft: Report type, Output, parameters with defaults, data sources, theme | "Replaces the live version at once; runs use it immediately" | Publish report ↗ |
+| execute | name · "Run · {Output}" | Parameter values, Run mode, Runs as | only when `run_as_id` is set | Run report ↗ |
+| soft_delete | name · "Delete permanently · {slug}" | Slug, Report type, Version, Published | "Permanent. The slug {slug} can never be used again." | Delete permanently ↗ |
+
+**Plain words** (visible summary and All settings only; Markdown preview and JSON keep exact names):
 
 | Source value | Say |
 |---|---|
-| `reportType` `interactive` (or absent) / `html` / `dataset` | Interactive report (sections) / HTML template report / Data export |
-| `outputFormat` `interactive` / `pdf` / `html` / `csv` / `xlsx` | On-screen sections / PDF / HTML page / CSV file / Excel file |
-| parameter `type` `string` / `number` / `integer` / `date` / `boolean` / `uuid` / `array` / `json` | Text / Number / Whole number / Date / Yes/No / ID (UUID) / List / JSON |
-| `required: true` | required |
-| `default` | default {value}; `{{today}}` → today's date, `{{startOfMonth}}` → first of this month, `{{userId}}` → the caller, `{{tenantId}}` → the tenant |
-| `enum` | one of {values} |
-| data source `type` `data-view` / `domain-query` / `script` | Data view / Domain records / Script |
-| `enabled: false` | Disabled (published version still runs) |
-| `themeSlug` | Theme {slug} |
-| `pageSetup` `size` + `orientation` | e.g. A4 · portrait |
-| `wait: "true"` / absent or `"false"` | Wait for the result / Run in background |
-| `dryRun: "true"` | Check only, nothing is saved |
+| `reportType` `html` / `interactive` (or absent) / `dataset` | HTML report / Interactive report / Dataset export |
+| `outputFormat` `html` / `pdf` / `interactive` / `csv` / `xlsx` | HTML page / PDF file / Interactive view / CSV file / Excel file |
+| parameter `type` `string` / `number` / `integer` / `date` / `boolean` / `uuid` / `array` / `json` | Text / Number / Whole number / Date / Yes/No / ID / List / JSON |
+| `required: true` · `default` · `enum` | required · default {value} · one of {values} |
+| data source `type` `script` / `domain-query` / `data-view` | Script / Domain query / Data view |
+| `area` | Functional areas {codes} |
+| `enabled` `true` / `false` | On / Off (no effect on publish, runs or previews) |
+| `wait: true` / absent | Wait for the result / Run in background, then check status |
+| `run_as_id` absent or null / a UUID | Runs as you / Runs as service account {id} |
+| `pageSetup` `size` · `orientation` | Page size {a4, letter, legal} · {portrait, landscape} |
 
-**Icon per object type** (Tabler outline): report definition, publish → `ti-file-text`; report run → `ti-player-play`.
-
-**Summary column headers:** "Setting" | "Value". Rows: Report type, Output, one row per parameter ("Parameter region" → "Text · default EMEA"), one row per data source ("Source orders" → "Data view · dvw-open-orders"). For execute: Report, Output, one row per parameter value, Delivery.
-
-**HTML card** (the `widget_code` for `show_widget`; theme colors only through CSS variables, font weights 400/500 only). Keep the `<style>` block and the closing `<script>` exactly as written; fill only the `{…}` parts:
+**HTML card** (the `widget_code`; theme colors only through CSS variables, font weights 400/500 only). Keep the `<style>` block and the closing `<script>` exactly as written; fill only the `{…}` parts:
 ```html
 <style>
 .rc-panel{border:0.5px solid var(--border);border-radius:12px;padding:10px 14px;margin-top:8px;font-size:13px}
@@ -71,35 +77,35 @@ Every ⚠️ step shows this card and waits for the reply. Never call the tool b
 <h2 class="sr-only">Review card for {operation} {target}.</h2>
 <div style="border:0.5px solid var(--border);border-radius:12px;padding:1rem 1.25rem">
   <div style="display:flex;gap:12px;align-items:flex-start">
-    <i class="ti ti-{icon}" style="font-size:20px;margin-top:2px;color:var(--text-secondary)" aria-hidden="true"></i>
+    <i class="ti ti-file-text" style="font-size:20px;margin-top:2px;color:var(--text-secondary)" aria-hidden="true"></i>
     <div>
-      <p style="margin:0;font-weight:500">{Target display name}</p>
+      <p style="margin:0;font-weight:500">{Report name}</p>
       <p style="margin:0;font-size:13px;color:var(--text-secondary)">{What happens} · {description}</p>
     </div>
   </div>
   <div style="border-top:0.5px solid var(--border);margin:14px 0 12px"></div>
   <div style="display:grid;grid-template-columns:1fr 1fr;row-gap:8px;font-size:13px">
     <span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">Setting</span><span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">Value</span>
-    <span style="color:var(--text-secondary)">{Setting label}</span><span style="font-weight:500">{Plain value} · {flags}</span>
+    <span style="color:var(--text-secondary)">{Setting}</span><span style="font-weight:500">{Plain value} · {flags}</span>
   </div>
   <p style="font-size:13px;color:var(--text-secondary);margin:14px 0 0">{notable settings, joined with ·}</p>
   {only if permanent / irreversible / affects existing data:}
   <p style="font-size:13px;color:var(--text-warning);margin:6px 0 0">{warning, one line}</p>
   <div style="display:flex;gap:8px;margin-top:14px">
-    <button onclick="sendPrompt('Yes, {operation} {target}')">{Verb} {object type} ↗</button>
+    <button onclick="sendPrompt('Yes, {operation} {target}')">{Verb} report ↗</button>
     <button onclick="sendPrompt('I want to change something in {target}')">Request changes ↗</button>
   </div>
 </div>
 <details class="rc-panel"><summary>All settings</summary>
-  {repeat per group:}
-  <p class="rc-group">{Group, e.g. Identity}</p>
-  <div class="rc-kv"><span class="k">{Label}</span><span>{plain value, or <code>exact_id</code>}</span>{…one label/value pair per setting}</div>
+  {repeat per group (Identity, Definition, Parameters, Data sources, Layout or template, Access):}
+  <p class="rc-group">{Group}</p>
+  <div class="rc-kv"><span class="k">{Label}</span><span>{plain value, or <code>exact_id</code>}</span></div>
 </details>
 <details class="rc-panel"><summary>Markdown preview</summary>
-  {one table per list in the payload, e.g. one row per parameter, one per data source:}
-  <table class="rc-md"><thead><tr><th>{exact key}</th>{…}</tr></thead><tbody><tr><td><code>{exact value}</code></td>{… "—" when unset}</tr></tbody></table>
+  {one table per list (parameters, dataSources, assets), columns = their exact keys, "—" when unset:}
+  <table class="rc-md"><thead><tr><th>{exact key}</th></tr></thead><tbody><tr><td><code>{exact value}</code></td></tr></tbody></table>
   {then the remaining scalar keys:}
-  <table class="rc-md"><thead><tr><th>{object} key</th><th>value</th></tr></thead><tbody><tr><td><code>{exact.key.path}</code></td><td><code>{exact value}</code></td></tr></tbody></table>
+  <table class="rc-md"><thead><tr><th>args key</th><th>value</th></tr></thead><tbody><tr><td><code>{exact.key.path}</code></td><td><code>{exact value}</code></td></tr></tbody></table>
 </details>
 <details class="rc-panel"><summary>JSON</summary><pre class="rc-json">{exact operation + args, pretty-printed, 2-space indent, < and & escaped}</pre></details>
 <script>
@@ -114,268 +120,246 @@ document.querySelectorAll('.rc-json').forEach(function(el){
 });
 </script>
 ```
-
-Per operation:
-| Operation | Header (icon · title · subtitle) | Proceed button | Warning line (when it applies) |
-|---|---|---|---|
-| `create` | `ti-file-text` · name or slug · "New report · draft, not live" | Create report ↗ | — |
-| `update` | `ti-file-text` · slug · version {n} · "Update report · replaces the whole definition" | Update report ↗ | "Keys left out of cfg_data are removed. The live version changes only on publish." |
-| `soft_delete` | `ti-file-text` · slug · "Disable report · stays listed" | Disable report ↗ | "Its published version keeps running; nothing is deleted." |
-| `publish` | `ti-file-text` · slug · version {n} · "Publish · goes live for runs" | Publish report ↗ | "Replaces the live version; execute and interactive use it from now on." |
-| `execute` | `ti-player-play` · slug · "Run report · {output}" | Run report ↗ | For interactive + PDF: "The PDF is built from the current draft with empty parameters." |
-
-All settings groups: Identity (slug, name, `full_path`, description, enabled), Definition (type, output, theme, schemaVersion), Parameters, Data sources, Layout / template (sizes, section count), Delivery (for execute). Never trim: the collapsed panels together hold every value in `args`.
+The collapsed panels are complete: together they hold every value of the call. Long `htmlTemplate.content` or `layout` goes in full into JSON; All settings shows its length and first line. For delete, the proceed button is "Delete permanently ↗", and the typed-slug confirmation is asked in chat after the click.
 
 **Markdown fallback (only when the render procedure can't run):**
-> **{Target display name}**
+> **{Report name}**
 > {What happens} · {description}
 >
 > | Setting | Value |
 > |---|---|
-> | {Setting label} | **{Plain value} · {flags}** |
+> | {Setting} | **{Plain value} · {flags}** |
 >
-> {notable settings, joined with ·} · {warning, if any}
+> {notable settings} · {warning, if any}
 >
-> Reply **yes** to {verb} report, or **show settings** / **show markdown** / **show JSON** to see more.
+> Reply **yes** to {verb} the report, or **show settings** / **show markdown** / **show JSON** to see more.
 
-On request: settings as a two-column Markdown table (Setting | Value), markdown as rendered Markdown tables with exact names in backticks, JSON in a fenced ` ```json ` block.
+On request: settings as a two-column Markdown table, markdown as Markdown tables with exact names in backticks, JSON in a fenced ` ```json ` block.
 
 ## Mental model
 
-- A **report** is a config item with `item_type` `report`. Its `cfg_data` is one of three variants, picked by `reportType`: `interactive` (default; header/body/footer sections → `interactive` or `pdf`), `html` (one template + CSS + page setup → `html` or `pdf`), `dataset` (tabular exports → `csv` or `xlsx`; several sources give a zip).
-- Data comes from `dataSources`: `script` (a published script), `domain-query` (records of a published domain), `data-view` (a published data view). Results land in a **data context** `{ parameters, _meta, <sourceKey>: <result> }` that templates bind to with `{{…}}`.
-- Lifecycle: **author** (`create` / `update` / `soft_delete`; saved drafts, never live) → **publish** (validates and stores an immutable published snapshot) → **run** (`execute` runs the published snapshot). Previews render drafts or definitions sent in the call.
-- Identity: `id` (UUID, server-generated) for `get` / `update` / `soft_delete`; `slug` (globally unique, fixed after create) for everything else.
-- "Disable" (`soft_delete`) only sets `enabled: false`. No operation deletes a report or its published snapshot.
+- A **report** is a config item with `item_type` `report`, identified by `slug` and `id`. Its `cfg_data` is the report definition: `reportType` (`html`, `interactive` default, or `dataset`), output format, `parameters`, `dataSources` and the template or layout the rendering service draws (§1, §6).
+- **Lifecycle (§1):** author the **draft** (create, update) → **publish** copies the draft (with its theme and components) into a **published snapshot** → **execute** runs the snapshot. Saving never publishes; editing the draft changes nothing that execute or `interactive` return until the next publish.
+- **Previews** render the draft (`preview`) or an unsaved definition (`preview_interactive`, `preview_html_report`) while authoring; `interactive` reads a published interactive report.
+- **Identity:** `slug` is unique across all config items of every type and **never reusable**, even after delete (§6.1). `id` is a UUID used by `get`, `update`, `soft_delete`; every other report operation takes the slug.
 
 ## Prerequisites
 
-- The Pivotly connector is connected and authorized. Calls are authenticated as the signed-in user; each operation needs that user to hold the permission (`report`, action) shown in the operations table.
-- Request headers are not tool inputs. The tenant comes from the MCP connection's `x-tenant-id` header. Whether an app context (`X-App-Slug`) is ever sent is **not documented**.
-- Never send tokens, secrets or headers in `args`. In examples, auth is written `Authorization: Bearer <JWT>`; the connector handles it.
-- Data sources must reference **published** scripts, domains and data views; publish fails or runs break otherwise.
+- The Pivotly MCP server is connected and you are signed in. The tenant comes from the connection; request headers are not tool inputs.
+- Permissions are role claims `report.<action>` (§3.2): `report.list` (filter, list), `report.view` (get, get_by_slug, preview, interactive, preview_interactive, preview_html_report), `report.create`, `report.edit` (update), `report.delete`, `report.publish`, `report.execute` (execute, execution_status). `acl.manage` is needed to change `acl_required`, or `area` on a restricted item.
+- Referenced items must exist before publish: a `report_theme` for `themeSlug`, `report_component` items for component sections and `{{> rcp-<name>}}` partials, and for data sources a script item, a data view item or a published domain (§6.11). At run time a script needs a runnable publication and a data view must be published (§6.7).
+- `area` holds Functional Area **codes**, never `fa-` slugs. Get them from `config-item_functional-area` operation `list_published`.
 
-## Tool: `config-item_report`
+## Tool `config-item_report`
 
-Exactly this name, no server prefix. One call = one operation.
+One tool; pick the operation with `operation`. Input `{ operation, validate_schema_as?, args }`, no other top-level keys. Results are the raw API response (envelope `{ data, meta, status, error, message?, pagination? }`, §4.1). Errors carry `message`, often `error_code` and `details` (§4.2).
 
-| Input | Type | Required | Default | Notes |
-|---|---|---|---|---|
-| `operation` | string enum | yes | — | `filter`, `get_by_slug`, `get`, `list`, `create`, `update`, `soft_delete`, `publish`, `execute`, `preview`, `interactive`, `preview_interactive`, `preview_html_report`, `execution_status` |
-| `args` | object | no | `{}` | The operation's path, query and body fields, flat (below). |
-
-**Output:** the raw API response (no `outputSchema` is declared; shapes below come from §4–§10). **How a non-2xx response is flagged at the MCP level (an `isError` result or not) is not documented**: always read `status`, `error` and `message` in the result. **Side effects:** the listing declares no annotations; the classification below is from the doc.
-
-| Operation | § | Permission | Required `args` | Effect |
-|---|---|---|---|---|
-| `filter` | 8.1 | `list` | `itemType: "report"` | Read |
-| `get_by_slug` | 8.2 | `view` | `slug` | Read |
-| `get` | 8.3 | `view` | `id` | Read |
-| `list` | 8.4 | `list` | — | Read |
-| `create` | 8.5 | `create` | `data` {`slug`, `item_type`, `cfg_data`} | ⚠️ Writes a draft |
-| `update` | 8.6 | `change` | `id`, `data` {`slug`, `item_type`, `cfg_data`} | ⚠️ Replaces the draft |
-| `soft_delete` | 8.7 | `delete` | `id` | ⚠️ Sets `enabled: false` |
-| `publish` | 9.1 | `publish` | `slug` | ⚠️ Goes live (read-only with `dryRun: "true"`) |
-| `execute` | 10.1 | `run` | `slug` (+ every required parameter without a default) | ⚠️ Runs; stores an execution and output files |
-| `execution_status` | 10.9 | `run` | `slug`, `executionId` | Read |
-| `preview` | 10.2 | `view` | `slug`, `outputFormat` | Runs data sources on the draft; stores nothing |
-| `interactive` | 10.4 | `view` | `slug` | Runs data sources on the snapshot; stores nothing |
-| `preview_interactive` | 10.5 | `view` | `slug` | Runs the sent sources; stores nothing |
-| `preview_html_report` | 10.8 | `view` | `slug`, `htmlTemplate.content` | Runs the sent sources; stores nothing |
-
-### Reads: `filter`, `get_by_slug`, `get`, `list`
-
-| Operation | `args` |
-|---|---|
-| `filter` | `itemType` (string, required, must be `report`); exact-match filters `id`, `slug`, `name`, `description`, `fullPath`, `version` (number), `depth` (number), `enabled` (boolean), `isDeleted` (boolean), `createdBy`, `modifiedBy`, `parentItemId`; `page` (integer ≥ 1, default 1); `limit` (integer ≤ 100, default 25) |
-| `get_by_slug` | `slug` (string, exact, case-sensitive) |
-| `get` | `id` (string, UUID) |
-| `list` | `fetchType` (`paginated` default, or `list` = every row; `page`/`pageSize` then not sent); `page` (integer ≥ 0, zero-based, default 0); `pageSize` (1–100, default 25); `slugContains`; `search` (name or slug substring); `sortModel`; `filterModel` (see Shared mechanics) |
-
-- **Output:** read shape, **camelCase**: `id`, `itemType`, `isDeleted`, `version`, `enabled`, `parentItemId` (always `null`), `name`, `description`, `slug`, `fullPath`, `depth`, `cfgData`, `createdAt`, `createdBy`, `createdByIdentity`, `modifiedAt`, `modifiedBy` (`null` after a publish), `modifiedByIdentity`, `deletedAt`. `filter` and `list` return arrays (disabled reports included); only `list` has `pagination` `{ page, page_size, total_records }`. Keep `id` (for update / disable), `slug`, `version`, `cfgData`.
-- **Errors:** `report with slug "<slug>" not found` (404, get_by_slug) → check the slug with `list` `search`. `Config item not found` / `Config item type mismatch: expected report, got <itemType> not found` (404, get) → wrong id. A non-UUID `id`, `createdBy`, `modifiedBy` or `parentItemId` gives 500 (`Failed to fetch config item`, `Failed to fetch config items by columns`).
-- Example: `{"operation":"get_by_slug","args":{"slug":"rpt-sales-summary"}}` → `data.id` `6f1c2d9e-8a4b-4c1d-9e2f-1a2b3c4d5e6f`, `data.version` 3.
-
-### `create` (§8.5) ⚠️ confirm first, Review card
-
-| `args.data` key | Type | Required | Notes |
+| Property | Type | Required | Notes |
 |---|---|---|---|
-| `slug` | string | yes | `^[a-z][a-z0-9_-]{0,127}$`; unique across **all** config items, disabled ones included; cannot change later |
-| `item_type` | string | yes | `"report"` (another value creates a different item type and skips report checks) |
-| `cfg_data` | object | yes | Complete definition (see cfg_data reference) |
-| `name` | string ≤ 255 | no | Defaults to `slug` |
-| `description` | string ≤ 1000 or null | no | — |
-| `parent_item_id` | string UUID | no | Stored; reads return `null` |
-| `full_path` | string ≤ 500 | no | Defaults to `slug` |
-| `enabled` | boolean or null | no | `null` → `true` |
-| `id` | — | **forbidden** | Also `args.parameters.id`: `ID should not be provided for creation. Use PATCH for updates.` |
-| `version` | — | ignored | Always starts at 1; not sent |
+| `operation` | string enum | yes | `filter`, `get_by_slug`, `get`, `list`, `create`, `update`, `soft_delete`, `publish`, `execute`, `preview`, `interactive`, `preview_interactive`, `preview_html_report`, `execution_status`, `validate_schema` |
+| `validate_schema_as` | `create` \| `update` | with `validate_schema` only | Not allowed with any other operation. |
+| `args` | object | no (omitted = `{}`) | The fields of the chosen operation, below. Unknown keys are rejected. |
 
-- **Output (201):** save shape, **snake_case**: `id`, `item_type`, `is_deleted`, `deleted_at`, `version` (1), `enabled`, `parent_item_id`, `name`, `description`, `slug`, `full_path`, `depth`, `cfg_data`, `created_at`, `created_by`, `modified_at`, `modified_by`; `meta` `{ action: "insert", id, slug, version, item_type }`. Keep `data.id`.
-- **Errors:** `Invalid report cfg_data: [<path>] <issue>; …` (400, `details.zodIssues`) → fix that key; `html-template "<label>": content exceeds 500KB limit` / `css exceeds 100KB limit` / `editorState exceeds 2MB limit (<n>MB)` (400). Save rejections come back as **500 with a meaningful message**: `Slug "<slug>" already exists. Provide _parameters.id to update the existing record (id=<id>).` → offer `update` on that id, or a new slug; `Slug "<slug>" already exists with item_type "<existing>"; cannot save as "report".` → new slug; a slug-format constraint message → fix the slug.
-- Saving checks structure only. Missing themes, components or source slugs are caught at publish.
+`args.parameters` means three different things: request options `{ id? }` (create, update, soft_delete), parameter **values** `{ <name>: value }` (execute, preview), or parameter **definitions** (preview_html_report).
 
-### `update` (§8.6) ⚠️ confirm first, Review card
+### Reads
 
-`args.id` (UUID, required) + `args.data` with the **same keys as create**, but: `slug` must be the **current** slug; `item_type` `"report"`; `cfg_data` is the **complete** new definition and **replaces the stored one wholesale** (omitted keys, including `publishStatus`, are removed). `name`, `description`, `parent_item_id`, `full_path`, `enabled` are optional (absent = unchanged; empty `name` / `full_path` or `enabled: null` → 500 not-null violation). `args.parameters.id` / `data.id`, if sent, must equal `args.id` (`ID mismatch between URL and body.`). `version` is ignored: last write wins.
-
-- Always `get` / `get_by_slug` first and edit the returned `cfgData` (read shape) into `data.cfg_data`. **An `id` that matches nothing creates a new report with that id.**
-- **Output (200):** save shape; `meta.action` `update` (or `insert` if the id was unknown), new `version`. The live snapshot is unchanged until the next publish.
-- **Errors:** `Slug mismatch for id <id> (existing="<stored slug>", provided="<sent slug>")` (500) → send the stored slug; `Item type conflict for slug "<slug>" (existing="<stored type>", provided="<sent type>")` (500); a non-UUID `id` → 500 `Internal server error`; structure and size errors as for create.
-
-### `soft_delete` (§8.7) ⚠️ confirm first, Review card
-
-`args.id` (required). Send no `args.data` (optional; if sent, `slug` must equal the stored slug and `cfg_data` replaces the definition; `item_type`, `enabled`, `id` are overwritten). Sets `enabled: false`, version + 1. The report stays listed and publishable, and **its published snapshot keeps running**. Repeating succeeds again. The stored `cfg_data` is re-checked: a report saved under older rules can fail with 400 `Invalid report cfg_data: [<path>] <issue>; …`; tell the user the definition must be fixed first. To turn a report back on: `update` with `enabled: true` (⚠️).
-
-### `publish` (§9.1) ⚠️ confirm first (except `dryRun`), Review card
-
-| `args` | Type | Notes |
+| Operation (§) | `args` | Result `data` |
 |---|---|---|
-| `slug` | string | Required, exact |
-| `dryRun` | string | Only `"true"`: validate only, nothing written. Omit for a real publish (`"false"` is rejected) |
-| `force` | string | Only `"true"`; no effect, not sent |
-| `version` | number | Ignored, not sent |
+| `get_by_slug` (§8.2) | `slug`! (1–100 chars) | Read-shape item plus `access` `{ acl_required, can_view, can_edit, can_execute, can_publish, can_delete, can_manage }`. |
+| `get` (§8.3) | `id`! (UUID) | Same as `get_by_slug`. |
+| `list` (§8.4) | `fetchType`? (`paginated` default \| `list` = every row), `page`? (≥ 0, zero-based, default 0), `pageSize`? (1–100, default 25), `slugContains`?, `search`? (name or slug), `sortModel`? `[{ field, sort: asc\|desc }]`, `filterModel`? (array of `{ field, operator, value? }`, or `{ items?, logicOperator?, quickFilterValues?, quickFilterLogicOperator? }`) | Array of read-shape items (no `access`), plus `pagination` `{ page, page_size, total_records }`. |
+| `filter` (§8.1) | `itemType`! (exactly `"report"`), exact-match `id`, `version`, `enabled`, `isDeleted`, `name`, `description`, `slug`, `fullPath`, `depth`, `createdBy`, `modifiedBy`, `parentItemId`; `page`? (≥ 1, default 1), `limit`? (0–100, default 25) | Array of read-shape items. No count, no sort. |
 
-- Publishes the current draft (enabled or not): checks A (definition: `INVALID_EXPRESSION`, `INVALID_DEFAULT` errors; `UNKNOWN_MUSTACHE_ROOT`, `MUSTACHE_VALIDATION_SKIPPED` warnings), then B (cross-references: `THEME_NOT_FOUND`, `COMPONENT_NOT_FOUND`, `DS_MISSING_SLUG`, `DS_UNKNOWN_TYPE`, `DS_REF_NOT_FOUND`). Then the snapshot replaces the previous one, `cfg_data.publishStatus` becomes `published`, `version` + 1, `modifiedBy` becomes `null`. Every publish makes a new snapshot, even with no change.
-- **Output (200):** `data` `{ publicationId: "" (always empty), slug, version (the config item's new version, not a snapshot number), validationSummary: { errors: [], warnings: [...], isValid: true } }`.
-- **Dry run:** runs A and C. `200` with `isValid: true`, or `200` with `isValid: false` and `errors[]` (a normal outcome). If C fails: **500** `Report "<slug>" validation failed with <n> error(s).` with no codes. C requires the keys `schemaVersion` and `layout`, so **every `html` and `dataset` report fails a dry run with 500** even when it would publish. Dry-run only `interactive` reports.
-- **Errors:** `Publish validation failed` (400, `details.validationSummary.errors[]` `{code, message, path}`); `Cross-reference validation failed.` (400, `details[]` `{code, message, path}`, `meta.error_count`); `Report "<slug>" not found` (404); a parameter `pattern` that is not a valid regex → 500 `Internal server error`. Fix the draft with `update` (⚠️), then come back to this gate.
+- **Read shape (camelCase, §6.1):** `id`, `itemType`, `isDeleted`, `version`, `enabled`, `parentItemId` (always `null` here), `name`, `description`, `slug`, `fullPath`, `depth`, `cfgData` (the **draft**), `createdAt`, `modifiedAt`, `createdBy`, `modifiedBy`, `createdByIdentity`, `modifiedByIdentity`, `deletedAt`, `area`, `aclRequired`.
+- `sortModel` / `filterModel` fields are read-shape names. Operators: `contains`, `doesNotContain`, `startsWith`, `endsWith`, `isEmpty`, `isNotEmpty`, `isAnyOf`, `equals`, `is`, `=`, `doesNotEqual`, `not`, `!=`, `>`, `>=`, `<`, `<=`, `after`, `onOrAfter`, `before`, `onOrBefore` (§5). A malformed `sortModel` or `filterModel` is silently ignored; a value the column can't compare (a word for `version`) fails with 500 `Failed to fetch config items`.
+- Errors: 404 `NOT_FOUND` `No viewable configuration item matches the request not found` (missing, or you may not view it) → check the slug with `list` `search`. 404 `Config item type mismatch: expected report, got <type> not found` → that id is not a report.
+- Example: `{ "operation": "get_by_slug", "args": { "slug": "rpt-sales-summary" } }`.
 
-### `execute` (§10.1) ⚠️ confirm first, Review card
+### create ⚠️ (§8.5)
 
-| `args` | Type | Notes |
-|---|---|---|
-| `slug` | string | Required; must have a published snapshot |
-| `wait` | `"true"` / `"false"` | `"true"`: synchronous, returns the result (200). Absent or `"false"`: 202 + `executionId`, poll `execution_status`. Prefer async for PDF / XLSX |
-| `parameters` | object | Values by name, validated against the snapshot's definitions; undeclared names dropped (when any are declared); `null` = absent; defaults and macros applied |
-| `data` | object | Merged into the data context after the sources (overrides source keys; `parameters` and `_meta` dropped) |
-| `filters` | object | `{ <key, usually a section id>: { field, value } }`, both required; `value` string / number / boolean / null; array sources keep rows whose `field` strictly equals `value`. Ignored for interactive + PDF |
+`args`: `data`! (write shape below), `parameters`? `{ }` (`id` is **forbidden** on create). Creates the draft only; nothing is published. Confirm first → Review card.
 
-- Runs the **published snapshot**, even if the report is disabled. Output format = `outputFormat`, else `defaultOutputFormat`, else `interactive`; allowed pairs: `interactive`+`interactive`, `interactive`+`pdf`, `html`+`html`, `html`+`pdf`, `dataset`+`csv`, `dataset`+`xlsx`.
-- **Interactive + `pdf` is built from the current draft**, with privileged identity, no tenant and empty parameters: the sent `parameters` and `filters` do not reach the PDF (the snapshot's sources still run and can fail the run).
-- **Output 200 (`wait: "true"`):** `jobId` (execution id), `slug`, `outputFormat`, `sources[]` `{key, type, status, startedAt?, completedAt?, error?}`, `warnings[]` (`EXE.EMPTY_SOURCE_WARNING`), plus per output: `resolvedSections` + `resultInBlob` (interactive), `htmlContent` (html), `fileKey` + `downloadUrl` (PDF / CSV / XLSX / oversized interactive). Files are stored in the **Report Outputs** folder as `<slug>-<executionId>-<YYYY-MM-DD>.<ext>`; `downloadUrl` is absolute (`<public base>/v3/files/<fileId>/download/parent-folder/<folderId>`).
-- **Output 202:** `executionId` (empty string = cannot be polled) and `statusUrl` (server-relative; use `execution_status` instead).
-- **Errors:** `Report has not been published not found` (404) → offer the Publish workflow; `Unsupported render combination: reportType="<reportType>" + outputFormat="<format>"` (400) → set `outputFormat` via update + publish; `Parameter validation failed` (400, `details.parameterErrors[]` `{parameter, message, code}`) → ask for corrected values. Sync failures after validation (source, context size, storage, abort) return a bare **500 `Internal server error`** with no id; render failures return `Render Engine …` messages. Rerun async (⚠️ new card) to get an `executionId` and read `error.code`.
-- Each call is a new execution with its own output file. No idempotency, no rollback.
+**Write shape** (`data`, snake_case, §6.1):
 
-### `execution_status` (§10.9)
-
-`args.slug` + `args.executionId` (UUID; from execute's 202 `executionId` or 200 `jobId`). Returns `executionId`, `slug`, `status` (`pending` → `running` → `complete` | `failed` | `cancelled`), `outputFormat`, `createdAt`, `startedAt`, `completedAt`, `sources[]`, `error` `{ phase, code, message, sourceKey?, cause? }`, `downloadUrl`, `htmlContent`, `resolvedSections`, `resultInBlob`, `warnings`. Error codes: `EXE.SOURCE_FAILED` (`sourceKey` set), `EXE.CONTEXT_SIZE_EXCEEDED`, `EXE.ABORTED`, `EXE.STORAGE_UPLOAD_FAILED`, `EXE.STORAGE_FOLDER_FAILED`, `EXE.STORAGE_RECORD_FAILED`, `EXE.RENDER_FAILED`, `EXE.PIPELINE_ERROR`. `Execution not found` (404) → wrong slug or id. Any caller with (`report`, `run`) can read any execution of the report. Polling interval: not documented; poll a few seconds apart and stop on a final status.
-
-### Previews: `preview`, `interactive`, `preview_interactive`, `preview_html_report`
-
-| Operation | `args` | Reads | Data identity | Result |
+| Key | Type | Create | Update | Notes |
 |---|---|---|---|---|
-| `preview` (§10.2) | `slug`; `outputFormat` (required, `interactive` / `pdf` / `html`, **no effect**); `source` (`editor` / `pdf-renderer` → unrendered payload; `viewer` or absent → rendered); `parameters` (as sent, **not validated, no defaults**); `data` | Current draft (inline `theme` / `components` only) | Caller | `resolvedSections`, or the render payload `{ compiledReport, dataContext, outputFormat }` |
-| `interactive` (§10.4) | `slug` only | Published snapshot (must be interactive) | Caller | Render payload; `parameters` is `{}`; **any source failure fails the call** |
-| `preview_interactive` (§10.5) | `slug` (not looked up); `output` (`"interactive"` only); `dataSources`; `layout` | The sent definition | Platform privileged identity | Render payload |
-| `preview_html_report` (§10.8) | `slug` (names only); `output` (`"html"` only); `htmlTemplate` {`content` required, `css`}; `dataSources`; `parameters` (array of definitions); `parameterValues` (validated when `parameters` is non-empty); `pageSetup` (no effect here) | The sent definition | Platform privileged identity | Compiled HTML (how the tool returns this non-JSON body is not documented) |
+| `slug` | string | ! | ! the **current** slug | `^[a-z][a-z0-9_-]{0,127}$`; keep ≤ 100 chars (longer can't be used by the slug operations). Unique across every item type and never reusable. Immutable. No prefix enforced; the Portal proposes `rpt-`. |
+| `item_type` | `"report"` | ! | ! | Immutable. |
+| `cfg_data` | object | ! | ! **complete** | The whole definition; update replaces it entirely (no merge). `{}` is accepted (empty interactive report). |
+| `name` | string ≤ 255 | ? (absent or `""` → slug) | ? (blank → 409 `23502`) | `null` refused. |
+| `description` | string ≤ 1000 or null | ? | ? (`null`/`""` clears) | |
+| `parent_item_id` | UUID | ? | ? | `null` refused; can't be cleared. |
+| `full_path` | string ≤ 500 | ? (absent or `""` → slug) | ? (blank → 409) | |
+| `enabled` | boolean or null | ? (→ `true`) | ? boolean only | No effect on publish, execute or previews. |
+| `area` | array of strings | ? (→ `[]`) | ? (`[]` clears) | Codes of published, active Functional Areas, else 400 `FA_NOT_PUBLISHED`. |
+| `acl_required` | boolean | `false` only | ? | `true` on create → 400 `ACL_MANAGE_GRANT_REQUIRED`. Changing it needs `acl.manage`. |
+| `version` | integer > 0 | ignored | ignored | No concurrency check. |
+| `id` | UUID | forbidden | ? = `args.id` | |
 
-- A failing source contributes `null` in `preview`, `preview_interactive` and `preview_html_report`.
-- The privileged-identity previews can show data the user could not otherwise read; tell the user when you show such results.
-- Errors: `Config item not found` / `"<slug>" is not a report not found` (404); `Report "<slug>" is not an interactive report (type: "<reportType>")` (400); `Parameter validation failed` (400, `preview_html_report`); `Render Engine error: <reason>` and other `Render Engine …` 500s → retry later once, then stop.
-- In `preview_interactive` / `preview_html_report`, the tool rejects unknown data-source keys and unknown parameter-definition keys (the API itself would drop them); `domain` in a source and `htmlTemplate.editorState` are accepted but not sent.
+**`cfg_data`** (closed per `reportType`: an unknown key → 400 `Invalid report cfg_data: [root] Unrecognized key: "<key>"`, §6.2–§6.5):
 
-## cfg_data reference (§6)
-
-Each variant accepts **only** its own keys plus the common keys; anything else fails, e.g. `[root] Unrecognized key: "layout"` on an `html` report. A missing or non-string `reportType` is validated as `interactive`.
-
-| Key | Variant | Rule |
+| Key | Applies to | Notes |
 |---|---|---|
-| `reportType` | all | `interactive` (default), `html`, `dataset` |
-| `schemaVersion`, `renderer` | all | Any string; dry run requires `schemaVersion` |
-| `publishStatus` | all | `draft`, `published`, `modified`; publish sets `published` |
-| `parameters`, `dataSources` | all | Below |
-| `defaultOutputFormat` | all | Used when `outputFormat` is absent |
-| `outputFormat` | per variant | interactive: `interactive`, `pdf`; html: `html`, `pdf`; dataset: `csv`, `xlsx`. **`html` and `dataset` must set it (or `defaultOutputFormat`) to be executable** |
-| `layout` | interactive | Zones `header` / `body` / `footer`, each `{ sections: [...] }` (a zone given as an array is rejected). Section keys: `sectionId` (unique across zones), `type` (`component` → `slug` names a `report-component`; `html-template` → `content` ≤ 512,000 chars, may use `{{> rcp-<slug>}}` partials, `css` ≤ 102,400, `editorState` object ≤ 2,097,152 bytes) |
-| `themeSlug` / `theme` | interactive | A `report-theme` slug (checked at publish) / inline theme object |
-| `relationships` | interactive | `{ source, target, type: filter / drill-down / highlight }`, `source` / `target` = section ids (checked at dry run) |
-| `styles`, `components` | interactive | Any object |
-| `htmlTemplate` | html | Only `content` (≤ 512,000 chars, `{{…}}` placeholders, `{{= <expr> }}` expressions), `css` (≤ 102,400), `editorState` (object ≤ 2,097,152 bytes, or null) |
-| `pageSetup` | html | Only `size` (`a4`, `letter`, `legal`), `orientation` (`portrait`, `landscape`), `margins` {`top`, `right`, `bottom`, `left`, strings like `"20mm"`}, `showPageNumbers` |
-| `assets` | html | ≤ 20 `{ key, fileId, alt? }`; images (PNG, JPEG, GIF, WebP, SVG) in platform file storage, ≤ 2 MB each, ≤ 8 MB total; used as `{{asset "<key>"}}` or `{{assetImg "<key>"}}` in `htmlTemplate.content` only (not `css`); a missing key renders a broken image. **Documented from observed behaviour: the enforcing layer, error messages, interactive support and the difference between `asset` and `assetImg` are not documented** |
-| `csvFormat`, `excelFormat`, `exportFormat` | dataset | Map of data-source key → settings (not validated). CSV: `fileName`, `columns` [{`field`, `label`}]. Excel: `fileName`, `sheetName`, `columns` [{`field`, `label`, `format?`, `width?`}], `freezeHeader` (default true). `exportFormat` is used as either |
+| `reportType` | all | `html`, `interactive` (default when absent), `dataset`. |
+| `schemaVersion`, `renderer` | all | Strings. `schemaVersion` is needed by the dry run only; `renderer` is passed to the rendering service (meaning not documented). |
+| `publishStatus` | all | `draft`, `published`, `modified`; publish sets `published`. Setting it yourself publishes nothing. |
+| `parameters` | all | Definitions, see below. |
+| `dataSources` | all | Run in order, see below. |
+| `outputFormat` | all | html: `html` \| `pdf`; interactive: `interactive` \| `pdf`; dataset: `csv` \| `xlsx`. For html and dataset set it (or a supported `defaultOutputFormat`), or execute fails. |
+| `defaultOutputFormat` | all | Any string; used by execute only when `outputFormat` is absent. |
+| `htmlTemplate` | html | `{ content? (≤ 512,000 chars), css? (≤ 102,400 chars), editorState? (object ≤ 2 MiB) }`. Values referenced as `{{parameters.region}}`, `{{<source key>...}}`. |
+| `pageSetup` | html | `{ size?: a4\|letter\|legal, orientation?: portrait\|landscape, margins?: { top?, right?, bottom?, left? } (strings), showPageNumbers? }`. |
+| `assets` | html | At most 20 `{ key, fileId, alt? }` (`key` `^[a-z][a-z0-9_-]{0,63}$`, unique; `fileId` UUID; `alt` ≤ 200). Template uses `{{asset "<key>"}}`. Files must be images (png, jpeg, gif, webp, svg) ≤ 2,097,152 bytes, total ≤ 8,388,608, readable by you, in the platform's local storage (`ASSET_*` codes, §6.8). |
+| `themeSlug` | interactive | Slug of a `report_theme` item; checked at publish (`THEME_NOT_FOUND`). |
+| `theme`, `styles`, `components` | interactive | Open objects. The snapshot's theme and components come from `themeSlug` and the references, not from these. |
+| `layout` | interactive | `{ header?, body?, footer? }`, each `{ sections?: [object] }`. Section fields read: `type` (`component` or `html-template`), `slug` (component), `sectionId`, `label`, `content`, `css`, `editorState`. Other section types: not documented. |
+| `relationships` | interactive | `[{ source, target, type: filter\|drill-down\|highlight }]`, checked by the dry run only. |
+| `csvFormat`, `excelFormat`, `exportFormat` | dataset | Maps from a data source `key` to format settings (keys not documented). `exportFormat` replaces the other two at execute. |
 
-**`parameters[]`:** `name` (required, unique), `type` (required: `string`, `number`, `integer`, `date`, `boolean`, `uuid`, `array`, `json`; **dry run rejects `json`**), `required` (default false), `default` (any value, or a macro `{{today}}`, `{{now}}`, `{{startOfMonth}}`, `{{endOfMonth}}`, `{{startOfYear}}`, `{{endOfYear}}`, `{{userId}}`, `{{tenantId}}`), `label`, `description`, `enum` (string type only), `arrayItemType` (`number`, `integer`, `boolean`, `uuid`; else string), `minLength`, `maxLength`, `pattern` (strings without `enum`; **an invalid regex makes publish, execute and previews fail with 500**), `min`, `max`. If **any** parameter has a default, publish requires **every required parameter to have a default** (`INVALID_DEFAULT`). Values: `date` takes `YYYY-MM-DD` or ISO 8601; `uuid` an RFC 9562 UUID; `number` / `integer` accept numeric strings (blank → 0).
+**`parameters[]` definition** (§6.6): `name`! , `type`! (`string`, `number`, `integer`, `date`, `boolean`, `uuid`, `array`, `json`), `required`?, `default`?, `label`?, `description`?, `enum`? (string type only), `arrayItemType`? (`number`, `integer`, `boolean`, `uuid`, else string), `minLength`?, `maxLength`?, `min`?, `max`?, `pattern`?. Default macros (a whole default string, UTC): `{{today}}`, `{{now}}`, `{{startOfMonth}}`, `{{endOfMonth}}`, `{{startOfYear}}`, `{{endOfYear}}`, `{{userId}}`, `{{tenantId}}` (§7.4).
 
-**`dataSources[]`** (run in array order; a later source can map an earlier one's result): `key` (required, unique; not `parameters` or `_meta`), `type` (required: `script`, `domain-query`, `data-view`), `slug` (optional at save, **required at publish**), `timeout` (seconds, script only, default 60), `dataOutputResolution` (dot path, e.g. `result.rows`), `parameterMapping` (name → `"{{parameters.x}}"`, `"{{<earlier key>.path}}"` or a literal; data-view keys must match `^[a-z][a-z0-9_]*$`), `queryParams` (domain-query: `system` (default `core`), `filters`, `selectCols`, `sortCol` (`id`), `sortDir` (`asc` / `desc`), `limit` (25), `offset`, `expands`, `maxExpandItems` (8), `maxDepth` (2), `countMode` (`none` / `estimate` / `exact` / `auto`), `readFrom` (`current` / `archive`), `includeDeletedRecords`, `hardCap` (10000), `forceMeta`, `requireOrder`), `domain` (domain-query fallback when `slug` is absent; publish still needs `slug`). Data-view sources always run without user or tenant identity.
+**`dataSources[]` element** (§6.7): `key`! (name of the result in the data context; `parameters`, `_meta`, `_assets` are reserved), `type`! (`script`, `domain-query`, `data-view`), `slug` (needed at publish), `timeout`? (seconds, script only, default 60), `parameterMapping`? `{ <argument>: "<string>" }` (a value exactly `{{<path>}}` is replaced, e.g. `{{parameters.region}}`; data-view argument names `^[a-z][a-z0-9_]*$`), `dataOutputResolution`? (dot path), `queryParams`? (domain-query: `system`, `filters`, `selectCols`, `sortCol`, `sortDir`, `limit`, `offset`, `expands`, `maxExpandItems`, `maxDepth`, `hardCap`, `countMode`, `readFrom`, `includeDeletedRecords`, `forceMeta`, `requireOrder`).
 
-**Template references:** `{{<ref>}}` roots must be `parameters`, `_meta`, `sources` or a data-source `key`; others only warn (`UNKNOWN_MUSTACHE_ROOT`). `computed`, `visible` and `{{= … }}` must parse (`INVALID_EXPRESSION`; grammar: `+ - * / % ^`, `== != < <= > >=`, `and` / `or` / `not`, `? :`, calls and `.` access).
+**Result:** 201, `data` = write-response shape (snake_case: `id`, `item_type`, `version` 1, `slug`, `cfg_data`, `area`, `acl_required`, …), `meta` `{ action: "insert", id, slug, version, item_type }`. Keep `data.id` for update and delete.
 
-## Shared mechanics
+**Errors → next action:** 409 `23505` `Slug "<slug>" already exists…` or a history duplicate (the slug was used by a deleted item) → choose another slug, ask the user. 400 `22023` `… already exists with item_type "<type>"` → slug taken by another item type. 400 `Invalid report cfg_data: <issues>` (`details.zodIssues`) → fix the path named. 400 `html-template "<label>": … exceeds …` → shorten. 400 `Invalid report assets` (`details.assetIssues[].code` `ASSET_*`) → fix or drop that asset. 400 `FA_NOT_PUBLISHED` → use codes from `list_published`. 409 `23514` → slug format. 403 `ACCESS_DENIED` `report.create is required…` → the user lacks permission in this tenant; stop.
 
-- **Envelope:** success `{ data, meta, status, error: false, message?, pagination? }`; error `{ data: null, meta, status, error: true, message, details? }`. Exceptions: permission denial is 403 `{"error":"Authorization failed. You don't have access to perform this action."}`; HTML previews return a raw body.
-- **Mixed naming, reproduced as the API spells it:** reads return camelCase (`cfgData`, `fullPath`), saves take and return snake_case (`cfg_data`, `full_path`, `item_type`), `list` takes camelCase query keys (`pageSize`, `slugContains`) and returns `pagination.page_size` / `total_records`. Execute returns `jobId` (sync) or `executionId` (async).
-- **`list` sorting and filtering:** `sortModel` = `[{ field, sort: "asc" | "desc" }]` (default `createdAt` desc); `filterModel` = `[{ field, operator, value? }]` or `{ items, logicOperator?, quickFilterValues?, quickFilterLogicOperator? }`. Pass the structured form (the tool JSON-encodes it); a malformed JSON string is **silently ignored** by the API. Columns: `id`, `itemType`, `isDeleted`, `version`, `enabled`, `parentItemId`, `name`, `description`, `slug`, `fullPath`, `depth`, `cfgData`, `createdAt`, `createdBy`, `createdByIdentity`, `modifiedAt`, `modifiedBy`, `modifiedByIdentity`, `deletedAt`. Operators: `contains`, `doesNotContain`, `startsWith`, `endsWith` (string value), `equals` / `is` / `=`, `doesNotEqual` / `not` / `!=`, `>`, `>=`, `<`, `<=`, `after`, `onOrAfter`, `before`, `onOrBefore`, `isEmpty`, `isNotEmpty`, `isAnyOf` (non-empty array).
-- **Common errors → next action:** 401 `Missing bearer token` / `Token validation failed` / `USER_NOT_IN_IAM` → stop, the user must reconnect or be provisioned. 403 → the user lacks (`report`, action); stop. 500 naming a failed authorization check → tenant context is malformed; stop. 400 `Schema validation error` or a single issue with `details[]` `{field, message, code}` → fix `args`. 500 `Internal server error` → unmapped failure; report it, don't loop.
+Example args: `{ "data": { "slug": "rpt-sales-summary", "item_type": "report", "name": "Sales summary", "area": ["sales"], "cfg_data": { "reportType": "html", "schemaVersion": "1", "outputFormat": "pdf", "parameters": [ { "name": "region", "type": "string", "enum": ["north", "south"], "default": "north", "label": "Region" } ], "dataSources": [ { "key": "orders", "type": "data-view", "slug": "dvw-orders-by-region", "parameterMapping": { "p_region": "{{parameters.region}}" } } ], "htmlTemplate": { "content": "<h1>Sales for {{parameters.region}}</h1>" }, "pageSetup": { "size": "a4", "orientation": "portrait" } } } }`
+
+### update ⚠️ (§8.6)
+
+`args`: `id`! (UUID), `data`! (write shape, `slug` = the **current** slug, `cfg_data` **complete**), `parameters`? `{ id? }` (= `args.id`). A full resubmission: read with `get_by_slug`, change what the user asked, send the whole `cfg_data` back (`cfgData` from the read becomes `cfg_data`). Absent `name`, `description`, `parent_item_id`, `full_path`, `enabled`, `area`, `acl_required` keep their stored values. No concurrency check: last writer wins. **An id that matches no item creates a new report** (`meta.action` `insert`), so always take `id` from a fresh read. Nothing is published; the snapshot keeps serving runs. Confirm first → Review card.
+
+**Result:** 200, write-response shape, `meta.action` `update` and the new `version`.
+
+**Errors → next action:** 400 `22023` `Slug mismatch for id …` → send the stored slug (slugs can't change; a new slug means a new report). 400 `ID mismatch between URL and body.` → align ids. 409 `CFG_ITEM_LOCKED` → the item came from configuration transport; change it at its source and promote it, or have an admin override the lock. 403 `ACCESS_DENIED` / `42501` → missing `report.edit` or `acl.manage`; stop. 409 `23502` → `name` / `full_path` blank or `enabled` null. Others as create.
+
+### validate_schema (read-only)
+
+Only if the live tool's `operation` enum lists `validate_schema`. Runs exactly the input checks of `create` or `update` on the args that operation would be sent, and writes nothing. No confirmation, no stage.
+
+- Call: `{ "operation": "validate_schema", "validate_schema_as": "create", "args": <exact create args> }` (or `"update"` with the exact update args).
+- **Passed** (the result starts with `validation: passed`): show the Review card for the same args. One muted card line may come from the result's `not_checked`, e.g. "Checked before saving · uniqueness, references and permissions are checked when it saves".
+- **Rejected** (an error listing each issue with its path, e.g. `args.data.cfg_data.outputFormat: …`): no card. Fix **mechanical** issues yourself (a documented default, `item_type` `"report"`, your own type or format mistake). A fix that changes a value the user gave or what they asked for (their slug, a parameter, a data source, the report type) is shown in plain words and asked first; values only the user knows are asked. Validate again; after 3 failed rounds, stop and report the remaining issues.
+- If `validate_schema` is not listed, or a call is rejected because `operation` does not accept it, skip validation for the rest of the conversation and go straight to the card. That is not a payload problem.
+- A pass never replaces the user's yes, and the write can still fail on stored-state rules (slug in use, Functional Area codes, permissions). Publish-time checks (references, defaults, expressions) are not run by it.
+
+### publish ⚠️ (§9.1)
+
+`args`: `slug`!, `dryRun`? (JSON boolean, only `true`: runs the checks without publishing), `force`? (only `true`; no effect, not sent), `version`? (ignored, not sent). Publishing replaces the current publication with a snapshot of the draft at once, sets `cfg_data.publishStatus` to `published` and increments the item's `version`. All-or-nothing. Confirm first → Review card built from a fresh `get_by_slug`.
+
+**Result (publish):** 200, `data` `{ publicationId: "" (always), slug, version (the item's version after publish), validationSummary: { errors: [], warnings: [...], isValid: true } }`. Report warnings (`UNKNOWN_MUSTACHE_ROOT`: a `{{ref}}` whose first segment is not `parameters`, `_meta`, `_assets`, `sources` or a data source key).
+
+**Result (dry run, `dryRun: true`):** 200 `{ slug, validationSummary: { errors, warnings, isValid } }`. Use it **only for interactive reports**: for `html` and `dataset` reports a dry run always fails with 500 `Report "<slug>" validation failed with <n> error(s).` (their shape can't carry the `layout` key the dry run requires), even when publish would succeed. For interactive reports the 500 means a stricter check failed (no `schemaVersion` or `layout`, duplicate `sectionId`, data source keys or parameter names, `json` parameter type, bad relationships); the codes are not returned.
+
+**Errors → next action:** 404 `Report "<slug>" not found` → no draft with that slug. 400 `Publish validation failed` with `details.validationSummary.errors[].code`: `INVALID_DEFAULT` (see Pitfalls), `INVALID_EXPRESSION` (a `computed` / `visible` value or `{{= … }}` does not parse), `ASSET_*`. 400 `VALIDATION_FAILED` `Cross-reference validation failed.` with `details[].code`: `THEME_NOT_FOUND`, `COMPONENT_NOT_FOUND`, `DS_MISSING_SLUG`, `DS_REF_NOT_FOUND` (create or publish the referenced item first), `DS_UNKNOWN_TYPE`. 403 `ACCESS_DENIED` or 500 `REPORT_NOT_FOUND` → the platform's own publish check refused you (it ignores app- and tenant-scoped roles); ask an admin for `report.publish`. Fix the draft with update (validate, card), then offer publish again.
+
+### execute ⚠️ (§10.1)
+
+`args`: `slug`!, `wait`? (JSON boolean; `true` = wait for the result; absent or `false` = background run), `parameters`? `{ <name>: value }` (checked against the **published** definitions; defaults apply; unknown names dropped), `data`? (object merged into the data context), `filters`? `{ <name>: { field, value } }` (passed to the rendering service; how they apply is not documented), `run_as_id`? (service account UUID or null; absent or null runs as you). Runs the **published snapshot** (exception: an interactive report with `pdf` output prints the current **draft**). Every call creates a new execution record; file outputs are stored in the shared "Report Outputs" folder. Confirm first → Review card.
+
+**Result (background, default):** 202 `{ executionId, statusUrl }`. Then follow with `execution_status`. `executionId` `""` means the run proceeds but can't be followed: say so.
+**Result (`wait: true`):** 200 `{ jobId, slug, outputFormat, sources: [{ key, type, status, startedAt?, completedAt?, error? }], warnings?, resolvedSections? (interactive inline; inner shape not documented), resultInBlob? (true = stored as a JSON file), htmlContent? (html + html), downloadUrl? + fileKey? (pdf, csv, xlsx, stored interactive) }`. A failed `wait: true` run answers only 500 with no detail and no id; for diagnosis run in the background and read `execution_status`.
+
+**Output by type** (§7.2): interactive → `resolvedSections` or a stored JSON file / PDF; html → `htmlContent` / PDF; dataset → CSV or XLSX file (a ZIP when the service returns one). Any other pair → 400 `Unsupported render combination: …`.
+
+**Errors → next action:** 404 `Report has not been published not found` → offer publish. 400 `Parameter validation failed` (`details.parameterErrors[]` `{ parameter, message, code }`) → ask for corrected values. 400 `Unsupported render combination` → fix `outputFormat` in the draft and publish. Run As: 400 `run_as_id must be a uuid or null`, `RUN_AS_INVALID`, `RUN_AS_TENANT_MISMATCH`; 403 `RUN_AS_NOT_DELEGATED`, `RUN_AS_NOT_AUTHORIZED`, `RUN_AS_INITIATOR_INACTIVE` → tell the user which account rule failed; don't switch accounts unasked. 500 `Render Engine …` / `Report rendering service is temporarily unavailable` → the rendering service is down or slow; suggest trying later, don't loop.
+
+### execution_status (§10.9)
+
+`args`: `slug`! (the run's report), `executionId`! (the `executionId`, or the `jobId` of a `wait: true` run). Result `{ executionId, slug, status (pending | running | complete | failed | cancelled), outputFormat, createdAt, startedAt, completedAt, sources, error, downloadUrl, htmlContent, resolvedSections, resultInBlob, warnings }`. `error` `{ phase, code, message, sourceKey?, cause? }` with `EXE.*` codes: `EXE.SOURCE_FAILED` (names `sourceKey`; e.g. a data view not published), `EXE.ASSET_UNAVAILABLE`, `EXE.CONTEXT_SIZE_EXCEEDED` (over 50 MB), `EXE.RENDER_FAILED`, `EXE.STORAGE_UPLOAD_FAILED`, `EXE.STORAGE_FOLDER_FAILED`, `EXE.STORAGE_RECORD_FAILED`, `EXE.PIPELINE_ERROR`, `EXE.ABORTED`. Warning `EXE.EMPTY_SOURCE_WARNING`: a source returned 0 rows. 404 `Execution not found` → wrong id or slug.
+
+### Previews and the interactive read (read-only)
+
+| Operation (§) | Reads | `args` | Result `data` |
+|---|---|---|---|
+| `preview` (§10.2) | the saved **draft** | `slug`!, `outputFormat`! (`interactive` \| `pdf` \| `html`; required but no effect, always interactive), `source`? (`editor` \| `pdf-renderer` → assembled payload; `viewer` or absent → rendered sections, shape not documented), `parameters`? (placed as-is: not checked, no defaults), `data`? | `{ compiledReport: { report, theme, components }, dataContext, outputFormat }` with `source` `editor` |
+| `interactive` (§10.4) | the **published** interactive snapshot | `slug`! | `{ compiledReport, dataContext, outputFormat: "interactive" }`; no parameters (`{}`, defaults not applied). A failing source fails the call. |
+| `preview_interactive` (§10.5) | the args only (slug not looked up) | `slug`!, `output`? (`interactive`, the default), `dataSources`?, `layout`? | `{ compiledReport, dataContext, outputFormat }`, no parameters |
+| `preview_html_report` (§10.8) | the args only (slug not looked up) | `slug`!, `output`? (`html`, the default), `htmlTemplate`! `{ content!, css? }`, `dataSources`?, `parameters`? (definitions), `parameterValues`? (checked against them; defaults apply), `pageSetup`?, `assets`? | The rendered HTML |
+
+In previews a failing data source becomes `null` and an asset that can't be embedded is left out, so check `dataContext` for `null` keys before saying a preview "worked". Errors: 404 `Config item not found` / `"<slug>" is not a report not found`; 400 `Report "<slug>" is not an interactive report …`; 400 `Parameter validation failed`; 500 `Render Engine …`.
+
+### soft_delete ⚠️⚠️ (§8.7)
+
+`args`: `id`! (UUID). `data` and `parameters` are accepted but never sent: leave them out. **Permanent**, despite the name: removes the report and its current publication in one step; runs and `interactive` then answer 404; the slug can never be used again (a later create fails 409 `23505`). Execution records and stored output files are kept. Result: `data` `{ id, item_type, slug, version }`. A second call answers 404. Errors: 404 `NOT_FOUND`; 403 `ACCESS_DENIED`; 409 `CFG_ITEM_LOCKED` (override the lock first).
+
+## Not available through this tool
+
+PDF, CSV and XLSX bytes never come back through `config-item_report`. Not exposed: the dataset export preview (§10.6), the HTML draft PDF export (§10.7), and the `pdf` output of `preview_interactive` and `preview_html_report`. Instead:
+- **Through a run:** `execute` with a file output stores the file and returns `fileKey` and `downloadUrl` (note: it runs the published snapshot, except interactive + pdf). To fetch the file, use `operation_files` (the manage-files skill): `get_item` with `id` = `fileKey`, then `request_download` with that file's `folderId` and `storageLocation`. File transfer may be disabled on the server.
+- **In the Portal:** open the report in the Portal and use its preview or export there; the stored run output is in the "Report Outputs" folder. Exact Portal menu steps are not documented here.
 
 ## Workflows
 
-**1. Find or inspect a report.** `list` with `search` (or `get_by_slug`) → show slug, name, type, output, enabled, version. To see what it renders: `preview` (draft) or `interactive` (published, interactive only).
+**Find a report.** `list` with `search` (name or slug) or `filterModel`; `get_by_slug` for one. Say whether its `cfgData.publishStatus` is `published` and that `cfgData` is the draft.
 
-**2. Create a report.**
-1. Gather: slug, name, variant, output format, parameters, data sources (their published slugs) and layout or template. Ask for whatever is missing.
-2. Optionally check the render first: `preview_interactive` (interactive layout + sources) or `preview_html_report` (html template + parameters).
-3. ⚠️ `create` → Review card (render, then wait).
-4. Report `id`, `slug`, `version` 1, "draft, not live". **Stop.** Offer: Publish a report.
+**Create a report** (draft only)
+1. Gather: name, slug (suggest `rpt-<words>`, ≤ 100 chars, check it is free with `list` `slugContains`), report type, output format, parameters, data sources (check each referenced data view, script or domain exists), template or layout, Functional Area codes (`config-item_functional-area` `list_published`). Ask for anything unknown now.
+2. Optionally `preview_html_report` (html) or `preview_interactive` (interactive) to show the user a render first. Read-only.
+3. Validate, only if the live tool lists `validate_schema` (otherwise step 4): `validate_schema_as: "create"` with the exact create args. Rejected → fix mechanical issues; ask before changing the user's values; re-validate; stop after 3 rounds. Passed → step 4.
+4. ⚠️ Review card for the same args → Review card (render, then wait). Changes requested → back to step 3.
+5. `create` with exactly those args. Error → report, propose a fix, back to step 3. Never retry unasked.
+6. Report `id`, `slug`, `version` 1. Offer: **Publish a report**. Stop.
 
-**3. Update a report.**
-1. `get_by_slug` → keep `id`, current `slug`, full `cfgData`.
-2. Apply the change to the full `cfgData`; build `data` {`slug`, `item_type`: `"report"`, `cfg_data`: complete}.
-3. ⚠️ `update` → Review card (render, then wait); summarize what changed vs the stored definition.
-4. Report the new `version`; say the live version is unchanged. **Stop.** Offer: Publish a report.
+**Update a report**
+1. `get_by_slug` → take `id`, `slug`, the whole `cfgData`.
+2. Apply only the requested changes to a copy of `cfgData`; build `data` with the current `slug`, `item_type` `"report"`, the complete `cfg_data`, and only the item fields that change.
+3. Validate, only if the live tool lists `validate_schema` (otherwise step 4): `validate_schema_as: "update"` with the exact update args (`id`, `data`). Same rules as create step 3.
+4. ⚠️ Review card showing what changes → Review card (render, then wait).
+5. `update` with exactly those args. Report the new `version`; say the published version is unchanged until it is published. Offer: **Publish a report**. Stop.
 
-**4. Publish a report.**
-1. `get_by_slug` → the saved definition and `version`.
-2. `interactive` reports: `publish` with `dryRun: "true"` and show the result. `html` / `dataset`: skip (always 500); say so.
-3. ⚠️ `publish` → Review card (render, then wait), built from the saved definition and the dry-run result.
-4. On 400, show each `code` / `message` / `path`, propose the fix (Workflow 3), stop.
-5. Verify: `get_by_slug` → `cfgData.publishStatus` `published` and the new `version`; report warnings. **Stop.** Offer: Run a report.
+**Publish a report**
+1. `get_by_slug` → the saved draft. Pre-publish checklist: every data source has a `slug` and its item exists; `themeSlug` and components exist; if any parameter has a default, every `required` parameter has one and no `date` / `uuid` parameter uses a macro default; html and dataset reports have an `outputFormat` (else runs fail later).
+2. Interactive reports only, optional: `publish` with `dryRun: true` and report the summary.
+3. ⚠️ Review card built from the saved draft (version, type, output, parameters, sources, theme) → Review card (render, then wait).
+4. `publish` with `{ slug }`. Check `validationSummary.isValid` and report warnings. Verify with `get_by_slug`: `cfgData.publishStatus` `published` and the new `version`. Report that, not just the status code.
+5. Offer: **Run a report**. Stop.
 
-**5. Run a report.**
-1. Confirm the report exists and get its parameter definitions (`get_by_slug`; the published snapshot may differ from the draft if it was updated after publishing).
-2. Collect a value for every required parameter without a default; pick `wait` (`"true"` for quick interactive / html, async for PDF / CSV / XLSX).
-3. ⚠️ `execute` → Review card (render, then wait).
-4. 202: `execution_status` until `complete`, `failed` or `cancelled`. Report what the status says (`downloadUrl`, `htmlContent`, `resolvedSections`, warnings, or `error.code` + `message`). "202 accepted" is not "done".
-5. 404 `Report has not been published not found` → offer Publish a report (separate gate).
+**Run a report**
+1. `get_by_slug`; if `publishStatus` isn't `published`, say runs use the last published version (or fail 404 if never published).
+2. Ask for parameter values (show each definition's type, `enum` and default). Default run mode (this skill's convention): background (`wait` absent), so a failure's details stay readable through `execution_status`.
+3. ⚠️ Review card (output, parameter values, run mode, runs as) → Review card (render, then wait).
+4. `execute`. Background → `execution_status` with the `executionId` until `status` is `complete`, `failed` or `cancelled`; check up to about 10 times, then report it is still `pending` / `running` and offer to check again (a run whose server stopped stays there indefinitely).
+5. Report: `complete` → `htmlContent` summary, `resolvedSections` note, or `fileKey` / `downloadUrl` with the download route above, plus `warnings`. `failed` → `error.code`, `error.message`, `sourceKey`, and the fix.
 
-**6. Preview a draft.** `preview` with `outputFormat: "interactive"` and sample `parameters` (sent as-is, no defaults), or `preview_html_report` with the template. No card; storing nothing. PDF previews are not available through this tool.
-
-**7. Disable a report.** `get_by_slug` → ⚠️ `soft_delete` → Review card (render, then wait), with the warning that the published version keeps running → report `enabled: false` and the new `version`.
+**Delete a report** ⚠️⚠️
+1. `get_by_slug` → `id`, name, type, version, publish status. Use only this `id`.
+2. ⚠️⚠️ Review card with the permanent warning → Review card (render, then wait).
+3. After the click, ask the user to type the slug. Exact match → continue; anything else → stop, nothing deleted.
+4. `soft_delete` with `{ id }`. Report that the report and its publication are gone and the slug is retired for good.
 
 ## User phrasing → call
 
 | User says | Call |
 |---|---|
-| "what reports do we have", "find the sales report" | `list` `{search: "sales"}` |
-| "show rpt-sales-summary", "what parameters does it take" | `get_by_slug` `{slug}` → `cfgData.parameters` |
-| "which reports are disabled" | `list` `{filterModel: [{field: "enabled", operator: "is", value: false}]}` |
-| "make a report from the open orders data view" | Workflow 2, data source `type: "data-view"` |
-| "add a region parameter", "change the output to PDF" | Workflow 3 |
-| "check my report", "is it valid" | `publish` `{slug, dryRun: "true"}` (interactive only) |
-| "publish it", "make it live" | Workflow 4 |
-| "run it for APAC and give me the PDF" | Workflow 5, `parameters: {region: "APAC"}` |
-| "did my run finish", "why did the run fail" | `execution_status` `{slug, executionId}` |
-| "preview it for EMEA" | `preview` `{slug, outputFormat: "interactive", parameters: {region: "EMEA"}}` |
-| "show the live data for the dashboard" | `interactive` `{slug}` |
-| "try this HTML template" | `preview_html_report` |
-| "turn off / delete that report" | Workflow 7 (disable only; nothing can be deleted) |
-| "Report has not been published" | Workflow 4 |
-| "Unsupported render combination" | Set `outputFormat` (Workflow 3), then publish |
+| "what reports do we have", "find the sales report" | `list` `{ search: "sales" }` |
+| "show me rpt-sales-summary", "what's in that report" | `get_by_slug` `{ slug }` |
+| "which reports are disabled" | `filter` `{ itemType: "report", enabled: false }` |
+| "build a report that…", "new dataset export" | Create a report workflow |
+| "add a region parameter", "change the template", "switch to PDF" | Update a report workflow |
+| "is this valid?", "check before saving" | `validate_schema` with `validate_schema_as` `create` or `update` |
+| "make it live", "publish the report" | Publish a report workflow |
+| "check it before publishing" (interactive) | `publish` `{ slug, dryRun: true }` |
+| "run it for south", "export it as Excel" | Run a report workflow, `execute` |
+| "is my run done", "why did the run fail" | `execution_status` `{ slug, executionId }` |
+| "preview the draft" | `preview` `{ slug, outputFormat: "interactive", source: "editor" }` |
+| "show the live dashboard data" | `interactive` `{ slug }` |
+| "try this template before saving" | `preview_html_report` / `preview_interactive` |
+| "give me the PDF / CSV now" | Not available through this tool |
+| "delete that report", "remove it for good" | Delete a report workflow |
 
 ## Pitfalls
 
-- **Disable is not delete**, and it does not stop runs. No operation removes a report or its snapshot.
-- **Update replaces `cfg_data` wholesale** and needs `slug`, `item_type`, `cfg_data` every time; an unknown `id` creates a new report. Slugs and item type cannot change.
-- **No optimistic concurrency:** `version` is ignored on save and publish; last write wins.
-- **Save rejections are 500s with a meaningful message** (duplicate slug, slug pattern, slug or type change, empty `name` / `full_path`, `enabled: null`). Read the message, don't treat them as outages.
-- **Dry run is stricter than publish** and returns only an error count on 500; every html / dataset report fails it. Use a real publish's 400 details for specifics.
-- **Interactive PDF uses the draft** with empty parameters, not the published snapshot.
-- **Macro defaults on execute are cached** per snapshot version and UTC day per server: send `userId`-, `tenantId`- or `now`-style values explicitly when they matter.
-- **`interactive`, and execute's interactive PDF, use empty parameters**: sources mapping `{{parameters.x}}` get no value.
-- **Some not-found messages end in an extra ` not found`** (`Report has not been published not found`). Match them as written.
-- `publicationId` is always `""`; publish `version` is the config item version.
-- Sync execute failures are opaque (bare 500); use async plus `execution_status`.
-
-**Not available through this tool:** the dataset export preview (§10.6), HTML-to-PDF export of a draft (§10.7) and the PDF output of `preview_interactive` / `preview_html_report`. To get a PDF, CSV or Excel file, publish and `execute`.
+- **Draft vs snapshot.** `get_by_slug` and `preview` show the draft; `execute` and `interactive` use the snapshot. After an update, say a publish is needed. Interactive + pdf runs print the draft.
+- **Update replaces the whole `cfg_data`** and a wrong `id` creates a new report. Always read first and send everything back.
+- **Parameter defaults block publish** (`INVALID_DEFAULT`): when any parameter has a default, a `required` parameter without one fails, and a macro default (`{{startOfMonth}}`) on a `date` or `uuid` parameter is checked as literal text and fails. Macro defaults on `string` parameters pass.
+- **`enum` only applies to `string` parameters**; parameter values are checked at run time, not at save or publish.
+- **Publish checks references, save doesn't.** A saved report can name a missing data view; publish fails with `VALIDATION_FAILED` `DS_REF_NOT_FOUND`. A data view must also be **published** for runs (`EXE.SOURCE_FAILED`).
+- **Parameter rules are cached** per published version per UTC day per server, macro defaults included: a re-publish gives fresh rules.
+- **Read vs write spelling.** Reads return camelCase (`cfgData`, `fullPath`, `aclRequired`); writes take snake_case (`cfg_data`, `full_path`, `acl_required`). `list` / `filter` fields use the camelCase names.
+- **Some 404 messages have " not found" appended** (`Report has not been published not found`, `"<slug>" is not a report not found`): match on status and code, not wording.
+- **Data context limit** is 50 MB and each source result 25 MB on execute. Rendering times out after 15 s (interactive, html), 30 s (csv), 60 s (pdf), 180 s (xlsx).
+- **Tool vs REST spelling.** `dryRun`, `force` and `wait` are JSON booleans in the tool (the REST layer takes them as query strings). The REST delete is called `soft_delete` here but is permanent. `output` here allows only `interactive` / `html`; the REST `pdf` value is not available.
+- **Not documented** (don't guess): the inner shape of `resolvedSections` and of the `viewer` preview, layout section types other than `component` and `html-template`, the keys of `csvFormat` / `excelFormat` / `exportFormat`, how `filters` apply, what `renderer` means, the expression grammar, and the exact Portal steps for PDF, CSV and XLSX output.
