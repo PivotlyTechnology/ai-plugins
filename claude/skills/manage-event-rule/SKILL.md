@@ -1,6 +1,6 @@
 ---
 name: manage-event-rule
-description: Find, read, list, create, update, disable (soft-delete) and publish Pivotly event rules (Automation → Events in the Portal; config items of item_type event_rule that watch transaction, file or job events and, when routing and conditions match, create a job or submit a transaction), check what is published, preview an event payload and inspect fired event actions, live and archived, through the Pivotly MCP tool config-item_event-rule. Use it whenever someone mentions an event, event rule, automation event, trigger or automation in Pivotly, even without naming Pivotly, e.g. when a customer is upserted run the sync script, add a condition on record.status, publish the event rule, is my trigger live, why didn't my automation fire, show failed event actions for evr-customer-sync, what does the event payload look like for this transaction, stop that trigger, VALIDATION_FAILED, ROUTING_FIELD_NOT_FOR_SOURCE, EVENT_RUN_AS_NOT_AUTHORIZED.
+description: Find, read, list, create, update, validate, permanently delete, publish and inspect Pivotly event rules (event_rule config items whose cfg_data routes transaction, file or job events, with optional conditions, to a job or transaction action) through the Pivotly MCP tool config-item_event-rule, checking every save with validate_schema first; it also previews event payloads and reads current and archived event actions. Use it whenever someone wants something to happen automatically when a record, file or job changes in Pivotly, even without saying event rule, e.g. start a job when an order ships, run a transaction when an invoice file arrives, is my rule live, publish the event rule, stop that rule from firing, why didn't my rule fire, what did the rule do, delete the rule for good, VALIDATION_FAILED, FA_NOT_PUBLISHED.
 category: core
 ---
 
@@ -10,17 +10,16 @@ category: core
 
 # Manage Pivotly event rules
 
-`§` numbers cite the internal `event_rule` API reference (revision 2026-10-21). That document is **not shipped** with this plugin; everything needed to act is in this skill.
+Drives the MCP tool `config-item_event-rule`. `§` numbers cite the internal event-rule REST reference (revision 2026-11-12). That doc is **not shipped** with this skill; everything needed is here.
 
 ## Safety / confirmation policy
 
-- **Never write without the user's explicit yes.** `create`, `update`, `soft_delete` and `publish` each need their own confirmation, given after the user has seen the Review card for *that* call. Reads (`filter`, `get_by_slug`, `get`, `list`, `get_publication`, `preview_payload`, `list_actions`, `get_action`, `list_archived_actions`, `get_archived_action`) need no confirmation.
-- **Every ⚠️ step renders the Review card with `show_widget`, then waits.** Markdown only when that tool is unavailable or the call fails.
-- **One stage, one gate.** Saving (`create`, `update`, `soft_delete`) changes only the **draft**; only `publish` changes what runs. "Create and publish", "disable it" or "fix and push it live" said in one breath is still two gates: save, report the saved result, then *offer* publish and ask again with a fresh card.
-- **Never advance a stage unasked.** A create ends at create; a disable ends at disable (and the rule keeps running until published — say so).
-- **Resolve unknowns before the card.** Ask for a missing slug, domain, `target_slug` or condition value first; never show a card with a placeholder in it.
-- **Verify a publish before reporting it live** (`get_publication`, see Workflows).
-- **Never call the tool in a loop to "try" payloads.** On a validation error, show the errors, fix with the user, and confirm again.
+- **Confirm every write, one call per yes.** `create`, `update`, `delete_permanently` and `publish` each need their own explicit yes, given on the Review card for exactly that payload. Never call them unasked, never chain them on one yes.
+- **Every ⚠️ step renders the Review card with `show_widget`; Markdown only when that tool is unavailable or the call fails.** Then end the turn and wait.
+- **Validate before every create/update card** with `validate_schema` (only if the live tool lists it, see its section).
+- **One stage, one gate.** Saving (create/update) never makes a rule live (§1). Publishing (§9.1) does. "Create and publish X" is two gates: create, report the saved version, STOP, then offer publish and show a new card on a separate yes.
+- **Delete is permanent.** `delete_permanently` removes the config item **and its published rule** for good (§8.7); it cannot be undone, and the slug and id cannot be brought back. Never call it "disable" or "soft delete", and never suggest undoing it with `enabled: true`. To stop a rule from firing but keep it, save `enabled: false` and publish again (§9.1); there is no unpublish.
+- **Never guess values only the user knows**: slugs of the job target, domains, functional-area codes, run-as user ids, tenant slugs. Ask before the card.
 
 ## Review card
 
@@ -28,35 +27,33 @@ Every ⚠️ step shows this card and waits for the reply. Never call the tool b
 
 **Render procedure (required, in this order):**
 1. If `mcp__visualize__read_me` / `mcp__visualize__show_widget` are deferred, load both in one call: `ToolSearch` → `select:mcp__visualize__read_me,mcp__visualize__show_widget`.
-2. Once per conversation, call `read_me` with modules `["elicitation"]` (platform `desktop` unless the client is mobile), silently.
-3. Call `show_widget` with the HTML card below and a specific `title` such as `review_create_event_rule_evr_customer_sync`.
-4. End the turn. Don't restate the card in prose (one short line at most). Call the tool only after a button click or a reply.
+2. Once per conversation, call `read_me` with modules `["elicitation"]` (silently).
+3. Call `show_widget` with the HTML card below and a specific `title` such as `review_create_event_rule_order_shipped_notify`.
+4. End the turn. Don't restate the card in prose. Call the tool only after a button click or a reply.
 5. Only if those tools are neither loaded nor deferred, or `show_widget` fails, use the Markdown fallback. Never put `<details>` or HTML in the fallback.
 
-**Plain words** (visible summary and All settings only; Markdown preview and JSON keep exact names)
+**Layout.** Icon `ti-bolt` (event rule). Title = rule `name` (or slug). Subtitle `{New event rule | Update · version N → N+1 | Publish · version N | Delete permanently} · {description or listens-to summary}`. Summary columns "Setting" | "Value", rows: Listens to · Narrowed by · Conditions · Action · Throttling · Turned on · Functional areas. Settings line: anything notable (restricted, run-as user, tenant). Warning line: for publish "Goes live: fires on matching events from now on"; for delete "Permanent: removes the rule and its published copy; cannot be undone". Buttons: "Create event rule ↗" / "Update event rule ↗" / "Publish event rule ↗" / "Delete permanently ↗", plus "Request changes ↗".
 
+**Plain words** (visible summary and All settings only; Markdown preview and JSON keep exact names)
 | Source value | Say |
 |---|---|
-| `routing.source` `transaction` / `file` / `job` | Transaction events / File saves / Job changes |
-| `op_type` `upsert` | Upsert (also matches insert and update) |
-| `result` `success` | Succeeded |
-| `operation` `new` / `change` | First save of a file / Later saves |
-| unset routing field | Any |
-| `logic` `all` / `any` / `expression` | All conditions / Any condition / Expression |
-| `op` `eq`, `ne`, `gt`, `gte`, `lt`, `lte` | equals, not equal, greater than, at least, less than, at most |
-| `op` `in` / `not_in` / `contains` | is one of / is not one of / contains |
-| `op` `is_null` / `is_not_null` | is empty / has a value |
-| job action (`target_type` `job`) | Create a job for `<target_slug>` |
-| transaction action (`action_type` `transaction`) | Submit a `<op>` transaction on `<domain>` (default: the event's domain) |
-| `latency` `asynchronous` / `synchronous` | Queued / Immediate |
-| `include_full_event_data: true` | Event payload added to job input |
-| `single_active_enabled: true` | One active job per record |
-| `min_seconds_between_actions: N` | At most once per record every N s |
-| `enabled: false` | Disabled |
-
-**Icon:** event rule → `ti-bolt` (Tabler outline, never `-filled`).
-
-**Summary column headers:** "Setting" | "Value".
+| `routing.source: transaction` | Record changes (transactions) |
+| `routing.source: file` | File saves |
+| `routing.source: job` | Job status changes |
+| `op_type: upsert` | insert or update |
+| `result` / `job_status` / `operation` value | the value itself, e.g. "result success" |
+| null or missing routing field | any |
+| no `detailed_conditions` or empty `conditions` | Always fires |
+| `logic: all` / `any` / `expression` | all must pass / any may pass / expression `<text>` |
+| job action (`target_type: job`) | Run a job for `<target_slug>` · priority `<priority or 5>` |
+| `include_full_event_data: true` (default) | job gets the event data |
+| `action_type: transaction` | Run `<op>` on domain `<domain or the event's domain>` |
+| `latency: asynchronous` | queued |
+| `single_active_enabled: true` | one job at a time per record |
+| `min_seconds_between_actions: N` (N > 0) | at most once every N s per record |
+| `enabled: false` | Off (won't fire once published) |
+| `acl_required: true` | Restricted item |
+| `run_as_user_id` | Runs as user `<uuid>` |
 
 **HTML card** (the `widget_code` for `show_widget`; theme colors only through CSS variables, font weights 400/500 only). Keep the `<style>` block and the closing `<script>` exactly as written; fill only the `{…}` parts:
 ```html
@@ -78,17 +75,17 @@ Every ⚠️ step shows this card and waits for the reply. Never call the tool b
   <div style="display:flex;gap:12px;align-items:flex-start">
     <i class="ti ti-bolt" style="font-size:20px;margin-top:2px;color:var(--text-secondary)" aria-hidden="true"></i>
     <div>
-      <p style="margin:0;font-weight:500">{Target display name}</p>
+      <p style="margin:0;font-weight:500">{Rule name}</p>
       <p style="margin:0;font-size:13px;color:var(--text-secondary)">{What happens} · {description}</p>
     </div>
   </div>
   <div style="border-top:0.5px solid var(--border);margin:14px 0 12px"></div>
   <div style="display:grid;grid-template-columns:1fr 1fr;row-gap:8px;font-size:13px">
     <span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">Setting</span><span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">Value</span>
-    <span style="color:var(--text-secondary)">{Setting label}</span><span style="font-weight:500">{plain value}</span>
+    <span style="color:var(--text-secondary)">{Setting label}</span><span style="font-weight:500">{Plain value}</span>
   </div>
   <p style="font-size:13px;color:var(--text-secondary);margin:14px 0 0">{notable settings, joined with ·}</p>
-  {only if permanent / irreversible / affects what runs:}
+  {only for publish or delete:}
   <p style="font-size:13px;color:var(--text-warning);margin:6px 0 0">{warning, one line}</p>
   <div style="display:flex;gap:8px;margin-top:14px">
     <button onclick="sendPrompt('Yes, {operation} {target}')">{Verb} event rule ↗</button>
@@ -96,15 +93,14 @@ Every ⚠️ step shows this card and waits for the reply. Never call the tool b
   </div>
 </div>
 <details class="rc-panel"><summary>All settings</summary>
-  {repeat per group: Identity, Routing, Conditions, Action, Throttling and tenant, Info}
+  {repeat per group: Identity, Routing, Conditions, Action, Throttling, Access}
   <p class="rc-group">{Group}</p>
-  <div class="rc-kv"><span class="k">{Label}</span><span>{plain value, or <code>exact_id</code>}</span>{…one pair per setting}</div>
+  <div class="rc-kv"><span class="k">{Label}</span><span>{plain value, or <code>exact_id</code>}</span></div>
 </details>
 <details class="rc-panel"><summary>Markdown preview</summary>
-  {one table for detailed_conditions.conditions (columns id, attribute or left, op, value or right; "—" when unset), one for action.data operands if any:}
-  <table class="rc-md"><thead><tr><th>{exact key}</th>{…}</tr></thead><tbody><tr><td><code>{exact value}</code></td>{…}</tr></tbody></table>
-  {then the remaining scalar keys:}
-  <table class="rc-md"><thead><tr><th>key</th><th>value</th></tr></thead><tbody><tr><td><code>{exact.key.path}</code></td><td><code>{exact value}</code></td></tr></tbody></table>
+  {one table for conditions (columns id, attribute/left, op, value/right), then key | value for the rest:}
+  <table class="rc-md"><thead><tr><th>{exact key}</th></tr></thead><tbody><tr><td><code>{exact value}</code></td></tr></tbody></table>
+  <table class="rc-md"><thead><tr><th>data key</th><th>value</th></tr></thead><tbody><tr><td><code>{cfg_data.routing.source}</code></td><td><code>{transaction}</code></td></tr></tbody></table>
 </details>
 <details class="rc-panel"><summary>JSON</summary><pre class="rc-json">{exact operation + args, pretty-printed, 2-space indent, < and & escaped}</pre></details>
 <script>
@@ -119,270 +115,288 @@ document.querySelectorAll('.rc-json').forEach(function(el){
 });
 </script>
 ```
-
-**What each card shows (visible part):**
-
-| Step | Title · subtitle | Summary rows | Warning line |
-|---|---|---|---|
-| `create` | name (or slug) · "New event rule · {description}" | Slug, Listens to, Conditions, Action, Throttling, State ("Enabled · draft only") | "Saved as a draft; it does not run until published." |
-| `update` | name · "Change event rule · version {n} → {n+1}" | only the settings that change, as "old → new" | "Replaces the whole rule definition; the live rule is unchanged until published." |
-| `soft_delete` | name · "Disable · draft only" | Slug, Version, Live version (from `get_publication`) | "The published rule keeps running until you publish again." |
-| `publish` | name · "Publish · draft version {n} becomes the rule that runs" | Draft version, Currently live (version, or "Never published"), Enabled, Listens to, Action | "Runs from the next matching event. There is no unpublish." (disabled draft: "This stops the live rule.") |
-
-The proceed button is "Create event rule ↗", "Save changes ↗", "Disable event rule ↗" or "Publish event rule ↗".
+The collapsed panels together hold every value of the call; nothing is trimmed. Publish and delete cards summarize the **saved** rule as read back (id, slug, version, `enabled`, routing, action), not an earlier create payload.
 
 **Markdown fallback (only when the render procedure can't run):**
-> **{Target display name}**
+> **{Rule name}**
 > {What happens} · {description}
 >
 > | Setting | Value |
 > |---|---|
-> | {Setting label} | **{plain value}** |
+> | {Setting label} | **{Plain value}** |
 >
-> {notable settings, joined with ·} · {warning, if any}
+> {notable settings} · {warning, if any}
 >
 > Reply **yes** to {verb} the event rule, or **show settings** / **show markdown** / **show JSON** to see more.
 
-On request: settings as a two-column Markdown table, markdown as rendered Markdown tables with exact names in backticks, JSON in a fenced `json` block.
+On request: settings as a two-column Markdown table, markdown as Markdown tables with exact names in backticks, JSON in a fenced ` ```json ` block.
 
 ## Mental model
 
-- An **event rule** is a config item with `item_type` `event_rule` (the Portal shows it under Automation → Events). Its `cfg_data` has **routing** (which events: `source` `transaction`, `file` or `job`, plus filters), optional **detailed conditions** on the event payload, one **action** (a **job action** that creates a job for a config item, or a **transaction action** that submits a child transaction), and throttling (`single_active_enabled`, `min_seconds_between_actions`) plus `tenant_slug`.
-- **Lifecycle (§1):** author the **draft** (`create`, `update`, `soft_delete`) → **publish** (copies the draft to the published rule; only the published copy runs) → **inspect** (`get_publication`, `preview_payload`) → **audit** (each firing that passes its conditions leaves an **action record**: `list_actions`, `get_action`; older ones in the archive).
-- Identity: the draft has an `id` (UUID) and a `slug`; the slug is immutable and unique across every config item of every type. The published rule has its own `id` (it appears as `ruleId` on action records).
-- There is **no unpublish**. To stop a rule: disable the draft, then publish it (§14).
+- An **event rule** is a config item (`item_type` `event_rule`) whose `cfg_data` says which events it listens to (`routing`), optional extra checks (`detailed_conditions`), what to do (`action`: start a job for another config item, or run a transaction against a domain) and throttling (`single_active_enabled`, `min_seconds_between_actions`) (§1).
+- Identity: `id` (uuid) and `slug` (unique across **all** config-item types, never changes). Publish, get_by_slug and get_publication take the slug; get, update and delete_permanently take the id.
+- Lifecycle (§1): **save** (create/update; each save adds a `version`, nothing goes live) → **publish** (copies the current saved version into the live rule set; only published rules fire; publish again after every change) → the platform records an **event action** each time a published, enabled rule matches and its conditions pass → **delete** removes the item and its published rule permanently.
+- The live rule has its **own** `id` (not the config-item id); event actions point to it as `ruleId`.
 
 ## Prerequisites
 
-- The Pivotly MCP connector is connected and signed in. The tool is `config-item_event-rule`; input is always `{ "operation": "...", "args": { ... } }` (`args` omitted = `{}`).
-- **Tenant** comes from the connection (the MCP request's `x-tenant-id` header). Headers are not tool inputs. `list_actions` / `list_archived_actions` need a tenant unless the caller has a platform-wide grant (`TENANT_REQUIRED`).
-- **Permissions** (object type / action) differ per family (§3.4): `filter`/`list` `event_rule`/`list`; `get_by_slug`/`get` `event_rule`/`view`; `create` `event_rule`/`create`; `update` `event_rule`/`change`; `soft_delete` `event_rule`/`delete`; `publish` `event`/`publish`; `get_publication` `event-rule`/`view`; `preview_payload` `event`/`view`; `list_actions`/`get_action` `event-action`/`list`·`view`; archive `event-action-archive`/`list`·`view`. A 403 means the role lacks that exact grant; tell the user which one.
-- Never send headers, tokens or `tenantId` to set the tenant; `args.tenantId` is checked but not used.
+- The Pivotly MCP server is connected and the tool `config-item_event-rule` is listed. Results are the raw API response envelope `{ data, meta, status, error, message?, pagination? }` (§4.1).
+- The user's permissions (§3.2): `event_rule.list` / `.view` / `.create` / `.edit` / `.delete` / `.publish`; `event.view` for preview_payload; `event_action.list` / `.view` and `event_action_archive.list` / `.view` for the action reads; `event_rule.assign_run_as` to publish a rule with `action.run_as_user_id`. Restricted items (`acl_required`) also need the item's own grant.
+- The tenant comes from the MCP connection's `x-tenant-id` header, not from a tool input. The action lists need a tenant or platform-wide access (`TENANT_REQUIRED`); the skill cannot set it.
+- Never send credentials or headers as tool inputs; there are none.
 
-## config-item_event-rule
+## Tool input (all operations)
 
-Not in the tool listing (gaps): the listing has **no `outputSchema` and no `annotations`**. Results are the raw API response (§4); the shapes below come from the reference doc. Side effects are classified from the doc: the four writes are ⚠️, everything else is read-only. How an HTTP error is flagged at the MCP layer (for example `isError`) is not documented — read `message`, `error_code` and `details` of whatever comes back. The tool also checks `cfg_data` save rules before sending; the shape of a tool-side rejection is not documented — show its message as-is.
-
-### filter — exact-match list (§8.1)
-Read-only. Exact column filters, ANDed; no sort, no total count, deleted-flagged rows not excluded.
-
-| args | Type | Req. | Notes |
+| Property | Type | Required | Notes |
 |---|---|---|---|
-| `itemType` | string const `"event_rule"` | yes | |
-| `id`, `createdBy`, `modifiedBy`, `parentItemId` | string (UUID) | no | a non-UUID fails with 500 `Failed to fetch config items by columns` |
-| `slug`, `name` (case-sensitive), `description`, `fullPath` | string | no | exact match |
-| `version`, `depth` | number | no | exact match |
-| `enabled`, `isDeleted` | boolean | no | disabled rules are returned unless `enabled: true` is sent |
-| `page` | integer | no | **1-based**, default 1 |
-| `limit` | integer ≤ 100 | no | default 25; `0` → `[]`; negative → 500 |
+| `operation` | enum: `filter`, `get_by_slug`, `get`, `list`, `create`, `update`, `delete_permanently`, `publish`, `get_publication`, `preview_payload`, `list_actions`, `get_action`, `list_archived_actions`, `get_archived_action`, `validate_schema` | yes | |
+| `validate_schema_as` | `create` \| `update` | with `validate_schema` only | Not allowed with any other operation |
+| `args` | object | no (omitted = `{}`) | The operation's API fields below. **Unknown keys are rejected**; send only the keys listed for the operation |
 
-Output: `data` = array of records with read keys `id`, `itemType`, `isDeleted`, `version`, `enabled`, `parentItemId` (always `null`), `name`, `description`, `slug`, `fullPath`, `depth`, `cfgData`, `createdAt`, `createdBy`, `createdByIdentity`, `modifiedAt`, `modifiedBy`, `modifiedByIdentity`, `deletedAt`.
-Example: `{"operation":"filter","args":{"itemType":"event_rule","enabled":true}}`
+## Reads (no side effects, no confirmation)
 
-### get_by_slug — read the draft by slug (§8.2)
-Read-only. `args.slug` (string, required). Disabled rules are returned. Output `data` = one record (read keys above), `message` `Config item retrieved successfully`. Error: 404 `event_rule with slug "<slug>" not found` (also when the slug belongs to another config-item type).
-Example: `{"operation":"get_by_slug","args":{"slug":"evr-customer-sync"}}`
+### `filter` — list by exact column values (§8.1)
+| `args` key | Type | Req | Notes |
+|---|---|---|---|
+| `itemType` | const `"event_rule"` | yes | |
+| `id`, `slug`, `name`, `description`, `fullPath` | string | no | exact match |
+| `enabled`, `isDeleted` | boolean | no | JSON boolean |
+| `version`, `depth` | number | no | |
+| `createdBy`, `modifiedBy`, `parentItemId` | uuid | no | |
+| `page` | integer | no | ≥ 1, default 1 |
+| `limit` | integer 0–100 | no | default 25 |
 
-### get — read the draft by id (§8.3)
-Read-only. `args.id` (string, required). Errors: 404 `Config item not found`; 404 `Config item type mismatch: expected event_rule, got <type>`; 500 `Failed to fetch config item` (id not a UUID).
+Returns `data`: array of rows (fields as get_by_slug, without `access`); no `pagination`, no fixed order.
 
-### list — paginated, sortable, searchable list with publish state (§8.4)
-Read-only.
+### `get_by_slug` (§8.2) / `get` (§8.3)
+`args`: `{ "slug" }` / `{ "id" }`. Returns one row in camelCase: `id`, `itemType`, `isDeleted` (normally `false`), `version`, `enabled`, `parentItemId` (always `null`), `name`, `description`, `slug`, `fullPath`, `depth`, `cfgData`, `createdAt`, `createdBy`, `createdByIdentity`, `modifiedAt`, `modifiedBy`, `modifiedByIdentity`, `deletedAt`, `area`, `aclRequired`, `access` `{ acl_required, can_view, can_edit, can_execute, can_publish, can_delete, can_manage }`. Fields that matter next: `id` (update/delete), `slug` (publish), `version`, `cfgData` (base for update), `access.can_*`.
+Errors: `NOT_FOUND` 404 → no such rule or not viewable; ask for the right slug. `get` on another item type → 404 type mismatch.
 
-| args | Type | Notes |
+### `list` — paginated, with publish state (§8.4, §5.1)
+| `args` key | Type | Req | Notes |
+|---|---|---|---|
+| `fetchType` | `paginated` \| `list` | no | default `paginated`; `list` returns every match |
+| `page` | integer ≥ 0 | no | zero-based, default 0 |
+| `pageSize` | integer 1–100 | no | default 25 |
+| `slugContains` | string | no | case-insensitive substring of `slug` |
+| `search` | string | no | case-insensitive substring of `name` or `slug` |
+| `sortModel` | array of `{ field, sort: asc\|desc }` | no | default `createdAt` desc |
+| `filterModel` | array of `{ field, operator, value? }`, or `{ items, logicOperator?, quickFilterValues?, quickFilterLogicOperator? }` | no | operators: `contains`, `doesNotContain`, `startsWith`, `endsWith`, `equals`, `is`, `=`, `doesNotEqual`, `not`, `!=`, `>`, `>=`, `<`, `<=`, `after`, `onOrAfter`, `before`, `onOrBefore`, `isEmpty`, `isNotEmpty`, `isAnyOf` |
+
+Pass `sortModel` / `filterModel` as **structured values** (arrays/objects), never as JSON strings; the tool encodes them. Fields are camelCase row fields (`name`, `slug`, `enabled`, `createdAt`, `modifiedAt`); unknown fields are skipped silently. `%` and `_` are wildcards. Rows add `is_published` (snake_case): `true` only when the live rule's version equals the item's current version. `pagination` `{ page, page_size, total_records }` (nulls with `fetchType: list`).
+Example: `{ "operation": "list", "args": { "search": "order", "sortModel": [{ "field": "modifiedAt", "sort": "desc" }] } }`
+
+### `get_publication` — the live rule (§10.1)
+`args`: `{ "slug" }`. `data` is `{}` when never published or unknown slug. Otherwise the live rule in camelCase: `id` (live rule id), `slug`, `version`, `name`, `description`, `enabled`, `tenantId`, `singleActiveEnabled`, `minSecondsBetweenActions`, `source`, `sourceType`, `domain`, `opType`, `result`, `detailedConditions`, `action`, `info`, timestamps. It does **not** return `document_type`, `storage_location`, `operation`, `job_status`, `item_slug`; read those from the config item.
+
+### `preview_payload` — the event payload a rule would see (§10.2)
+| `args` key | Type | Req | Notes |
+|---|---|---|---|
+| `source` | `transaction` \| `file` \| `job` | yes | |
+| `id` | uuid | yes | the transaction, file or job id (version digit 1–8, variant 8/9/a/b) |
+
+**Check `data.result`**: HTTP 200 even when the record is missing (`data.result: "error"`, `data.error_code: "NOT_FOUND"`). On success the payload is at `data.data.payload`: transaction → `source`, `source_type`, `tenant_id`, `auth_context`, `transaction` `{ id, transaction_target_type, domain, op_type_req, result, status, system, core_record_id }`, plus `record`, `read_view`, `record_source`, `changes` (`{ old, new }` per field), `xref` when there is a record; file → `operation` (`change` in a preview) and `file` `{ id, document_type, logical_name, storage_location, domain, file_category, status, … }`; job → `job` `{ id, item_slug, item_type, status, result, priority, … }`. Legacy condition `attribute` paths address these keys (`job.status`, `file.document_type`).
+
+### `list_actions` (§10.3) / `list_archived_actions` (§10.5) — what published rules did
+| `args` key | Type | Req | Notes |
+|---|---|---|---|
+| `page` | integer ≥ 0 | no | default 0 |
+| `pageSize` | integer 1–100 | no | default 25 |
+| `sortModel` | array of `{ field, sort }` | no | default `createdAt` desc |
+| `filterModel` | **array only** of `{ field, operator, value }` | no | AND-combined; operators `equals`, `contains`, `startsWith`, `endsWith`, `isEmpty`, `isNotEmpty`, `after`, `before`, `onOrAfter`, `onOrBefore`; max 50; single values only |
+| `tenantId` | uuid | no | checked, never sent; leave out |
+
+`list_actions` reads current actions; `list_archived_actions` reads current **and** archived. Row fields: `id`, `createdAt`, `modifiedAt`, `tenantId`, `status`, `result`, `ruleId`, `ruleSlug`, `ruleName`, `eventType`, `source`, `referenceId`, `referenceType`, `coreRecordId`, `eventPayload`, `actionType`, `actionPayload`, `claimedBy`, `claimedAt`, `info`. Filter only on these names: an unknown field is **rejected** (400 `Unknown filter field "<field>"`). Text values are literal (no wildcards). `pagination` adds `count_mode` `exact` | `estimate`.
+Errors: `INVALID_VALUE` → wrong value type for the field (e.g. non-uuid `ruleId`) or an array value; `BAD_REQUEST` → more than 50 filters; `TENANT_REQUIRED` → no tenant on the connection and no platform-wide access: tell the user, don't retry.
+Example: `{ "operation": "list_actions", "args": { "filterModel": [{ "field": "ruleSlug", "operator": "equals", "value": "order-shipped-notify" }] } }`
+
+### `get_action` (§10.4) / `get_archived_action` (§10.6)
+`args`: `{ "id" }` (event action uuid). Returns one row as above. 404 `Event action not found` / `Event action archive not found`: try the archive variant, which also covers current actions.
+
+## validate_schema (read-only, writes nothing)
+
+Only if the live tool's `operation` enum lists `validate_schema`. If it doesn't, or a call is rejected because `operation` does not accept it, skip every validation step for the rest of the conversation and go straight to the Review card; never report that as a payload problem.
+- Input: `{ "operation": "validate_schema", "validate_schema_as": "create" | "update", "args": <exactly the args that operation will be sent> }`.
+- Passed: a non-error result (text starting `validation: passed`). Show the card for the same `args`; the card may carry one muted line from a `not_checked` note if the result has one.
+- Rejected: an error listing each issue with its path. Fix mechanical issues yourself (a missing `item_type`, your own type mistake, a value the doc defaults). A fix that changes what the user gave or asked for (their slug, routing, action target, conditions) is shown and asked first; unknown values are asked. Validate again; after 3 failed rounds, stop and report.
+- It runs the operation's **input checks** only. Slug uniqueness, functional-area codes (`FA_NOT_PUBLISHED`), permissions, the event-rule validator (`VALIDATION_FAILED`, §11.2) and locks are checked when the write runs. So also self-check `cfg_data` against "Authoring cfg_data" before validating.
+- A pass never replaces the user's yes.
+
+## create ⚠️ (§8.5)
+
+Stores version 1 of a new rule. **Not live** until published. Not idempotent (a repeat fails: slug exists). Confirm first → Review card.
+
+| `args` key | Type | Req | Notes |
+|---|---|---|---|
+| `data.slug` | string | yes | `^[a-z][a-z0-9_-]{0,127}$`, unique across all config items, never changes |
+| `data.item_type` | string | yes | exactly `"event_rule"` |
+| `data.cfg_data` | object | yes | see "Authoring cfg_data" |
+| `data.name` | string ≤ 255 | no | omitted or `""` → the slug; not `null` |
+| `data.description` | string ≤ 1000 \| null | no | |
+| `data.full_path` | string ≤ 500 | no | omitted or `""` → the slug; not `null` |
+| `data.enabled` | boolean \| null | no | default `true`; the value **at publish time** decides whether the rule fires |
+| `data.area` | string[] | no | functional-area **codes** (not slugs) of published, active functional areas, matched exactly (case and spaces count); not `null`; default `[]` |
+| `data.acl_required` | boolean | no | leave out; `true` is refused on create |
+| `data.parent_item_id` | uuid | no | not used by event rules; leave out |
+| `data.id`, `parameters.id` | uuid | — | **forbidden** on create |
+| `data.version` | integer | — | ignored; leave out |
+
+Returns 201, `data` = stored item in **snake_case** (`id`, `slug`, `version`: 1, `cfg_data`, `area`, …), `meta` `{ action: "insert", id, slug, version, item_type }`. Keep `id` and `slug`.
+Errors → next action:
+| Error | Meaning | Next |
 |---|---|---|
-| `fetchType` | `list` \| `paginated` | default `paginated`; `list` returns every row (`page`/`page_size` come back `null`) |
-| `page` | integer | **0-based**, default 0 |
-| `pageSize` | integer 1–100 | default 25 |
-| `slugContains` | string | case-insensitive substring of `slug`; `%` `_` are wildcards |
-| `search` | string | substring of `name` or `slug` |
-| `sortModel` | JSON string or array `[{"field","sort":"asc"\|"desc"}]` | default `createdAt` desc |
-| `filterModel` | JSON string, array of `{field, operator, value?}`, or `{items, logicOperator, quickFilterValues, quickFilterLogicOperator}` | fields are the read keys (camelCase); operators below |
+| `23505` 409 `Slug "<slug>" already exists…` | an event rule has this slug | ask: pick another slug, or update the existing one |
+| `22023` `…already exists with item_type…` | slug used by another item type | ask for another slug |
+| `22023` with `Code: FA_NOT_PUBLISHED` | an `area` code is not a published, active functional area | ask for the exact code; never trim or re-case it yourself |
+| `22023` with `Code: ACL_MANAGE_GRANT_REQUIRED` | `acl_required: true` on create | drop it, ask, revalidate |
+| `VALIDATION_FAILED` 400 | `details[]` `{ path, code, detail, severity, remediation }` per problem | fix by "Authoring cfg_data"; show the user; new card |
+| `23514` 409 | slug breaks the pattern | fix the slug (ask) |
+| `ACCESS_DENIED` 403 / route 403 | no `event_rule.create` | stop, tell the user |
 
-Output: rows with `id`, `itemType`, `version`, `enabled`, `name`, `description`, `slug`, `fullPath`, `depth`, `cfgData`, `createdAt`, `createdBy`, `modifiedAt`, `modifiedBy`, `parentItemId`, and **`is_published`** (true only when a published copy exists at the draft's current `version`); `pagination` `{page, page_size, total_records}` (exact). Error: 500 `Failed to fetch config items` (a value that can't be compared, e.g. a non-boolean against `enabled`).
-Example: `{"operation":"list","args":{"slugContains":"customer","sortModel":[{"field":"modifiedAt","sort":"desc"}]}}`
+## update ⚠️ (§8.6)
 
-### create — new draft rule (§8.5) ⚠️
-**Writes. Confirm first → Review card (render, then wait).** Does not make the rule run.
+Stores a new version. The live rule does **not** change until published again. Confirm first → Review card.
 
-| `args.data` | Type | Req. | Notes |
+| `args` key | Type | Req | Notes |
 |---|---|---|---|
-| `slug` | string | yes | `^[a-z][a-z0-9_-]{0,127}$`; unused by any config item of any type; immutable |
-| `item_type` | string | yes | exactly `"event_rule"` |
-| `cfg_data` | object | yes | at least `routing.source` and an `action` (see Shared mechanics) |
-| `name` | string ≤ 255 | no | absent or `""` → the slug; `null` rejected |
-| `description` | string ≤ 1000 or null | no | |
-| `full_path` | string ≤ 500 | no | absent or `""` → the slug; sets `depth` |
-| `enabled` | boolean or null | no | absent/null → `true` |
-| `parent_item_id` | UUID string | no | existence not checked |
-
-Never send `args.parameters.id` or `args.data.id` (`ID should not be provided for creation. Use PATCH for updates.`); `data.version` is ignored (starts at 1).
-Output: 201, `data` with snake_case save keys (`id`, `item_type`, `is_deleted`, `deleted_at`, `version`, `enabled`, `name`, `description`, `slug`, `full_path`, `depth`, `cfg_data`, `created_at`, `created_by`, `modified_at`, `modified_by`, `parent_item_id`); `meta` `{action: "insert", id, slug, version, item_type}`. Keep `data.id` for update/disable.
-Errors → next action: 400 `VALIDATION_FAILED` → list each `details[]` entry (`path`, `code`, `detail`) and fix with the user (codes in Shared mechanics). 500 `23505` (another event rule has the slug; the message gives its id) → offer to update that rule instead. 500 `22023` (slug used by another type) or `23514` (slug pattern) → ask for a new slug. 500 `22003` → `min_seconds_between_actions` or `priority` above 2147483647.
-
-### update — replace a draft rule (§8.6) ⚠️
-**Writes. Confirm first → Review card (render, then wait).** The live rule is unchanged until published.
-
-| args | Type | Req. | Notes |
-|---|---|---|---|
-| `id` | string | yes | the draft id, from `get_by_slug` / `list` / `filter` |
+| `id` | uuid | yes | from get/get_by_slug; an unknown id **creates** a new item with that id, so always read first |
 | `data.slug` | string | yes | the **current** slug (cannot change) |
 | `data.item_type` | string | yes | `"event_rule"` |
-| `data.cfg_data` | object | yes | the **complete** rule: it replaces the stored `cfg_data` whole; any key left out is removed |
-| `data.name`, `data.full_path` | string | no | omitted → kept; `""` fails with `23502` |
-| `data.description` | string or null | no | `null` or `""` clears it |
-| `data.enabled` | boolean | no | `true` re-enables; `null` fails with `23502` |
-| `data.parent_item_id` | UUID string | no | cannot be cleared |
-| `data.id`, `parameters.id` | UUID string | no | must equal `args.id` (`ID mismatch between URL and body.`); simplest is not to send them |
+| `data.cfg_data` | object | yes | the **complete** cfg_data; it replaces the stored one as a whole |
+| `data.name` / `data.full_path` | string | no | omitted keeps; trimmed; blank → 409 `23502` |
+| `data.description` | string \| null | no | omitted keeps; `null`/blank clears |
+| `data.enabled` | boolean | no | omitted keeps; `null` → 409 `23502` |
+| `data.area` | string[] | no | omitted keeps, `[]` clears; the resulting codes are re-checked on **every** save, even when `area` is not sent |
+| `data.acl_required` | boolean | no | changing it needs access-management rights (403 `42501`) |
+| `data.id`, `parameters.id` | uuid | no | if sent, must equal `args.id` |
 
-Version always becomes stored + 1; no concurrency check (last write wins). **An `id` that matches nothing creates a new rule** (`meta.action` `insert`), so always take the id from a read.
-Output: 200, save keys as for create; `meta.action` `update`.
-Errors: 500 `22023` `Slug mismatch for id …` (slug changed) or `Item type conflict for slug …` (id is another type); `VALIDATION_FAILED`; `23502`.
+Build `data` from the read row: `cfgData` → `data.cfg_data` (inner keys stay snake_case as stored), `fullPath` → `full_path`. Send only the standard fields that change, plus the three required ones. Returns 200, `data` snake_case with new `version`, `meta.action` `update` (or `insert` if the id was unknown: report that as an unexpected new item).
+Errors: `22023` `Slug mismatch for id…` → resend with the stored slug; `NOT_FOUND` 404 → id wrong or not viewable; `CFG_ITEM_LOCKED` 409 → the item was promoted from another environment: `cfg_data`, `name`, `description`, `slug` cannot change there (only `enabled`, `area`, `acl_required`, with `cfg_data` sent unchanged); tell the user; `FA_NOT_PUBLISHED`, `VALIDATION_FAILED`, `ACCESS_DENIED` as for create. Concurrent saves are not version-checked: the last save wins.
 
-### soft_delete — disable the draft (§8.7) ⚠️
-**Writes. Confirm first → Review card (render, then wait).** Sets `enabled: false`, version + 1. Not deleted (`isDeleted` stays `false`; still readable). **The published rule keeps running** until the rule is published again.
-`args.id` (required). Send no `data` unless the user asks: any `data.slug` (must equal the stored slug), `cfg_data` (whole replace), `name`, `description`, `full_path`, `parent_item_id` sent are applied in the same save; `enabled`, `item_type`, `version`, `id` are ignored. Repeatable.
-Errors: 404 `Config item not found` / `Config item type mismatch: expected event_rule, got <type>`; `VALIDATION_FAILED` (the stored `cfg_data` no longer passes — it can only be disabled with a valid `cfg_data`; fix via update); 500 `22023` slug mismatch.
-To re-enable: `update` with `data.enabled: true`, then publish.
+## delete_permanently ⚠️⚠️ (§8.7)
 
-### publish — make the draft the rule that runs (§9.1) ⚠️ stage gate
-**Changes what runs. Its own confirmation, after showing the saved draft → Review card (render, then wait).**
-`args.slug` (required). No body. Copies the current draft as last saved, whatever its `enabled` state; no validator runs. First publish creates the published rule; later ones overwrite it and keep its `id`. Atomic: a failure leaves the previous published rule untouched. Re-publishing an unchanged draft succeeds.
-Output: `message` `Event rule "<slug>" published successfully.`; `meta` `{id, slug, source, source_type}` (`id` = the published rule's id); `data.step_responses.row` = the published rule in snake_case (`version`, `enabled`, `tenant_id`, routing columns, `detailed_conditions`, `action`, `info`, …). Ignore `data.pub_id`, `data.statuses` and `data.has_warnings` — they are always `""`, empty and `false`.
-Errors → next action:
+**Permanently removes the config item together with its published rule. It cannot be undone**; the slug and id are gone. Not idempotent (a second call → 404). Confirm first → Review card with the "Delete permanently ↗" button and the permanent warning. If the user only wants the rule to stop firing, offer "Stop a rule from firing" instead.
+`args`: `{ "id" }` only (`data`/`parameters` are ignored and never sent; leave them out). Returns `data` `{ id, item_type, slug, version }`, `message` `delete`.
+Errors: `NOT_FOUND` 404 → no such id or not viewable; `CFG_ITEM_LOCKED` 409 → promoted item, its lock must be overridden first (tell the user; nothing to retry); `ACCESS_DENIED` 403 → no `event_rule.delete` (or item grant).
 
-| Code / message | Meaning → next action |
-|---|---|
-| 500 `ITEM_NOT_FOUND` | no config item has this slug → check the slug with `list` |
-| 500 `ITEM_TYPE_INVALID` | the slug is another config-item type |
-| 500 `MISSING_SLUG` | slug was only spaces |
-| 500 `cfg_item "<tenant_slug>" has invalid or missing tenant slug` | `cfg_data.tenant_slug` names no config item → fix via update, or set it to `null` |
-| 400 `EVENT_RUN_AS_INVALID` | `action.run_as_user_id` is not an existing, active user |
-| 403 `EVENT_RUN_AS_NOT_AUTHORIZED` | a rule with `run_as_user_id` set cannot currently be published (§14) → set it to `null` via update, then publish |
-| 500 with a five-character code | a stored draft value cannot be converted → re-save the draft with valid values via update |
+## publish ⚠️ (§9.1)
 
-### get_publication — read the published rule (§10.1)
-Read-only. `args.slug` (required). `data` = the published rule, or `{}` when never published (not an error). Keys (camelCase): `id`, `slug`, `version`, `name`, `description`, `enabled`, `tenantId`, `singleActiveEnabled`, `minSecondsBetweenActions`, `source`, `sourceType`, `detailedConditions`, `action`, `info`, `createdAt`, `createdBy`, `modifiedAt`, `modifiedBy`, `domain`, `opType`, `result`. It does **not** return `document_type`, `storage_location`, `operation`, `job_status` or `item_slug`; for those use the publish response or the draft's `cfgData.routing`.
+Copies the **current saved version** into the live rule set; the rule then fires on matching events if `enabled` is `true`. Not re-validated at publish. Idempotent for the same version. Separate stage: confirm on its own card, showing the saved rule as read back.
+`args`: `{ "slug" }`. Checks at publish: a set `cfg_data.tenant_slug` must equal the slug of an existing config item (else 500 `cfg_item "<tenant_slug>" has invalid or missing tenant slug`); a set `action.run_as_user_id` must be a live user, the caller needs `event_rule.assign_run_as`, and a tenant-scoped run-as user must be in the rule's tenant (a rule without `tenant_slug` rejects it).
+Returns `message` `Event rule "<slug>" published successfully.`, `meta` `{ id (live rule id), slug, source, source_type }`, `data.step_responses.row` = the live rule in snake_case (incl. `version`, `enabled`, all routing fields). `pub_id` and `statuses` are always empty strings; ignore them.
+Errors: `ITEM_NOT_FOUND` 404 → no such slug or not viewable; `ITEM_TYPE_INVALID` → slug is another item type; `MISSING_SLUG`; `EVENT_RUN_AS_INVALID` 400 → run-as user not live or wrong tenant: ask for another user or tenant; `EVENT_RUN_AS_NOT_AUTHORIZED` 403 → caller lacks `event_rule.assign_run_as`; `ACCESS_DENIED` 403.
 
-### preview_payload — show the event payload (§10.2)
-Read-only; nothing is evaluated or recorded. Use it to find condition paths and values.
+## Authoring cfg_data (§6)
 
-| args | Type | Req. |
+Top level: `routing` (required object), `action` (required object), `detailed_conditions` (object or null; none = always fires), `single_active_enabled` (boolean, default `false`), `min_seconds_between_actions` (integer ≥ 0 or null), `tenant_slug` (string or null; checked only at publish, ⚠️ what it should name is an open question in the doc, so ask the user and leave it out when unsure), `info` (any; stored as sent). Other keys are stored but have no effect.
+
+**`routing`** (every key a string or null; null or missing = any):
+| Field | Sources | Values |
 |---|---|---|
-| `source` | `transaction` \| `file` \| `job` | yes |
-| `id` | UUID of that transaction, file or job | yes |
+| `source` (required) | all | `transaction`, `file`, `job` |
+| `source_type` | all | transaction target type / file category / config-item type |
+| `domain` | transaction, file | |
+| `op_type` | transaction | `insert`, `update`, `upsert` (also matches insert and update), `delete`, `merge`, `link`, `bundle_header`, `no_op`, `undelete`, `purge` |
+| `result` | transaction, job | `not_set`, `success`, `warning`, `error`, `skipped`, `cleared`, `canceled` (a transaction rule with `not_set` never fires) |
+| `document_type`, `storage_location` | file | |
+| `operation` | file | `new` (first save), `change`, `delete` |
+| `job_status` | job | `pending`, `processing`, `cancel_requested`, `complete` |
+| `item_slug` | job | slug of the config item the job runs |
 
-Output: **branch on `data.result`, not on HTTP status.** `success` → `data.data.payload`; `error` → `data.error_code` `NOT_FOUND`, `data.error_message` `No <source> found with id '<id>'.` (HTTP 200).
-Payload keys: transaction `source`, `source_type`, `tenant_id`, `auth_context`, `transaction` `{id, transaction_target_type, domain, op_type_req, result, status, system, core_record_id}`, and when there is a core record `record`, `read_view`, `record_source`, `changes` (per attribute `{old, new}`), `xref`. File: `source`, `source_type`, `tenant_id`, `operation`, `file` `{…}`. Job: `source`, `source_type`, `tenant_id`, `job` `{…}`. The file preview always shows `operation` `change`; a real first save carries `new`.
-Example: `{"operation":"preview_payload","args":{"source":"transaction","id":"0192a5e3-0d1c-7e2f-a031-4b5c6d7e8f90"}}`
+A key that does not belong to the source must be null or `""` (`ROUTING_FIELD_NOT_FOR_SOURCE`).
 
-### list_actions / list_archived_actions — fired action records (§10.3, §10.5)
-Read-only. Same inputs and row shape; the archive holds older records (when records move there is not documented).
+**`detailed_conditions`**: `logic` `all` (default; `""`/null mean all) | `any` | `expression`; `expression` required with `expression` logic, using condition ids with `and`, `or`, `not`, parentheses (e.g. `c1 and (c2 or not c3)`), ids then must match `^c[0-9]+$`; `conditions` array, ids unique. The **first** condition's form decides the whole list:
+- Canonical `{ id?, left, op, right }`, **transaction rules only**; operands `{ source: literal, value }`, `{ source: record, attribute }`, `{ source: changes, attribute, element: old|new }`, `{ source: settings, attribute }` (always null here), `{ source: expression, value }` (grammar not documented).
+- Legacy `{ id?, attribute, op, value? }`, any source; `attribute` is a dot path into the event payload (see preview_payload).
+- `op`: `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `not_in`, `contains`, `is_null`, `is_not_null`. Legacy: `eq`…`contains` need a non-empty `value`; `in`/`not_in` need an array; `is_null`/`is_not_null` take none.
 
-| args | Type | Notes |
-|---|---|---|
-| `page` | integer ≥ 0 | 0-based, default 0 |
-| `pageSize` | integer 1–100 | default 25 |
-| `sortModel` | as for `list` | default `createdAt` desc |
-| `filterModel` | **array only** of `{field, operator, value?}`, ≤ 50 items, ANDed | operators `equals`, `contains`, `startsWith`, `endsWith`, `isEmpty`, `isNotEmpty`, `after`, `before`, `onOrAfter`, `onOrBefore`; scalar `value` only |
-| `tenantId` | UUID | checked, not used |
+**`action`** — job action (default kind): `target_type` `"job"` (required), `target_slug` (required, non-blank; not checked for existence), `priority` (integer ≥ 0, default 5), `queue_name`, `worker`, `input` (object passed unchanged; no placeholders are filled), `include_full_event_data` (default `true`: payload added to the job input as `event`), `run_as_user_id` (uuid or null), `label_template` (stored, no effect).
+Transaction action: `action_type` `"transaction"`, `op` (required: `insert`, `update`, `upsert`, `delete`, `noop`; `operation` accepted instead), `domain` (default the event's domain), `data` (object: target field → operand, dotted keys set nested fields), `settings`, `latency` `synchronous` (default) | `asynchronous` (queued), `core_record_id`, `version_token`, `run_as_user_id`.
 
-Row keys: `id`, `createdAt`, `modifiedAt`, `tenantId`, `status`, `result`, `ruleId`, `eventType`, `source`, `referenceId`, `referenceType`, `coreRecordId`, `eventPayload`, `actionType`, `actionPayload` (`{rule_id, rule_slug, action, event}` + `input_data` for job actions), `claimedBy`, `claimedAt`, `info`, `ruleSlug`, `ruleName`. `pagination` adds `count_mode` (`exact` or `estimate`; `estimate` = approximate total).
-Errors (strict filters): 400 `Unknown filter field "<field>"`; 400 `INVALID_VALUE` (array value, or a value that doesn't fit the field — e.g. an unknown `status`); 400 `BAD_REQUEST` (> 50 filters); 400 `TENANT_REQUIRED` (connection has no tenant).
-Example: `{"operation":"list_actions","args":{"pageSize":50,"filterModel":[{"field":"ruleSlug","operator":"equals","value":"evr-customer-sync"},{"field":"result","operator":"equals","value":"error"}]}}`
-
-### get_action / get_archived_action — one action record (§10.4, §10.6)
-Read-only. `args.id` (UUID, required; `id` from a list row). Errors: 400 `Invalid UUID`; 404 `Event action not found` / `Event action archive not found`.
-
-## Shared mechanics
-
-- **Key styles are mixed — copy them as shown.** Write keys are snake_case (`data.cfg_data`, `full_path`). Draft reads are camelCase (`cfgData`, `fullPath`) except `is_published` on `list`. Save and publish responses are snake_case. `get_publication` and action records are camelCase (`singleActiveEnabled`, `ruleSlug`), but nested `actionPayload` and payloads are snake_case. Tool `args` for filters/paging are camelCase (`itemType`, `pageSize`, `slugContains`).
-- **Error envelope:** `{data: null, meta, status, error: true, message, details?, error_code?}`; permission denials are `{"error": "..."}` with HTTP 403. Several client mistakes return **500** with an `error_code` (`23505`, `22023`, `23514`, `23502`, `22003`, publish codes): branch on `error_code` and `message`, not status.
-- **Validator `details[]`** (`VALIDATION_FAILED`): `{path, code, detail, severity: "error", remediation, proposed?}`; `path` is a JSON Pointer under `/cfg_data`. Codes: `ROUTING_REQUIRED`, `INVALID_SOURCE`, `ROUTING_FIELD_NOT_FOR_SOURCE`, `INVALID_ROUTING_OP_TYPE`, `INVALID_ROUTING_RESULT`, `INVALID_ROUTING_JOB_STATUS`, `INVALID_FILE_OPERATION`, `TYPE`, `MIN_SECONDS_NONNEGATIVE`, `INVALID_DETAILED_CONDITIONS_LOGIC`, `EXPRESSION_REQUIRED_FOR_EXPRESSION_LOGIC`, `INVALID_CONDITION_SHAPE`, `CANONICAL_CRITERIA_TRANSACTION_ONLY`, `CONDITION_OPERAND_REQUIRED`, `CONDITION_ATTRIBUTE_REQUIRED`, `CONDITION_OP_REQUIRED`, `INVALID_CONDITION_OP`, `INVALID_CONDITION_ID_FOR_EXPRESSION`, `VALUE_REQUIRED_FOR_OP`, `VALUE_MUST_BE_ARRAY_FOR_OP`, `DUPLICATE_CONDITION_ID`, `ACTION_REQUIRED`, `INVALID_ACTION_TARGET_TYPE`, `ACTION_TARGET_SLUG_REQUIRED`, `INVALID_ACTION_PRIORITY`, `INVALID_ACTION_TRANSACTION_OP`, `INVALID_ACTION_TRANSACTION_DATA`, `INVALID_ACTION_LATENCY`, `INVALID_ACTION_RUN_AS`. Warnings are never returned.
-- **`cfg_data.routing` (§6.3):** `source` required. Allowed keys per source — transaction: `source`, `source_type` (`domain`, `not_set`), `domain`, `op_type` (`insert`, `update`, `upsert`, `delete`, `merge`, `link`, `bundle_header`, `no_op`, `undelete`, `purge`), `result` (`not_set`, `success`, `warning`, `error`, `skipped`, `cleared`, `canceled`); file: `source`, `source_type` (`content`, `attachment`, `import`, `export`, `output`, `log`), `domain`, `document_type`, `storage_location`, `operation` (`new`, `change`, `delete`); job: `source`, `source_type` (config-item type, e.g. `script`), `item_slug`, `job_status` (`pending`, `processing`, `cancel_requested`, `complete`), `result`. Values are strings or null; `""` = unset = matches anything. Any other non-empty key → `ROUTING_FIELD_NOT_FOR_SOURCE`. `operation` `delete` never fires (no event carries it).
-- **`cfg_data.detailed_conditions` (§6.4, §6.8):** `{logic, expression, conditions}`. `logic` `all` (default) \| `any` \| `expression`; with `expression`, `expression` is required and every condition `id` must match `^c[0-9]+$`; write it with ids, `and`, `or`, `not`, parentheses only, e.g. `(c1 and c2) or not c3` (syntax is checked only at runtime; a bad one silently never fires). Ids must be unique. No conditions → always fires.
-  - **Legacy** `{id?, attribute, op, value?, json_path?}`: `attribute` is a dotted path into the payload (e.g. `record.status`); `value` required (not null/`""`) for every `op` except `is_null`/`is_not_null`; an array for `in`/`not_in`. Compared as text; numeric when both are numbers.
-  - **Canonical** `{id?, left, op, right}` — **transaction rules only**. Operand `{source, value?, attribute?, element?}`: `source` `literal` (`value`), `record` (`attribute` path), `changes` (`attribute` + `element` `old`/`new`), `expression` (`value` like `record:priority`), `settings`; `transition`, `target`, `input`, `refkey` resolve to null.
-  - The **first** condition decides the form for the whole list: don't mix legacy and canonical.
-- **`cfg_data.action` (§6.5):** *Job action* (no `action_type`, or anything but `transaction`): `target_type` `"job"` (required), `target_slug` (required; the config item the job runs; existence never checked — a wrong slug only shows up as `error` action records), `priority` (integer ≥ 0, default 5), `worker`, `queue_name`, `include_full_event_data` (default true), `input` (copied verbatim, no placeholder substitution), `label_template` (unused); `run_as_user_id` must be absent/null. *Transaction action*: `action_type` `"transaction"`, `op` (or `operation`) `insert`\|`update`\|`upsert`\|`delete`\|`noop` (required), `domain` (default: the event's domain), `data` (object: target attribute → operand; dotted keys nest), `latency` `synchronous` (default) \| `asynchronous`, `settings`, `core_record_id`, `version_token`, `run_as_user_id` (UUID or null — leave null, see publish).
-- **Other `cfg_data`:** `tenant_slug` (string or null; at publish must be the slug of an existing config item), `single_active_enabled` (boolean, default false), `min_seconds_between_actions` (integer ≥ 0 or null), `info` (any JSON, stored, never used). Unknown top-level keys are stored and ignored.
-- **Reading action records (§6.8):** `status` `pending` + `result` `not_set` = dispatch in progress. `complete` + `success` = job created (or the target's own concurrency settings skipped it), or child transaction accepted/queued (`info.action_result`, `info.child_tx_id`). `complete` + `skipped` = throttled (`info.reason` `single_active_enabled` or `min_seconds_between_actions`). `complete` + `error` = job creation or child transaction failed (`info.error_code`, `info.error_message`, `info.error_detail`). **No record** = the conditions didn't match (or the rule didn't route/run) — nothing is recorded then.
-
-Example `cfg_data` (job action, §6.9 A):
+Example (transaction rule starting a job when an order's status becomes shipped; `order`, `notify-shipping` are placeholders):
 ```json
-{"single_active_enabled": true, "min_seconds_between_actions": 60,
- "routing": {"source": "transaction", "source_type": "domain", "domain": "customer", "op_type": "upsert", "result": "success"},
- "detailed_conditions": {"logic": "all", "conditions": [{"id": "c1", "attribute": "record.status", "op": "in", "value": ["active", "pending"]}]},
- "action": {"target_type": "job", "target_slug": "scr-sync-customer", "priority": 5, "include_full_event_data": true, "input": {"_parameters": {"mode": "full"}, "_data": {}}}}
+{ "routing": { "source": "transaction", "domain": "order", "op_type": "update", "result": "success" },
+  "detailed_conditions": { "logic": "all", "conditions": [
+    { "id": "c1", "left": { "source": "changes", "attribute": "status", "element": "new" }, "op": "eq", "right": { "source": "literal", "value": "shipped" } } ] },
+  "action": { "target_type": "job", "target_slug": "notify-shipping", "priority": 5, "input": { "channel": "email" } },
+  "single_active_enabled": true, "min_seconds_between_actions": 60 }
 ```
+
+**How it fires (§6.7):** match (published, `enabled: true`, routing; transactions only when complete, changed the record and have a result other than `not_set`) → conditions → run identity (`run_as_user_id`, else the platform default automation identity; a transaction action without either runs as the triggering user; a non-live identity stops the firing with no action recorded) → throttling (a skipped firing is still recorded: `status: complete`, `result: skipped`, `actionType: job`, `info.reason` `single_active_enabled` or `min_seconds_between_actions`) → dispatch (`pending`, then `complete` with `success` or `error`, details in `info`).
 
 ## Workflows
 
-**Find and read a rule.** `list` (`search` / `slugContains`) or `get_by_slug` → show name, slug, enabled, version, `is_published`, and the rule in plain words. For "what is live", `get_publication`.
+### Find a rule
+`list` with `search` (or `slugContains`) → show name, slug, version, `enabled`, `is_published`. Then `get_by_slug` for the full `cfgData` and `access`.
 
-**Create an event rule.**
-1. Ask what should trigger it (source, domain/operation/result or file/job filters), any conditions, and the action (job: `target_slug`; transaction: `op`, `domain`, `data`). Ask for a slug (suggest one like `evr-<purpose>`) and name.
-2. If conditions need payload paths, offer `preview_payload` on a real transaction/file/job id.
-3. Build `cfg_data`; check routing keys against the source and the condition form against the source before showing anything.
-4. ⚠️ `create` → Review card (render, then wait).
-5. Report the saved `id`, `slug`, `version`. Say it is a draft that does not run yet. **Offer: Publish an event rule.** Stop.
+### Create an event rule
+1. Collect: what triggers it (source and narrowing fields), extra conditions, what it does (job target slug, or transaction op/domain/data), throttling, name, slug, functional-area codes. Ask for anything only the user knows.
+2. Build `args.data` with `item_type: "event_rule"`; self-check `cfg_data` against "Authoring cfg_data".
+3. Validate, only if the live tool lists `validate_schema` (otherwise go to step 4): `validate_schema` with `validate_schema_as: "create"` and the exact `create` args. Rejected → fix mechanical issues yourself; a fix that changes a value the user gave or what they asked for: show it and ask first; values you can't know: ask. Validate again; after 3 rounds, stop and report. Passed → step 4.
+4. ⚠️ Preview the same payload → Review card (render, then wait). The user requests a change → back to step 3.
+5. Call `create` with exactly that payload. On error: report, propose a fix, back to step 3. Never retry unasked.
+6. Report: saved as version 1, **not live yet**. Offer: "Publish an event rule". STOP here.
 
-**Change an event rule.**
-1. `get_by_slug` → take `id`, current `slug` and the full `cfgData`.
-2. Apply the user's change to a copy of the whole `cfgData`; send it as `data.cfg_data` with the same slug.
-3. ⚠️ `update` → Review card showing old → new (render, then wait).
-4. Report the new `version`; say the live rule is unchanged. **Offer: Publish an event rule.** Stop.
+### Update an event rule
+1. `get_by_slug` (or `get`) → `id`, current `slug`, `version`, `cfgData`, `enabled`, `area`, `access.can_edit`.
+2. Apply the change to a copy of `cfgData` and send it **whole** as `data.cfg_data`, with the stored `slug` and `item_type: "event_rule"`.
+3. Validate, only if the live tool lists `validate_schema` (otherwise go to step 4): `validate_schema_as: "update"` with the exact `update` args. Same fix rules and 3-round limit as create.
+4. ⚠️ Review card showing what changes (old → new) (render, then wait). Change requested → back to step 3.
+5. Call `update` with exactly that payload. Never retry unasked.
+6. Report the new version; the live rule still runs the old version. Offer: "Publish an event rule". STOP.
 
-**Publish an event rule.**
-1. `get_by_slug` (draft: version, enabled, rule) and `get_publication` (live version, or never published). If `action.run_as_user_id` is set, stop and explain it must be null first.
-2. ⚠️ `publish` → Review card with the **saved draft** and what it replaces (render, then wait).
-3. Verify: `get_publication` → `version` equals the draft's `version` and `enabled` is what the user expects (or `list` shows `is_published: true`). Report that, not just the publish message.
+### Publish an event rule
+1. `get_by_slug` → `version`, `enabled`, `cfgData` (and `list` with `search: <slug>` for `is_published`). If `enabled` is `false`, say the published rule will not fire. If `run_as_user_id` or `tenant_slug` is set, mention the publish-time checks.
+2. ⚠️ Review card for the **saved** version (slug, version, enabled, routing, action, warning "Goes live") (render, then wait).
+3. Call `publish` with `{ "slug" }`. On error, report and stop.
+4. Verify: `get_publication` → `version` equals the saved version and `enabled` is as expected (or `list` shows `is_published: true`). Report that, not just the success message.
 
-**Stop (disable) a rule.**
-1. `get_by_slug` → `id`; `get_publication` → is it live?
-2. ⚠️ `soft_delete` → Review card (render, then wait). Report: draft disabled, **still running if it was published**.
-3. STOP — continue only on a separate yes. Offer: publish the disabled draft to stop it running → ⚠️ `publish` → Review card (render, then wait) → verify `get_publication` shows `enabled: false`.
+### Stop a rule from firing (keep it)
+1. Update workflow with `data.enabled: false` (cfg_data resent unchanged) → its own card and yes.
+2. STOP — report the saved version; continue only on a separate yes.
+3. Publish workflow → its own card. Until then the live rule keeps firing. (No unpublish exists.)
 
-**Re-enable a rule.** `get_by_slug` → ⚠️ `update` with `data.enabled: true` (same slug, complete `cfg_data`) → Review card (render, then wait) → report → offer Publish (separate gate).
+### Delete an event rule permanently
+1. `get_by_slug` → `id`, `version`, `access.can_delete`. Check whether the user only wants it to stop firing; if so, use the workflow above.
+2. ⚠️⚠️ Review card: "Delete permanently ↗", warning "Permanent: removes the rule and its published copy; cannot be undone" (render, then wait).
+3. Call `delete_permanently` with `{ "id" }`. Verify with `get_by_slug` → `NOT_FOUND`. Report it as permanently deleted.
 
-**Why didn't my rule fire? / What did it do?**
-1. `get_publication`: `{}` = never published; `enabled: false` = stopped; version behind the draft = latest edits not live.
-2. Compare routing with the event (source, domain, `op_type`, `result`, …).
-3. `list_actions` filtered by `ruleSlug` (add `result` `error`/`skipped`, `createdAt` `onOrAfter`), newest first; then `get_action` for detail; use the archive for older records.
-4. No record → conditions didn't match: `preview_payload` on the `referenceId`/transaction id and evaluate each condition against it in plain words. `skipped` → throttling. `error` → read `info` (e.g. unknown `target_slug`).
+### Why didn't my rule fire / what did it do
+1. `get_publication` → `{}` means never published; compare `version` with the item's `version` (unpublished changes) and check `enabled`.
+2. `list_actions` with `filterModel: [{ "field": "ruleSlug", "operator": "equals", "value": "<slug>" }]` (older ones: `list_archived_actions`). Read `status`, `result`, `info` (throttling reason, or the error).
+3. No actions at all: `preview_payload` for the triggering transaction/file/job, compare against `routing` and the condition attribute paths/values. Check the `routing.result` / transaction rules (`not_set` never fires) and that the run identity is a live user.
 
 ## User phrasing → call
 
 | User says | Call |
 |---|---|
-| "show my automation events / triggers" | `list` (`fetchType` `paginated`) |
-| "find the customer sync trigger" | `list` with `search` `customer` |
-| "show evr-customer-sync" | `get_by_slug` |
-| "which rules are disabled" | `filter` `{itemType: "event_rule", enabled: false}` |
-| "is it live / what's published" | `get_publication` (+ `list` `is_published`) |
-| "when a customer is upserted, run the sync script" | Create workflow: routing `transaction`/`customer`/`upsert`, job action `target_slug` |
-| "when an order is inserted, create a task" | Create workflow: transaction action `op` `insert`, `domain` `task` |
-| "only when status is active" | add legacy condition `record.status` `eq` `active` (or canonical on transaction rules) |
-| "at most once a minute per record" | `min_seconds_between_actions: 60` (via update) |
-| "push it live / activate it" | Publish workflow |
-| "turn it off / stop that trigger / delete it" | Stop workflow (`soft_delete`, then offer `publish`) |
-| "what does the event payload look like for this transaction" | `preview_payload` `{source: "transaction", id}` |
-| "did it fire / show failed runs" | `list_actions` with `ruleSlug` + `result` filters |
-| "show old firings from last month" | `list_archived_actions` with `createdAt` `onOrAfter` |
+| "show my event rules", "find the order rule" | `list` with `search` |
+| "rules that are off" | `filter` `{ itemType: "event_rule", enabled: false }` or `list` with `filterModel` on `enabled` |
+| "show rule X" | `get_by_slug` `{ slug }` |
+| "when an order ships, start job Y" | Create workflow |
+| "check this rule before saving", "is this valid?" | `validate_schema` with `validate_schema_as` `create` or `update` |
+| "change the rule", "add a condition", "lower the priority" | Update workflow |
+| "make it live", "publish it", "push the change" | Publish workflow |
+| "is it live?", "which version is running?" | `get_publication`, `list` (`is_published`) |
+| "turn it off", "pause the rule" | Stop a rule from firing (update `enabled: false`, then publish) |
+| "delete it for good", "remove the rule" | Delete workflow (`delete_permanently`) |
+| "what would the rule see for this job/file/record?" | `preview_payload` |
+| "did the rule run?", "show its history", "why was it skipped?" | `list_actions` / `list_archived_actions`, then `get_action` / `get_archived_action` |
 
 ## Pitfalls
 
-- **Draft ≠ live.** Every save (including disable) leaves the published rule as it was and makes `is_published` false until republished.
-- **Disable doesn't stop a published rule** and doesn't delete anything; there is no delete or unpublish. Publish the disabled draft to stop it.
-- **Update replaces `cfg_data` whole** and needs the current slug; always start from a fresh `get_by_slug`. An unknown `id` silently creates a new rule.
-- **`filter` pages are 1-based; `list` and action lists are 0-based.**
-- **Malformed `sortModel`/`filterModel` on `list` is ignored without error** → results look unfiltered. Action lists are strict instead (400) and accept only the array form; the object form is not used there.
-- **Canonical conditions only work on `transaction` rules**; file and job rules use legacy `{attribute, op, value}`. Don't mix forms in one rule.
-- **`target_slug` and `domain` are never checked** at save or publish; mistakes surface only as `error` action records.
-- **`run_as_user_id`**: a rule that sets it cannot currently be published (`EVENT_RUN_AS_NOT_AUTHORIZED`); keep it null.
-- **`tenant_slug`** must name an existing config item at publish time, or publish fails.
-- **Expression syntax is not validated** at save; a bad expression means the rule never fires and nothing is recorded.
-- **`get_publication` omits file/job routing fields** (`document_type`, `storage_location`, `operation`, `job_status`, `item_slug`).
-- **`preview_payload` "not found" is HTTP 200** with `data.result` `error`.
-- **Permission names differ by family** (`event_rule`, `event-rule`, `event`, `event-action`, `event-action-archive`); a role may need several. A role's grants for `update` (`change`) and for `get_publication`/action records may need to be added by name.
-- **The duplicate-slug message** says `Provide _parameters.id to update the existing record (id=<id>)`; with this tool, use `update` with `args.id` set to that id.
+- **Case styles are mixed on purpose; copy them as given.** Reads (`get`, `get_by_slug`, `list`, `filter`, `get_publication`, action rows) return camelCase (`cfgData`, `fullPath`, `aclRequired`, `singleActiveEnabled`), except `is_published`; create/update/publish/delete results and all write inputs (`data.cfg_data`, `full_path`, `acl_required`) are snake_case; inside `cfg_data` keys are always snake_case. Tool `args` for `filter` use the doc's camelCase query names (`itemType`, `fullPath`, `isDeleted`).
+- Operation names are the tool's; the doc names the endpoints by path: `filter` = §8.1 list by columns, `get_publication` = §10.1 event info, `delete_permanently` = §8.7 delete.
+- `filter.enabled` / `isDeleted` take JSON booleans in the tool (the REST query accepts `true`/`false`/`1`/`0` text). `filter.page` starts at 1; `list` and the action lists start at 0.
+- `list` skips unknown sort/filter fields silently and treats `%`/`_` as wildcards; the action lists reject unknown filter fields and match text literally.
+- `is_published` compares versions only, not content.
+- Saving changes nothing live; publishing copies the stored version as is, without re-validation.
+- `update` to an id that doesn't exist creates a new item; always take the id from a read.
+- `area` is re-checked on every save: a functional area that was unpublished since makes any update fail with `FA_NOT_PUBLISHED` until `area` is fixed (`[]` clears).
+- Large whole numbers (16+ digits) inside `cfgData` come back as strings on reads; point such a value out to the user before resubmitting it in an update.
+- `parentItemId` is always `null` on reads; `isDeleted` is normally `false` (delete is physical).
+- `get_publication` omits file and job routing fields; use the config item or the publish result for them.
+- `preview_payload` returns 200 for a missing record: check `data.result`.
+- `tenant_slug` with no matching config item fails publish with 500 and no code.
+- Job `input` is passed unchanged (no templating); the event reaches the job only via `include_full_event_data`. `label_template` has no effect.
+- Not documented: the tool's error result shape beyond the raw API envelope (treat an error result as failed, surface its message, ask before retrying), and the exact `validate_schema` result text beyond pass/reject.
