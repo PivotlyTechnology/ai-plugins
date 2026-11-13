@@ -1,6 +1,6 @@
 ---
 name: manage-system
-description: Find, read, list, create, update and disable (soft-delete) Pivotly systems (config items of item_type system that register an external or the platform's own source system, such as a CRM, an ERP or an HR platform, under a short slug) through the Pivotly MCP tool config-item_system. Use it whenever someone mentions a Pivotly system, a source system or a system slug, or wants to register a CRM or ERP, even without naming Pivotly, e.g. register our CRM as a system called acme-crm, which systems do we have, show me the acme-crm system, rename the ERP system, add a region setting to acme-crm, turn off that system, re-enable it, is there a core system, why did my save fail with Slug mismatch, system with slug not found, Slug already exists.
+description: Find, read, list, filter, create, update, disable (update with enabled false) and permanently delete Pivotly systems (config items of item_type system that register a source or target of data, such as an ERP or CRM, under a slug other configuration refers to) through the Pivotly MCP tool config-item_system, showing the exact payload and getting a yes before every write. Use it whenever someone mentions a Pivotly system, a system slug or the systems under Admin → Systems, even without naming Pivotly, e.g. register our Acme ERP as a system, which systems do we have, show me the acme_erp system, add a contact email to the hubspot system, put this system in the finance area, turn off that system, mark it inactive, delete the old ERP system for good, why did my system save fail, FA_NOT_PUBLISHED, Slug mismatch.
 category: core
 ---
 
@@ -10,18 +10,18 @@ category: core
 
 # Manage Pivotly systems
 
-`§` numbers below cite the internal System API reference (revision 2026-10-20). That doc is **not shipped** with this plugin; everything needed to use the tool is in this file.
+`§` numbers cite the internal system API reference this skill was written from (revision 2026-11-13). That document is not shipped with the plugin; everything needed is in this file.
 
 ## Safety / confirmation policy
 
-- **Confirm before every write.** `create`, `update` and `soft_delete` each need their own explicit yes, given after the user has seen the exact payload. One confirmation covers one call, never a chain ("update it and then disable it" is two cards, two yeses).
-- **Every ⚠️ step renders the Review card with `show_widget`; Markdown only when that tool is unavailable or the call fails.** Then end the turn and wait.
-- **Writes take effect immediately.** There is no draft or publish step for systems (§1, §9): a saved system is usable as soon as `create` returns. Don't promise a later review step.
-- **Never advance unasked.** "Create X" ends at create: report the saved result and offer next steps. Don't chain an update or a `soft_delete` onto it.
-- **Resolve gaps before the card.** Ask for a missing slug, name or id first; never show a card that still holds a `<placeholder>`.
-- **Read before every update or soft_delete.** Use an `id` that came from a system read (`get`, `get_by_slug`, `list`, `filter`). `update` on an unknown id **creates** a new item (§8.6).
-- `filter`, `get_by_slug`, `get` and `list` are read-only and need no confirmation.
-- Never send or ask for tokens, the `Authorization` header, `x-tenant-id` or `x-app-slug`. Headers are not tool inputs.
+- **Never write without a yes on the exact payload.** `create`, `update` (including disable and re-enable) and `delete_permanently` each need their own confirmation, given after the user has seen the exact `operation` and `args` in the Review card. A yes covers one call, never a chain.
+- **Every ⚠️ step renders the Review card with `show_widget`; Markdown only when that tool is unavailable or the call fails.** Then stop and wait.
+- **Writes take effect immediately.** A system has no draft or publish step (§1, §9): what is saved is what other configuration sees. Say so before the first write; never promise a review step after saving.
+- **One request, one write per gate.** "Disable it and then delete it" is two gates: disable, report, then a separate delete card.
+- ⚠️⚠️ **`delete_permanently` is permanent and cannot be undone** (§8.7). It always gets its own confirmation, never bundled with another write and never carried over from an earlier yes. The card warns that it is permanent and cannot be undone, and offers disabling (`enabled: false`) as the reversible alternative.
+- **Safe-use step before any delete:** a delete by id removes whatever config item that id names, whatever its type (§8.7). So always read the id with `get` first, confirm `itemType` is `system`, and show the user its `slug` and `name` in the card. If `get` fails, or the item is not a system, do not delete.
+- **Never retry a failed write unasked.** Report the error and propose a fix.
+- Resolve every unknown value (slug, name, area code, id) before the card. A card never contains a `<placeholder>`.
 
 ## Review card
 
@@ -29,33 +29,28 @@ Every ⚠️ step shows this card and waits for the reply. Never call the tool b
 
 **Render procedure (required, in this order):**
 1. If `mcp__visualize__read_me` / `mcp__visualize__show_widget` are deferred, load both in one call: `ToolSearch` → `select:mcp__visualize__read_me,mcp__visualize__show_widget`.
-2. Once per conversation, call `read_me` with modules `["elicitation"]` and platform `desktop` unless the client is mobile (silently).
-3. Call `show_widget` with the HTML card below and a specific `title` such as `review_create_system_acme_crm`.
+2. Once per conversation, call `read_me` with modules `["elicitation"]` (silently; platform `desktop` unless the client is mobile).
+3. Call `show_widget` with the HTML card below and a specific `title` such as `review_create_system_acme_erp`.
 4. End the turn. Don't restate the card in prose (one short line at most). Call the tool only after a button click or a reply.
 5. Only if those tools are neither loaded nor deferred, or `show_widget` fails, use the Markdown fallback. Never put `<details>` or HTML in the fallback.
 
 **Plain words** (visible summary and All settings only; Markdown preview and JSON keep exact names)
+
 | Source value | Say |
 |---|---|
-| `enabled: true` | Active |
-| `enabled: false` | Disabled (stays readable, keeps its slug) |
-| `slug` | Slug (the short id other parts of the platform use; permanent) |
-| `full_path` | Path |
-| `description: null` | No description |
-| `parent_item_id` | Parent item |
-| `cfg_data` keys other than `system_slug` / `name` / `enabled` | Extra settings (stored as sent, not checked) |
-| `cfg_data.system_slug`, `cfg_data.name`, `cfg_data.enabled` | Set by the platform |
+| `enabled: true` / `false` | Is Active on / Is Active off (shows as INACTIVE, "Status: Disabled") |
+| `area: ["finance"]` | Area · finance |
+| `area: []` | Area · Unassigned |
+| `acl_required: false` / `true` | Not restricted / Restricted (needs an access grant on top of the permission, §3.4) |
+| `description: null` or `""` | No description |
+| `cfg_data` | System Configuration (free-form settings, not validated, §6.2) |
+| `full_path` | Path (defaults to `/systems/<slug>`) |
 
-**Icon:** system → `ti-server` (Tabler outline, never `-filled`).
+**Icon:** system → `ti-server`.
 
-**Summary column headers:** systems have no fields, so use "Setting" | "Value". Rows: Name, Slug, Status, Description, Path, Extra settings (list the keys, or "none").
+**Summary column headers:** "Setting" | "Value".
 
-**Subtitles and buttons per operation:**
-| Operation | Subtitle starts with | Proceed button | Warning line |
-|---|---|---|---|
-| `create` | New system | Create system ↗ | The slug can't be changed later, and disabling the system doesn't free it. |
-| `update` | Update system · version {n} → {n+1} | Update system ↗ | Only when `cfg_data` changes: "Extra settings are replaced with exactly what's shown." |
-| `soft_delete` | Disable system · version {n} → {n+1} | Disable system ↗ | "The system stays readable and keeps its slug; re-enable it with an update." |
+**Visible summary rows:** Name, Slug, Is Active, Area, Description, then one row per `cfg_data` key the user set (label = the key, value as given). Subtitle per operation: create → "New system · {description}"; update → "Update · version {current version} → {next}"; disable → "Disable · Is Active cleared"; delete → "Delete permanently · cannot be undone".
 
 **HTML card** (the `widget_code` for `show_widget`; theme colors only through CSS variables, font weights 400/500 only). Keep the `<style>` block and the closing `<script>` exactly as written; fill only the `{…}` parts:
 ```html
@@ -84,10 +79,10 @@ Every ⚠️ step shows this card and waits for the reply. Never call the tool b
   <div style="border-top:0.5px solid var(--border);margin:14px 0 12px"></div>
   <div style="display:grid;grid-template-columns:1fr 1fr;row-gap:8px;font-size:13px">
     <span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">Setting</span><span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">Value</span>
-    <span style="color:var(--text-secondary)">{Setting}</span><span style="font-weight:500">{Plain value}</span>
+    <span style="color:var(--text-secondary)">{Setting label}</span><span style="font-weight:500">{Plain value}</span>
   </div>
   <p style="font-size:13px;color:var(--text-secondary);margin:14px 0 0">{notable settings, joined with ·}</p>
-  {only when the table above lists a warning:}
+  {only for delete, or an update that drops cfg_data keys or clears area:}
   <p style="font-size:13px;color:var(--text-warning);margin:6px 0 0">{warning, one line}</p>
   <div style="display:flex;gap:8px;margin-top:14px">
     <button onclick="sendPrompt('Yes, {operation} {target}')">{Verb} system ↗</button>
@@ -95,12 +90,13 @@ Every ⚠️ step shows this card and waits for the reply. Never call the tool b
   </div>
 </div>
 <details class="rc-panel"><summary>All settings</summary>
-  <p class="rc-group">{Group, e.g. Identity}</p>
+  {repeat per group: Identity (Name, Slug, Item type, Id, Path), Status (Is Active, Restricted), Area, System Configuration (one row per cfg_data key)}
+  <p class="rc-group">{Group}</p>
   <div class="rc-kv"><span class="k">{Label}</span><span>{plain value, or <code>exact_id</code>}</span></div>
 </details>
 <details class="rc-panel"><summary>Markdown preview</summary>
-  <table class="rc-md"><thead><tr><th>data key</th><th>value</th></tr></thead><tbody><tr><td><code>{exact.key.path}</code></td><td><code>{exact value}</code></td></tr></tbody></table>
-  {then one key | value table for cfg_data, "—" when a key is not sent}
+  <table class="rc-md"><thead><tr><th>data key</th><th>value</th></tr></thead><tbody><tr><td><code>{exact.key}</code></td><td><code>{exact value}</code></td></tr></tbody></table>
+  <table class="rc-md"><thead><tr><th>cfg_data key</th><th>value</th></tr></thead><tbody><tr><td><code>{key}</code></td><td><code>{value}</code></td></tr></tbody></table>
 </details>
 <details class="rc-panel"><summary>JSON</summary><pre class="rc-json">{exact operation + args, pretty-printed, 2-space indent, < and & escaped}</pre></details>
 <script>
@@ -115,9 +111,9 @@ document.querySelectorAll('.rc-json').forEach(function(el){
 });
 </script>
 ```
-All settings groups: **Identity** (Name, Slug, Item type, Id on update/disable), **Behavior** (Status, Path, Parent item), **Extra settings** (one row per `cfg_data` key sent). The three panels together must show every value in `args`.
+Example (create): `ti-server` · "Acme ERP" · "New system · Acme ERP source system"; rows Name → Acme ERP, Slug → acme_erp, Is Active → On, Area → finance, vendor → Acme; settings line "Not restricted · Path /systems/acme_erp"; buttons "Create system ↗", "Request changes ↗".
 
-Example of the visible part for a create: `ti-server` · "Acme CRM" · "New system · System: Acme CRM"; header "Setting" | "Value"; rows Name → "Acme CRM", Slug → "acme-crm", Status → "Active", Path → "/systems/acme-crm", Extra settings → "none"; warning "The slug can't be changed later, and disabling the system doesn't free it."; buttons "Create system ↗" and "Request changes ↗".
+Delete card: proceed button "Delete permanently ↗"; warning "Permanent. This cannot be undone. Anything that refers to slug {slug} is not checked or changed."
 
 **Markdown fallback (only when the render procedure can't run):**
 > **{System name}**
@@ -125,9 +121,9 @@ Example of the visible part for a create: `ti-server` · "Acme CRM" · "New syst
 >
 > | Setting | Value |
 > |---|---|
-> | {Setting} | **{Plain value}** |
+> | {Setting label} | **{Plain value}** |
 >
-> {notable settings} · {warning, if any}
+> {notable settings, joined with ·} · {warning, if any}
 >
 > Reply **yes** to {verb} system, or **show settings** / **show markdown** / **show JSON** to see more.
 
@@ -135,258 +131,192 @@ On request: settings as a two-column Markdown table (Setting | Value), markdown 
 
 ## Mental model
 
-- A **system** is a config item (`item_type` `system`) that registers a source system (a CRM, an ERP, an HR platform, or the platform itself) under a short **slug**. Other parts of the platform refer to a system by that slug (§1).
-- You can find systems (`filter`, `list`), read one (`get_by_slug`, `get`), create one, update one, and disable one (`soft_delete`).
-- Identity: `id` (UUID, set by the platform) and `slug` (set by you at create, then permanent). Slugs are unique **across all config-item types**, not only systems.
-- Lifecycle: create → (update)* → disabled (`enabled` `false`) ⇄ re-enabled by `update` with `enabled: true`. There is **no publish step** and **no hard delete**: a disabled system stays readable, stays in lists, and keeps its slug forever (§8.7).
-- Every `update` or `soft_delete` adds 1 to `version`. There is no concurrency check: the last write wins.
-- Environments may hold pre-seeded systems, for example a `core` system that represents the platform itself; which ones exist differs per environment.
+- A **system** config item registers a system (a source or target of data, such as an ERP or CRM) under a **slug**. Other configuration refers to it by that slug, e.g. a domain's system access entries or a role's system scope (§1).
+- You can find and read systems (by slug, id, exact column values, or a paginated search), create one, update one (a full resubmission), disable one (`enabled: false`), and delete one permanently.
+- Identity: `id` (UUID, generated) and `slug` (unique across **all** config items of every type, immutable after create).
+- No lifecycle stages: no draft, no publish. Saves are live at once.
+- Seeded systems in every deployment: `core`, `sap`, `salesforce`, `ora`, `wd`, `hubspot` (§7.1). They behave like any other system.
+- Each item has top-level fields plus `cfg_data`, a free-form object the platform does not validate, into which it writes `system_slug`, `name` and `enabled` on every save (§6.2).
+
+**In the Portal:** systems are under **Admin → Systems** (and **Automation → Systems** in the workbench), editor "Systems Editor". The list shows ID, Name, Description, Slug, Version and Status (ACTIVE / INACTIVE), with "Add New", and row actions "Edit" and "Delete". The GUI form has sections "System Properties" and "System Configuration" with fields "Name", "Description", "Slug", "Is Active", "Contact Phone" and "Contact Email". **The GUI form has no Area field: "Area" is edited in JSON mode.** The list's "Delete" is permanent ("This action cannot be undone"); to disable, clear "Is Active", which shows as INACTIVE in the list and "Status: Disabled" in the editor header.
 
 ## Prerequisites
 
-- The Pivotly MCP connector is connected and signed in. The server sends the caller's credentials (`Authorization: Bearer <JWT>`) and takes the tenant from the MCP request's `x-tenant-id` header; neither is a tool input.
-- The caller needs a claim on object type `system` with the action for the operation: `filter` / `list` → `list`; `get_by_slug` / `get` → `view`; `create` → `create`; `update` → `change`; `soft_delete` → `delete` (§3.2).
-- The caller must exist as a user in the platform's identity store, otherwise every call fails with 401 `USER_NOT_IN_IAM`.
+- The Pivotly MCP server is connected and the user is signed in. The tenant comes from the MCP connection (`x-tenant-id`); request headers are never tool inputs.
+- Permission codes are `system.list`, `system.view`, `system.create`, `system.edit`, `system.delete` (§7.3). The access block also reports `execute`, `publish` and `manage`. Name actions by their codes: `execute` and `edit`, never "run" or "change". The Portal's Roles → "Assign Permission" dialog labels them "Run" and "Change"; the stored action codes are `execute` and `edit`.
+- Save-time checks ignore app context: a permission granted only within an app passes the first check, then fails at save with `ACCESS_DENIED` (§3.2). The fix is a grant outside the app context.
+- A restricted item (`acl_required: true`) also needs an access grant for the action, on the item or one of its areas (§3.4). An item you may not view answers exactly like a missing one (404).
+- In the Portal, `system` is not among the object types offered for access grants.
 
-## config-item_system
+## Tool: `config-item_system`
 
-One tool, seven operations. Input is always `{ "operation": <name>, "args": { … } }`; `operation` is required, `args` defaults to `{}`, and unknown keys in `args` are rejected by the schema.
+Input: `{ operation, args }`. `operation` (required) is one of `filter` | `get_by_slug` | `get` | `list` | `create` | `update` | `delete_permanently`. `args` is omitted = `{}`. Results are the raw API response envelope (see Shared mechanics). The listing has no annotations and no output schema; side effects and output shapes below come from the reference doc.
 
-- `operation` enum: `filter` | `get_by_slug` | `get` | `list` | `create` | `update` | `soft_delete`.
-- **Result:** the raw API response envelope (see Shared mechanics). `outputSchema` is not provided by the tool listing; the shapes below come from the reference doc.
-- **Side-effect annotations:** not provided by the tool listing. Reads are read-only per the doc; treat `create`, `update` and `soft_delete` as mutating (⚠️).
-- **Errors over MCP:** the result text starts with `upstream_status: <HTTP code>`, then the API response JSON; a failed API call is flagged `isError`. Still read `error` / `status` / `message` before reporting success.
-- **Input checked before the call:** the tool rejects some bad inputs itself, with MCP error `-32602` and a message naming the arg, before anything is sent: a non-UUID `id`, `name` `""` or blanks on `update` / `soft_delete`, `data.id` not equal to `id`, unknown `args` keys, out-of-range paging, and `itemType` / `item_type` other than `"system"`. Fix the named arg and retry; nothing was saved.
+| Operation | § | Side effects | Required args |
+|---|---|---|---|
+| `filter` | §8.1 | read-only | `itemType: "system"` |
+| `get_by_slug` | §8.2 | read-only | `slug` |
+| `get` | §8.3 | read-only | `id` |
+| `list` | §8.4 | read-only | none |
+| `create` | §8.5 | ⚠️ creates, live at once | `data.slug`, `data.item_type`, `data.cfg_data` |
+| `update` | §8.6 | ⚠️ modifies, live at once; an unknown id **creates** | `id`, `data.slug`, `data.item_type`, `data.cfg_data` |
+| `delete_permanently` | §8.7 | ⚠️⚠️ permanent, cannot be undone | `id` |
 
-### filter — exact-match list (§8.1)
+### `args` for reads
 
-Read-only. Lists systems whose columns equal every given value. Equality only; no sort order, no totals.
+| Name | Type | Used by | Notes |
+|---|---|---|---|
+| `itemType` | string, const `"system"` | `filter` (required) | |
+| `id` | string, UUID (8-4-4-4-12 hex, any letter case) | `get`, `update`, `delete_permanently` (required); `filter` | Copy it from a read result |
+| `slug` | string | `get_by_slug` (required, 1–100 chars, no spaces at the ends); `filter` | A slug over 100 chars can't be read by slug: use `get` |
+| `name`, `description`, `fullPath` | string | `filter` | Exact, case-sensitive |
+| `version`, `depth` | integer | `filter` | Exact |
+| `enabled`, `isDeleted` | boolean, or text `true`/`false`/`1`/`0` | `filter` | `isDeleted: false` leaves out legacy deleted items |
+| `createdBy`, `modifiedBy`, `parentItemId` | string, UUID | `filter` | |
+| `page` | integer ≥ 0 | `filter` (1-based, default 1), `list` (0-based, default 0) | Different bases per operation |
+| `limit` | integer 0–100 | `filter` | Default 25; no defined order |
+| `fetchType` | `list` \| `paginated` | `list` | Default `paginated`; `list` returns every match, ignores `page`/`pageSize` |
+| `pageSize` | integer 1–100 | `list` | Default 25 |
+| `sortModel` | array of `{ field, sort: asc \| desc }` | `list` | Applied in order; default `createdAt` desc |
+| `filterModel` | `{ items?, logicOperator?, quickFilterValues?, quickFilterLogicOperator? }` or a bare array of items | `list` | See Shared mechanics |
+| `slugContains` | string | `list` | Case-insensitive substring of slug |
+| `search` | string | `list` | Case-insensitive substring of `name` or `slug` |
 
-| Arg | Type | Required | Default | Notes |
+`sortModel` and `filterModel` are passed as structured values; the tool JSON-encodes them on the wire.
+
+### `args` for writes
+
+| Name | Type | Required | Default (create) | Notes |
 |---|---|---|---|---|
-| `itemType` | string, const `"system"` | yes | — | Missing → 403 `Authorization Failed. Incorrect config or invalid id was provided`. |
-| `id` | string (UUID) | no | — | Exact match. |
-| `slug` | string | no | — | Exact, case-sensitive. |
-| `name` | string | no | — | Exact, case-sensitive. |
-| `description` | string | no | — | Exact, case-sensitive. |
-| `fullPath` | string | no | — | Exact, case-sensitive. |
-| `version` | number | no | — | Exact. |
-| `depth` | number | no | — | Exact. |
-| `enabled` | boolean, or text `true`/`false`/`1`/`0` (any case) | no | — | Disabled systems are returned unless `enabled` `true` is sent. |
-| `isDeleted` | boolean, or text as `enabled` | no | — | Always `false` for systems written through this API. |
-| `createdBy` | string (UUID) | no | — | Exact. |
-| `modifiedBy` | string (UUID) | no | — | Exact. |
-| `parentItemId` | string (UUID) | no | — | Exact. |
-| `page` | integer | no | `1` | **1-based**, ≥ 1. |
-| `limit` | integer | no | `25` | 0–100; `0` returns `[]`; negative → 500. |
+| `id` | UUID | `update`, `delete_permanently` | | The target; never sent on `create` |
+| `parameters` | `{ id? }` | no | | `create`: `id` forbidden. `update`: `id` must equal `args.id` exactly. Usually leave out |
+| `data.slug` | string 1–255 | create, update | | create: `^[a-z][a-z0-9_-]{0,127}$`, unique across all config items. update: the **current** slug (cannot change) |
+| `data.item_type` | string | create, update | | Exactly `"system"` |
+| `data.cfg_data` | object | create, update | | Free-form, not validated. Update **replaces it whole** |
+| `data.name` | string ≤ 255 | no | the slug | update: omitted keeps; blank is refused. Send it on every update |
+| `data.description` | string ≤ 1000, or null | no | `null` | update: omitted keeps; `""` or `null` clears |
+| `data.enabled` | boolean (create also null) | no | `true` | "Is Active". update: `null` is refused; omitted keeps. Send it on every update |
+| `data.parent_item_id` | UUID | no | `null` | Not null; existence not checked; reads always show it as `null` |
+| `data.full_path` | string ≤ 500 | no | `/systems/<slug>` | Kept only if it starts with `/systems/`. update: omitted → `/systems/<slug>` |
+| `data.area` | array of strings | no | `[]` | Functional-area **codes**. update: omitted keeps, `[]` clears |
+| `data.acl_required` | boolean | no | `false` | create: `true` is refused. update: changing it needs ACL administration |
+| `data.id` | UUID | no | | create: forbidden. update: must equal `args.id` |
+| `data.version` | integer > 0 | no | | Ignored; never send |
+| `data.depth`, `data.created_at`, `data.created_by`, `data.modified_at`, `data.modified_by` | any | no | | Set by the platform; accepted and dropped. Never send |
 
-**Output:** `data` = array of records in the read shape (camelCase); `meta` `{}`; no `pagination`. Use `id` and `slug` for the next call.
+For `delete_permanently`, `data` and `parameters` are optional, validated, then ignored. Send only `id`.
 
-**Errors → next action:** 400 with `details` → fix the arg named in `details[].field`; 500 `Failed to fetch config items by columns` → a value the column can't compare (bad boolean text, negative `limit`), fix it; a non-UUID `id` / `createdBy` / `modifiedBy` / `parentItemId` is rejected by the tool first (`-32602`); 403 → the user lacks `system`/`list`, stop and tell them.
+### Output (fields that matter)
 
-Example: `{"operation":"filter","args":{"itemType":"system","enabled":true,"limit":50}}`
+- `filter`, `list`: `data` is an array of read-shape records (camelCase: `id`, `slug`, `name`, `description`, `enabled`, `area`, `aclRequired`, `cfgData`, `fullPath`, `version`, `isDeleted`, …). `list` adds `pagination: { page, page_size, total_records }`.
+- `get_by_slug`, `get`: `data` is one read-shape record plus `access` (`acl_required`, `can_view`, `can_edit`, `can_execute`, `can_publish`, `can_delete`, `can_manage`). `get` with an id of another type answers 404 `Config item type mismatch: expected system, got <item_type> not found`.
+- `create` (201) / `update` (200): `data` is the stored row in write shape (snake_case: `id`, `item_type`, `slug`, `cfg_data`, `full_path`, `acl_required`, …); `meta` is `{ action, id, slug, version, item_type }` with `action` `insert` or `update`; `message` `success`.
+- `delete_permanently`: `data` is `{ id, item_type, slug, version }`; `meta.action` `delete`, `meta.cleaned` `{}`; `message` `delete`.
 
-### get_by_slug — read one by slug (§8.2)
+### Errors → next action
 
-Read-only. Returns one system, disabled ones included.
+| Status · code (where) | Message (excerpt) | Next action |
+|---|---|---|
+| 400 · `details[].code` (`too_small`, `too_big`, `invalid_type`, …) | per field, e.g. `Slug is required` | Fix the named `details[].field`; ask the user if it is their value |
+| 400 · `22023` + `FA_NOT_PUBLISHED` (in message) | `Unknown or unpublished Functional Area code(s): <codes>` | Check it's a code, not an fa- slug, and that the area is published and active. On update it can be a **stored** code: propose sending `area` without it, ask first |
+| 400 · `22023` | `Slug "<slug>" already exists with item_type "<item_type>"` | Slug taken by another type; ask for another slug |
+| 409 · `23505` | `Slug "<slug>" already exists. Provide _parameters.id …` | A system already uses it; offer to read and update that one, or pick another slug |
+| 409 · `23514` | slug format check | Slug must match `^[a-z][a-z0-9_-]{0,127}$`; propose a valid one, ask |
+| 400 · `22023` | `Slug mismatch for id …` | Slugs can't change; resend the stored slug, or create a new system |
+| 400 · `22023` | `Item type conflict for slug …` | The id is not a system; stop |
+| 400 · `22023` + `ACL_MANAGE_GRANT_REQUIRED` | `A new item cannot be created with acl_required=true …` | Create with `acl_required` false; restricting is a later ACL step |
+| 403 · `42501` + `ACCESS_DENIED` / `ACL_MANAGE_GRANT_REQUIRED` | `Changing acl_required requires acl.manage …` | Caller lacks ACL administration; tell the user |
+| 403 · `ACCESS_DENIED` | `system.create is required …` / `system.edit (…) is required` / `Changing the area of a restricted item …` | Permission missing at save (possibly granted only in an app context); tell the user |
+| 403 | `You do not have the system.<action> permission.` | Name the missing permission code |
+| 404 · `NOT_FOUND` | `No viewable configuration item …` / `No live configuration item …` | Missing, legacy deleted, or not viewable; verify the slug or id with `list` |
+| 409 · `23502` | names column `name` or `enabled` | `name` blank or `enabled` null on update; send real values |
+| 409 · `CFG_ITEM_LOCKED` | `… is locked …` | Not expected for systems; report it, don't override |
+| 500 | `Internal server error` / `Failed to fetch config items` | Usually a bad id or a list filter value the field can't compare (§5.4); fix the input, quote `meta.traceId` if it persists |
 
-| Arg | Type | Required | Default | Notes |
-|---|---|---|---|---|
-| `slug` | string | yes | — | ≥ 1 character; exact, case-sensitive. |
+### Examples
 
-**Output:** `data` = one read-shape record; `message` `"Config item retrieved successfully"`. Fields that matter: `id` (for `update` / `soft_delete`), `version`, `enabled`, `cfgData`.
+```json
+{ "operation": "get_by_slug", "args": { "slug": "acme_erp" } }
+```
+→ `data.id` `6d2f4c1a-…`, `data.cfgData` `{ "vendor": "Acme", "system_slug": "acme_erp", "name": "Acme ERP", "enabled": true }`, `data.access.can_edit` `true`.
 
-**Errors → next action:** 404 `system with slug "<slug>" not found` → no system has that slug (a slug used by another item type gives the same 404); offer `list` with `search`. 400 `Slug is required` → ask for the slug. 403 → lacks `system`/`view`.
-
-Example: `{"operation":"get_by_slug","args":{"slug":"acme-crm"}}`
-
-### get — read one by id (§8.3)
-
-Read-only.
-
-| Arg | Type | Required | Default | Notes |
-|---|---|---|---|---|
-| `id` | string (UUID) | yes | — | Any letter case. |
-
-**Output:** `data` = one read-shape record (no `message`).
-
-**Errors → next action:** 404 `Config item not found` → wrong id, look it up with `get_by_slug` or `list`; 404 `Config item type mismatch: expected system, got <item_type> not found` → the id is another type's item, stop; MCP error `-32602` `Invalid UUID format at args.id` → the id is not a UUID, look it up with `get_by_slug` or `list`.
-
-Example: `{"operation":"get","args":{"id":"6f1c2a9e-3b7d-4c51-9a2e-0d4b8e7f1a23"}}`
-
-### list — paginated, sortable, searchable list (§8.4)
-
-Read-only. Only systems are returned. Use it for "which systems do we have", substring search, sorting and totals.
-
-| Arg | Type | Required | Default | Notes |
-|---|---|---|---|---|
-| `fetchType` | `"list"` \| `"paginated"` | no | `paginated` | `list` returns every matching row; `page`/`pageSize` are then not applied (don't send them). |
-| `page` | integer | no | `0` | **0-based**, ≥ 0. |
-| `pageSize` | integer | no | `25` | 1–100. |
-| `sortModel` | JSON string, or array of `{ field, sort }` | no | `createdAt` descending | `sort` is `asc` \| `desc`. The tool JSON-encodes an array. |
-| `filterModel` | JSON string, array of items, or `{ items?, logicOperator?, quickFilterValues?, quickFilterLogicOperator? }` | no | — | Item = `{ field, operator, value? }`. Both logic operators are `and` \| `or`, default `and`. |
-| `slugContains` | string | no | — | Case-insensitive substring of `slug`. |
-| `search` | string | no | — | Case-insensitive substring of `name` or `slug`. |
-
-**Output:** `data` = array of read-shape records; `pagination` `{ page, page_size, total_records }` (`page` and `page_size` are `null` with `fetchType` `list`).
-
-**Errors → next action:** 400 `Invalid option: expected one of "list"|"paginated"` / `Too small…` / `Too big: expected number to be <=100` → fix the paging arg; 500 `Failed to fetch config items` → a `filterModel` value the column can't compare (e.g. `version` `>` `"abc"`), fix the value. A non-boolean `enabled` value does **not** fail: see Pitfalls.
-
-Example: `{"operation":"list","args":{"page":0,"pageSize":25,"sortModel":[{"field":"name","sort":"asc"}],"filterModel":{"items":[{"field":"enabled","operator":"is","value":true}],"quickFilterValues":["crm"]}}}`
-
-### create — register a new system (§8.5) ⚠️
-
-**Side effects:** ⚠️ creates a live system immediately; the slug becomes permanent and can never be reused (no hard delete). Not idempotent. Confirm with the Review card first.
-
-| Arg | Type | Required | Default | Notes |
-|---|---|---|---|---|
-| `data` | object | yes | — | The fields below. |
-| `data.slug` | string, 1–255 | yes | — | Must match `^[a-z][a-z0-9_-]{0,127}$` and be unused by every config item. |
-| `data.item_type` | string | yes | — | Exactly `"system"`. |
-| `data.cfg_data` | object | yes | — | `{}` is fine. Any key except `system_slug` / `name` / `enabled` is stored as sent; those three are set by the platform, don't send them. |
-| `data.name` | string, ≤ 255, not null | no | the slug | `""` → the slug. |
-| `data.description` | string ≤ 1000, or null | no | `null` | |
-| `data.full_path` | string, ≤ 500 | no | `/systems/<slug>` | Kept only if it starts with `/systems/`. |
-| `data.enabled` | boolean or null | no | `true` | `null` → `true`. |
-| `data.parent_item_id` | string (UUID) | no | `null` | Existence not checked; can never be cleared later. |
-| `data.version` | integer > 0 | no | — | Ignored (stored as 1). Don't send. |
-| `data.id`, `parameters.id` | string (UUID) | **forbidden** | — | → 400 `ID should not be provided for creation. Use PATCH for updates.` |
-
-Authoring defaults this skill chooses: send `name` and `description` when the user gives them; leave `full_path`, `parent_item_id` and `version` out unless asked.
-
-**Output (201):** `data` = saved record in the write shape (snake_case); `meta` `{ "action": "insert", "id", "slug", "version": 1, "item_type": "system" }`. Keep `meta.id`.
-
-**Errors → next action:** all save-step failures are **HTTP 500 with only a `message`**:
-- `Slug "<slug>" already exists. Provide _parameters.id to update the existing record (id=<existing id>).` → another system has it; offer to open that one or pick a new slug. Don't retry.
-- `Slug "<slug>" already exists with item_type "<other type>"; cannot save as "system".` → another config-item type owns it; ask for a new slug.
-- A message naming an internal slug-format check → slug breaks the pattern; propose a fixed slug and show a new card.
-- 400 with `details` → fix the named field and show a new card.
-
-Example: `{"operation":"create","args":{"data":{"slug":"acme-crm","item_type":"system","name":"Acme CRM","description":"System: Acme CRM","cfg_data":{}}}}`
-
-### update — change a system (§8.6) ⚠️
-
-**Side effects:** ⚠️ overwrites the stored system immediately and adds 1 to `version`; no concurrency check. An `id` that matches no config item **creates a new system** with that id. Confirm with the Review card first.
-
-**It is a full resubmission:** send the current `slug`, `item_type` `"system"` and the **complete** `cfg_data` every time (it replaces the stored one, no merge). Other columns left out keep their value.
-
-| Arg | Type | Required | Default | Notes |
-|---|---|---|---|---|
-| `id` | string (UUID) | yes | — | From a system read. |
-| `data.slug` | string | yes | — | The **current** slug; can't change. |
-| `data.item_type` | string | yes | — | `"system"`; can't change. |
-| `data.cfg_data` | object | yes | — | Complete object; replaces the stored one. Leave out `system_slug` / `name` / `enabled`. |
-| `data.name` | string, ≤ 255 | no (send it) | unchanged | `""` or blanks → rejected by the tool (`-32602`). Send it every time (see Pitfalls). |
-| `data.description` | string ≤ 1000, or null | no | unchanged | `null`, `""` or blanks clear it. |
-| `data.full_path` | string, ≤ 500 | no | `/systems/<slug>` | A value not starting with `/systems/`, or none, resets it. |
-| `data.enabled` | boolean | no (send it) | unchanged | `null` → 500. `true` re-enables a disabled system. Send it every time (see Pitfalls). |
-| `data.parent_item_id` | string (UUID) | no | unchanged | Can't be cleared. |
-| `data.id`, `parameters.id` | string (UUID) | no | — | Must equal `id` (else the tool rejects it with `-32602` `ID mismatch between URL and body.`). Leave out. |
-| `data.version` | integer > 0 | no | — | Ignored. Don't send. |
-
-**Output (200):** `data` = saved record (snake_case write shape); `meta` `{ "action": "update", "id", "slug", "version", "item_type": "system" }`. If `meta.action` is `insert`, the id was unknown and a new system was created: tell the user.
-
-**Errors → next action:**
-- 500 `Slug mismatch for id <id> (existing="<stored slug>", provided="<sent slug>")` → resend with the stored slug; slugs never change.
-- 500 `Item type conflict for slug "<stored slug>" (existing="<stored type>", provided="<sent type>")` → the id is not a system, or `item_type` was wrong; stop and re-read.
-- `enabled` `null`, or `name` blank → rejected (by the tool with `-32602`, or a 500 not-null message for column `name` / `enabled`); fix and show a new card.
-- MCP error `-32602` `Invalid UUID format at args.id` → `id` not a UUID; re-read the system.
-
-Example: `{"operation":"update","args":{"id":"6f1c2a9e-3b7d-4c51-9a2e-0d4b8e7f1a23","data":{"slug":"acme-crm","item_type":"system","name":"Acme CRM (EU)","description":"System: Acme CRM, EU tenant","enabled":true,"cfg_data":{"region":"eu"}}}}`
-
-### soft_delete — disable a system (§8.7) ⚠️
-
-**Side effects:** ⚠️ sets `enabled` to `false` (column and `cfg_data.enabled`) and adds 1 to `version`. The system is **not** deleted: `isDeleted` stays `false`, it stays in every read and list, and it keeps its slug. Reversible with `update` and `data.enabled: true`. Repeating it just bumps `version`. Confirm with the Review card first.
-
-| Arg | Type | Required | Default | Notes |
-|---|---|---|---|---|
-| `id` | string (UUID) | yes | — | Must be a system's id (404 otherwise). |
-| `data` | object | no | — | Optional fields applied as an update; omitted ones keep their stored value. |
-| `data.name` | string, ≤ 255 | no (send it) | unchanged | Send the current name, otherwise `cfg_data.name` becomes the slug. |
-| `data.slug` | string | no | stored slug | If sent, must equal the stored slug. |
-| `data.cfg_data` | object | no | stored `cfg_data` | If sent, **replaces** it. Leave out. |
-| `data.description`, `data.full_path`, `data.parent_item_id` | as in `update` | no | unchanged | `full_path` resets to `/systems/<slug>` unless a `/systems/...` value is sent. |
-| `data.enabled`, `data.item_type`, `data.version`, `data.id`, `parameters.id` | — | no | — | Overwritten by the platform. Don't send. |
-
-**Output (200):** saved record (snake_case write shape) with `enabled` `false`; `meta.action` `update`.
-
-**Errors → next action:** 404 `Config item not found` / `Config item type mismatch: expected system, got <item_type> not found` → re-read and use a system id; MCP error `-32602` `Invalid UUID format at args.id` → id not a UUID; 500 `Slug mismatch…` → drop `data.slug`.
-
-Example: `{"operation":"soft_delete","args":{"id":"6f1c2a9e-3b7d-4c51-9a2e-0d4b8e7f1a23","data":{"name":"Acme CRM (EU)"}}}`
+```json
+{ "operation": "create", "args": { "data": { "slug": "acme_erp", "item_type": "system", "name": "Acme ERP", "description": "Acme ERP source system", "enabled": true, "area": ["finance"], "cfg_data": { "vendor": "Acme" } } } }
+```
+→ 201, `meta.action` `insert`, `data.version` `1`, `data.full_path` `/systems/acme_erp`.
 
 ## Shared mechanics
 
-**Envelope** (every result): success `{ data, meta, status, error: false, message?, pagination? }`; error `{ data: null, meta, status, error: true, message, details? }`. `details[]` entries are `{ field, message, code }` with `code` one of `invalid_type`, `too_small`, `too_big`, `invalid_format`, `invalid_value`. Several failed rules → `message` `Schema validation error`. A permission denial is **not** an envelope: 403 `{ "error": "Authorization failed. You don't have access to perform this action." }`.
-
-**Two key styles, by layer — keep both as spelled:**
-- Reads (`filter`, `get_by_slug`, `get`, `list`) return **camelCase** records: `id`, `itemType`, `isDeleted`, `version`, `enabled`, `parentItemId`, `name`, `description`, `slug`, `fullPath`, `depth`, `cfgData`, `createdAt`, `createdBy`, `createdByIdentity`, `modifiedAt`, `modifiedBy`, `modifiedByIdentity`, `deletedAt`.
-- Writes take and return **snake_case**: `item_type`, `is_deleted`, `deleted_at`, `parent_item_id`, `full_path`, `cfg_data`, `created_at`, `created_by`, `modified_at`, `modified_by` (no `*Identity` labels).
-- `filter` args and `list` columns are camelCase (`itemType`, `fullPath`, `parentItemId`); write args under `data` are snake_case. When building an update from a read, map `cfgData` → `cfg_data`, `fullPath` → `full_path`.
-
-**Two paging models:** `filter` uses `page` (1-based) + `limit`; `list` uses `page` (0-based) + `pageSize`.
-
-**`list` sort/filter columns:** `id`, `itemType`, `isDeleted`, `version`, `enabled`, `parentItemId`, `name`, `description`, `slug`, `fullPath`, `depth`, `cfgData`, `createdAt`, `createdBy`, `createdByIdentity`, `modifiedAt`, `modifiedBy`, `modifiedByIdentity`, `deletedAt`.
-
-**`filterModel` operators:** `contains`, `doesNotContain`, `startsWith`, `endsWith` (case-insensitive text match, string `value`); `equals` / `is` / `=`; `doesNotEqual` / `not` / `!=`; `>`, `>=`, `<`, `<=`; `after`, `onOrAfter`, `before`, `onOrBefore`; `isEmpty` / `isNotEmpty` (no `value`); `isAnyOf` (non-empty array `value`). `quickFilterValues` terms each match `name`, `slug`, `description` or `fullPath`. In `slugContains`, `search`, `quickFilterValues` and the text operators, `%` and `_` act as wildcards.
-
-**`cfg_data` server-set keys:** `system_slug` ← `data.slug`; `name` ← `data.name` if sent, else the slug; `enabled` ← `false` only when `data.enabled` is `false` (always `false` on `soft_delete`), else `true`. They are derived from the request, not from the stored record.
-
-**Slug pattern:** `^[a-z][a-z0-9_-]{0,127}$` — lowercase letter first, then lowercase letters, digits, `_`, `-`; 1–128 characters.
+- **Envelope.** Success: `data`, `meta`, `status`, `error: false`, sometimes `message`, and `pagination` on `list`. Error: `data: null`, `error: true`, `message`, optional `error_code`, optional `details` (an array of `{ field, message, code }` for request validation), `meta.traceId` (quote it when reporting). Some codes sit inside `message` as `... Code: <CODE>` (`FA_NOT_PUBLISHED`, `ACL_MANAGE_GRANT_REQUIRED`) with `error_code` `22023` or `42501` (§4).
+- **Two case styles, stated once.** Reads return camelCase (`cfgData`, `fullPath`, `aclRequired`, `isDeleted`, `parentItemId`); writes take and return snake_case (`cfg_data`, `full_path`, `acl_required`, `parent_item_id`, `item_type`). `filter` and `list` args are camelCase (`itemType`, `pageSize`, `fetchType`, `sortModel`, `filterModel`, `slugContains`). When building an update from a read, map each read key to its write key; never send camelCase keys inside `data` (the tool rejects unknown keys).
+- **Area codes.** `area` holds functional-area **codes**: the area's slug without `fa-` (send `finance`, never `fa-finance`). If the user gives an fa- slug, convert it to the code and say so ("using area code `finance` for `fa-finance`"). Every code must be a published, active functional area, checked on every save, stored codes included. Codes are case-sensitive; stored lists are deduplicated and sorted. To look codes up, use the functional-area tool (`config-item_functional-area`) when connected; the Portal's "Area" picker shows codes too.
+- **`cfg_data` rules (§6.2).** Not validated. On every save the platform overwrites `cfg_data.system_slug` (= `data.slug`), `cfg_data.name` (= `data.name` if sent, else the slug) and `cfg_data.enabled` (`false` only when `data.enabled` is `false`). These follow the request, not the stored record, so send `name` and `enabled` on every update. Update replaces `cfg_data` whole: keys not sent are dropped.
+- **Portal "Contact Phone" / "Contact Email".** The GUI form shows these under "System Configuration". The reference doc does not say which `cfg_data` keys hold them: read an existing system's `cfgData` to see the keys in use, and if none shows them, ask the user rather than invent a key.
+- **Paging.** `filter`: `page` 1-based, `limit` ≤ 100, no defined order, no `pagination`. `list`: `page` 0-based, `pageSize` 1–100, `pagination.total_records` counts all matches; prefer `list` for stable paging.
+- **`filterModel` (§5.4).** Items `{ field, operator, value? }`; fields: `id`, `itemType`, `isDeleted`, `version`, `enabled`, `parentItemId`, `name`, `description`, `slug`, `fullPath`, `depth`, `cfgData`, `createdAt`, `createdBy`, `createdByIdentity`, `modifiedAt`, `modifiedBy`, `modifiedByIdentity`, `deletedAt`, `area`, `aclRequired`. Operators: `contains`, `doesNotContain`, `equals`, `doesNotEqual`, `startsWith`, `endsWith`, `isEmpty`, `isNotEmpty`, `is`, `not`, `isAnyOf`, `=`, `!=`, `>`, `>=`, `<`, `<=`, `after`, `before`, `onOrAfter`, `onOrBefore`. `quickFilterValues` match `name`, `slug`, `description`, `fullPath`. A malformed `filterModel` or `sortModel` is ignored silently (all rows, default order), so check the result looks filtered.
+- **Filtering by area.** Use `{ "field": "area", "operator": "contains", "value": "finance" }` (substring of the text form `{finance,hr}`, so a code inside a longer code also matches). `equals` with a list literal like `{finance}` matches the whole list exactly. `equals`/`isAnyOf` with a plain code answers 500. `isEmpty` never matches.
+- **Legacy deleted items** (`isDeleted: true`) still appear in both lists but answer 404 to reads, updates and deletes. Add `isDeleted: false` (filter) or `{ "field": "isDeleted", "operator": "is", "value": false }` (list).
 
 ## Workflows
 
-**Find a system**
-1. Known slug → `get_by_slug`. Known id → `get`.
-2. Otherwise `list` with `search` (name or slug substring) or `filterModel`; for exact column matches use `filter` with `itemType` `"system"`.
-3. Show name, slug, status (`enabled`), `version` and any extra `cfgData` keys. Mention that disabled systems are included unless filtered out.
+### Find or read systems
+1. By slug → `get_by_slug`. By id → `get`. Several → `list` (`search`, `slugContains`, `filterModel`) or `filter` (exact columns). Add the legacy-deleted exclusion.
+2. Report name, slug, Is Active (`enabled`), Area codes, description, `cfgData` keys, and from `access` what the caller may do.
 
-**Create a system**
-1. Collect the slug (or propose one from the name) and the name; description and extra settings are optional.
-2. Check the slug against `^[a-z][a-z0-9_-]{0,127}$`; if it fails, propose a fixed one.
-3. `get_by_slug` with that slug. Found → stop and offer to open or update the existing system. 404 → continue (this can't detect a slug held by another config-item type; that shows up as a 500 at save).
-4. ⚠️ Build the final `create` payload → Review card (render, then wait).
-5. On yes, call `create`. Then `get` with `meta.id` and report name, slug, status, `version`. Offer: update it.
+### Create a system
+1. Collect: `slug` (must match `^[a-z][a-z0-9_-]{0,127}$`, no prefix needed), name, description, Is Active (default on), area codes (convert fa- slugs and say so), `cfg_data` (`{}` is enough). Ask for anything missing. Leave `acl_required` out.
+2. Optional check: `get_by_slug` on the slug; a hit means it's taken.
+3. ⚠️ Build `{ "operation": "create", "args": { "data": { … } } }` → Review card (render, then wait).
+4. On yes, call `create` with exactly that payload. Report `data.id`, `data.slug`, `data.version`. On error: report, propose a fix, new card. Never retry unasked.
 
-**Update a system**
-1. `get` or `get_by_slug` to load the current record.
-2. Build the full payload: `slug` = stored slug, `item_type` `"system"`, `cfg_data` = stored `cfgData` minus `system_slug` / `name` / `enabled`, with the user's change applied; `name` = the new or current name; `enabled` = the new or current value; plus any changed `description` / `full_path`.
-3. ⚠️ Show the card with version n → n+1 → Review card (render, then wait).
-4. On yes, call `update` with the read's `id`. Check `meta.action` is `update` (not `insert`), then `get` and report what changed and the new `version`.
+### Update a system
+1. Read it: `get_by_slug` or `get`. Note `id`, `slug`, `name`, `enabled`, `area`, `fullPath`, `cfgData`, `access.can_edit`. If `can_edit` is `false`, say so and stop.
+2. Build the full resubmission: `args.id` = the item's id; `data.slug` = the current slug; `data.item_type` = `"system"`; `data.cfg_data` = the stored `cfgData` with the user's changes applied (the three platform keys may stay; they are rewritten anyway); `data.name` and `data.enabled` = current or new values, always sent; `data.area` only if it changes (codes); `data.full_path` = the stored `fullPath` if it isn't `/systems/<slug>` (otherwise it resets); `data.description` only if it changes.
+3. If the change drops `cfg_data` keys or clears `area`, say so in the card's warning line.
+4. ⚠️ Review card (render, then wait). Subtitle shows the version change.
+5. On yes, call `update`. Check `meta.action`: `update` is the expected result; `insert` means the id matched nothing and a **new** system was created; tell the user plainly. Report the new `version`.
 
-**Disable a system**
-1. `get` or `get_by_slug`; if it is already disabled, say so and ask whether to continue.
-2. ⚠️ `soft_delete` card showing the system, its slug and that it stays readable and keeps its slug → Review card (render, then wait).
-3. On yes, call `soft_delete` with `id` and `data.name` = the current name. Then `get` and report `enabled` `false` and the new `version`.
+### Disable (or re-enable) a system
+1. Read it as in Update step 1.
+2. Build the update with `data.enabled: false` (or `true`), plus the required `slug`, `item_type`, the stored `cfg_data`, and the current `name`.
+3. ⚠️ Review card: "Disable · Is Active cleared"; note it shows as INACTIVE / "Status: Disabled" in the Portal and is reversible. Render, then wait.
+4. On yes, call `update`; confirm `data.enabled` in the result.
 
-**Re-enable a system** — run "Update a system" with `enabled: true` (a separate card and yes).
+### Delete a system permanently
+1. Get the id (from the user, or `get_by_slug`). **Safe-use step:** call `get` with that id and confirm `data.itemType` is `system`. If `get` answers `Config item type mismatch` or any error, stop and tell the user; never delete an id you could not confirm as a system.
+2. Show the user the `slug` and `name` from that read. Offer disabling as the reversible alternative.
+3. ⚠️⚠️ Delete card: header = the system's name, subtitle "Delete permanently · cannot be undone", rows Name, Slug, Id, Is Active, Area; warning "Permanent. This cannot be undone. Anything that refers to slug {slug} is not checked or changed."; button "Delete permanently ↗". This is its own confirmation: an earlier yes does not count. Render, then wait.
+4. On yes, call `delete_permanently` with `{ "id": "<id>" }` only. Confirm the result's `data.item_type` is `system` and `data.slug` matches, then report it deleted. History snapshots and access grants on the item are not removed (§8.7).
 
 ## User phrasing → call
 
 | User says | Call |
 |---|---|
-| which systems do we have / show all systems | `list` (`sortModel` by `name` `asc`) |
-| find the CRM system / anything with "erp" | `list` with `search` |
-| only active systems | `filter` `{itemType:"system", enabled:true}` or `list` with `filterModel` `enabled` `is` `true` |
-| show me acme-crm | `get_by_slug` `{slug:"acme-crm"}` |
-| register our CRM as acme-crm | Create a system workflow → `create` ⚠️ |
-| rename it / change the description | Update a system workflow → `update` ⚠️ |
-| add a region setting to acme-crm | `update` with complete `cfg_data` incl. `region` ⚠️ |
-| turn off / delete / remove that system | Disable a system workflow → `soft_delete` ⚠️ (explain it only disables) |
-| turn it back on | `update` with `enabled: true` ⚠️ |
-| change the slug | Not possible; slugs are permanent. Offer to create a new system. |
-| is there a core system | `get_by_slug` `{slug:"core"}` (environment-specific) |
+| "which systems do we have", "list systems" | `list` with `filterModel` `[{ "field": "isDeleted", "operator": "is", "value": false }]` |
+| "find the SAP system", "systems with erp in the name" | `list` with `search` |
+| "show me acme_erp" | `get_by_slug` `{ slug }` |
+| "which systems are inactive / turned off" | `filter` `{ itemType: "system", enabled: false, isDeleted: false }` |
+| "systems in finance", "systems in fa-finance" | `list` with `filterModel` `area contains "finance"` (code, converted from fa-) |
+| "register / add / create a system" | Create workflow |
+| "rename it", "change the description", "add a contact email" | Update workflow |
+| "put it in the finance area", "remove the area" | Update with `data.area` `["finance"]` / `[]` |
+| "turn off", "deactivate", "disable", "uncheck Is Active" | Disable workflow (`enabled: false`) |
+| "turn it back on" | Disable workflow with `enabled: true` |
+| "delete it", "remove it for good" | Delete workflow (`get` first, then `delete_permanently`) |
+| "can I edit this system?" | `get_by_slug`, then read `access` |
 
 ## Pitfalls
 
-- **"Delete" only disables.** `soft_delete` never removes a system or frees its slug. Tell users this before the card.
-- **Save mistakes return HTTP 500, not 4xx**, with no structured code: duplicate slug, bad slug format, slug or type change. Branch on `status` plus `message`, and pre-check slug format before `create`.
-- **`enabled` in `filterModel` must be a JSON boolean.** Only `true` matches active systems; `"true"`, `1`, `"yes"` or any other non-boolean is read as `false` and silently returns the **disabled** systems with no error. `filter` is different: there the text `true` / `1` works.
-- **Request layer vs platform on `slug`:** the schema accepts 1–255 characters of anything; the platform accepts only the pattern above (max 128). Validate before sending.
-- **`cfg_data` drift:** an update or `soft_delete` without `data.name` sets `cfg_data.name` to the slug; an update without `data.enabled` sets `cfg_data.enabled` to `true` even when the system stays disabled. Always send `name` (and `enabled` on update).
-- **`cfg_data` is replaced, not merged**, on `update` (and on `soft_delete` if sent). Always start from the stored `cfgData`.
-- **`update` with an unknown id creates** a new system (`meta.action` `insert`, `version` 1). Only use ids from system reads.
-- **`parentItemId` is always `null` in reads** even when a parent is stored; the write response's `parent_item_id` shows the stored value. `parent_item_id` can't be cleared once set.
-- **Trimming:** on update and `soft_delete` the platform trims `slug`, `item_type`, `name`, `description`, `full_path`; on create they are stored exactly as sent. Don't send padded values.
-- **Unrecognized `sortModel` / `filterModel`** (bad JSON, bad item) is silently ignored, so results come back unsorted or unfiltered with no error. If results look wrong, check them.
-- **Earlier versions are not readable**; each update just records a new `version`.
-- **The duplicate-slug message mentions `_parameters.id`.** With this tool, change an existing system through `update` with its `id`; don't add a `_parameters` key (the schema rejects it).
+- **Update to an unknown id creates a system** with that id (200, `meta.action` `insert`, `version` 1). Always read first; check `meta.action` after.
+- **Update is a full resubmission**: `slug`, `item_type` and the complete `cfg_data` every time; missing `cfg_data` keys are dropped.
+- **Omitting `name` or `enabled` on update** keeps the top-level value but resets `cfg_data.name` to the slug and `cfg_data.enabled` to `true`. Always send both.
+- **Omitting `full_path` on update** resets it to `/systems/<slug>`.
+- **Stored area codes are re-checked on every save.** If an area was unpublished, every update fails with `FA_NOT_PUBLISHED` until the code is removed.
+- **Slug limits differ.** The request accepts 1–255 chars, the record only `^[a-z][a-z0-9_-]{0,127}$` (a bad slug answers 409, not 400). Slugs of 101–128 chars can't be read with `get_by_slug`; use `get`.
+- **Some mistakes answer 409 or 500**, not 400: bad slug format, blank name, null enabled, non-UUID id, list filter values a field can't compare.
+- **`enabled`/`isDeleted` in `filter`.** The doc's endpoint also reads `yes`/`no`/`on`/`off`; the tool accepts only a boolean or `true`/`false`/`1`/`0`. Use booleans.
+- **`parentItemId` reads are always `null`**, even when a parent is stored; it shows only in write results.
+- **`filter` has no defined order**; pages may repeat or skip. Use `list` to page.
+- **Malformed `sortModel`/`filterModel` are ignored silently**; a "filtered" list that returns everything is the sign.
+- **Delete does not check references.** Configuration that names the slug is left as is, and the slug becomes free for reuse.
+- **Portal Area editing** is in JSON mode only; the GUI system form has no Area field.
