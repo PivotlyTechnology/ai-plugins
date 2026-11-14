@@ -158,3 +158,17 @@ The stock `ReportView` shows each failure in an alert titled "The preview did no
 | another user's menu or pages shown offline | the Portal's copies belong to the browser, not the user, and survive only when that user did not sign out (§3.7) | sign out; the Portal's matter, no change to the app |
 | an app's own Cache API data gone after a Portal update, or a service worker it registered | a Portal worker update deletes every other cache, and an app's worker replaces the Portal's (§6.3); this breaks F44 | a full amend onto IndexedDB through `appDbName` (F44) |
 | kept data not shown, a conflict, or a queue that does not empty | the app's own offline reading or edits (F44) | read `offline.md` |
+
+## Build and dependency checks
+
+| Sees | Cause | What to do |
+|---|---|---|
+| `verify` stops on `lockfile:` | a `package-lock.json` missing or out of step with `package.json` (D-103) | `npm install`, keep the lockfile it writes, then `npm ci`; never delete it (F13) |
+| `verify` stops on a security rule (`html-sink`, `code-eval`, `url-scheme`, `remote-code`), with the file and the fix in the message | the source breaks the rule (D-103) | fix it in the source as the message says: a full amend; never waived (F15, F43) |
+| `verify` stops on `audit:`: a high or critical advisory in a package that ships | a known vulnerability in a package the app ships (D-103) | the "update packages" amend (`amend.md`, "Packages at an amend", F19), or the accepted risk: a `decision` in LLD-2 §8a and its GHSA id in `src/pivotly/audit-accepted.json` |
+| `verify` stops on `audit: npm audit did not run (…)` | the audit could not reach the npm registry (D-103) | give it network access and run `verify` again; or set `VERIFY_SKIP_AUDIT=1`, which is not a pass: tell the user and ask before the upload (F15) |
+| `verify` warns `audit SKIPPED` | `VERIFY_SKIP_AUDIT=1` was set, so the audit did not run (D-103) | tell the user and ask before the upload (F15) |
+| `npm ci` refuses because `package.json` and the lockfile differ | the lockfile is out of step (D-103) | `npm install` once (F13) |
+| `verify` warns about the Node version | another Node major; Node 26 is the pinned LTS (D-103) | not blocking |
+| a date picker that throws when a date is picked (`… is not a function`), after an app moved to Mantine 8 or later | page code calling `Date` methods on a picker's value, or a `TypedInput` from before D-103 | page code: rewrite it as `frontend.md`, "Packages and security checks", says; a `TypedInput`: the step-0 refresh replaces it. A full amend either way (F19, D-103) |
+| a stored date shown one day early, in any app built before D-103 | its `TypedInput` predates the fix | the step-0 refresh replaces it: a full amend (F19, D-103) |

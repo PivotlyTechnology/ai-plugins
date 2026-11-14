@@ -79,6 +79,13 @@ page and the params it reads (D-58). Selects over a domain or data view page thr
 List each behaviour above against the bridge / `api/` symbol that implements it (the source-verification
 table), and note that `npm run verify` renders the app headless to prove it mounts without runtime error.
 
+## 8a. Packages (D-103)
+The package set the app builds with: the scaffold's `package-lock.json` (React, Mantine and Vite majors) or,
+for an app kept on its earlier set at an amend, its own; each dependency the app adds, with why; at each amend
+whose refresh found the scaffold's dependencies different, the choice ("move to the new package set" or "keep
+this app's versions") and its date; each "update packages" amend; each accepted audit advisory (GHSA id,
+package, why, date), the same as `src/pivotly/audit-accepted.json`; and the Node version the app was built on.
+
 ## 9. Offline
 The level (F44): **online-only** (the default) / **offline reading** / **offline edits**, with the `decision`
 that chose it. What the user sees offline, in plain words: the app opens only on a browser where it was opened

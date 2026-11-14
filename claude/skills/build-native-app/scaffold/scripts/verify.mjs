@@ -175,11 +175,12 @@ const PLATFORM_UPLOAD_MAX = 52_428_800;
     const more = arr.length > 4 ? ' (+' + (arr.length - 4) + ' more)' : '';
     P(`${why}: ${[...new Set(arr)].slice(0, 4).join(', ')}${more}`);
   };
-  push([...html.matchAll(/\b(?:src|href)=["'](https?:)?\/\/[^"']+["']/gi)].map((x) => x[0]), 'external/protocol-relative src/href');
+  push([...html.matchAll(/\b(?:src|href)=["'`](https?:)?\/\/[^"'`]+["'`]/gi)].map((x) => x[0]), 'external/protocol-relative src/href');
   push([...html.matchAll(/@import\s+(?:url\()?["']?(https?:)?\/\/[^"')]+/gi)].map((x) => x[0]), 'CSS @import of a remote stylesheet');
   push([...html.matchAll(/url\(\s*["']?(https?:)?\/\/[^"')]+/gi)].map((x) => x[0]), 'CSS url() referencing a remote asset');
   push([...html.matchAll(/sourceMappingURL=(?!data:)[^\s"']+\.map/gi)].map((x) => x[0]), 'external source-map reference');
-  push([...html.matchAll(/\b(?:src|href)=["'](?!https?:|\/\/|data:|blob:|#|mailto:)([^"']+)["']/gi)].map((x) => x[1]).filter((u) => u && u !== 'index.html'), 'relative asset reference to a sibling file');
+  push([...html.matchAll(/\b(?:src|href)=["'`](?!https?:|\/\/|data:|blob:|#|mailto:)([^"'`]+)["'`]/gi)].map((x) => x[1]).filter((u) => u && u !== 'index.html'), 'relative asset reference to a sibling file');
+  push([...html.matchAll(/(?<![\w$.])import\s*\(\s*["'`](?:https?:)?\/\/[^"'`]+/g)].map((x) => x[0]), 'import() of a remote module (D-103)');
 }
 
 // ── 5. No dev leftovers / baked configuration ─────────────────────────────────
@@ -194,7 +195,7 @@ const PLATFORM_UPLOAD_MAX = 52_428_800;
   else if (!html.includes(base)) P('the baked API base was not found in the bundle: ' + base);
   const slug = (process.env.VITE_PIVOTLY_APP_SLUG || '').trim();
   if (!/^[a-z][a-z0-9_-]{0,99}$/.test(slug)) P('VITE_PIVOTLY_APP_SLUG is not set to a valid app slug (at most 100 characters).');
-  else if (!html.includes(JSON.stringify(slug))) P('the baked app slug was not found in the bundle: ' + slug);
+  else if (!['"', "'", '`'].some((q) => html.includes(q + slug + q))) P('the baked app slug was not found in the bundle: ' + slug);
   const tenant = (process.env.VITE_PIVOTLY_TENANT_ID || '').trim();
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const multiListed = (() => { try { return (JSON.parse(fs.readFileSync(path.join(SRC, 'pivotly', 'surface.json'), 'utf8')).multi_tenant_domains || []).length > 0; } catch { return false; } })();
@@ -203,7 +204,7 @@ const PLATFORM_UPLOAD_MAX = 52_428_800;
     : `VITE_PIVOTLY_TENANT_ID is set (${tenant}) — it is no longer used, and this app lists no multi-tenant domain, so it needs no tenant: unset it.`);
   const dataTenant = (process.env.VITE_PIVOTLY_DATA_TENANT_ID || '').trim();
   if (dataTenant && !UUID.test(dataTenant)) P(`VITE_PIVOTLY_DATA_TENANT_ID is set but is not a UUID (${dataTenant}) — correct it or leave it unset.`);
-  else if (dataTenant && !html.includes(JSON.stringify(dataTenant))) P('the baked data tenant was not found in the bundle: ' + dataTenant);
+  else if (dataTenant && !['"', "'", '`'].some((q) => html.includes(q + dataTenant + q))) P('the baked data tenant was not found in the bundle: ' + dataTenant);
   // A Core Data call to a multi-tenant domain needs parameters.tenant_id (TENANT_REQUIRED: native-apps.md §10.3, §10.4).
   let multi = [];
   try {
@@ -223,6 +224,42 @@ const PLATFORM_UPLOAD_MAX = 52_428_800;
   if (devNames) P(`dev-token name(s) in the bundle: ${[...new Set(devNames)].join(', ')} — dev-only code must sit behind import.meta.env.DEV and never read a token from env, storage or the URL.`);
   const jwt = html.match(/eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/);
   if (jwt) P('a JWT-shaped string is in the bundle — never bake a token.');
+}
+
+// ── 5c. Packages (D-103): the lockfile matches package.json; the Node version the scaffold pins ─────────────
+// Every install after the first is `npm ci` on this lockfile, and the app kit carries it, so a rebuild uses
+// exactly the same versions. A Node major other than the pinned LTS only warns.
+function readJsonOrNull(file, label) {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    P(`lockfile: ${label} is missing or not valid JSON — run npm install once, keep the lockfile it writes, then npm ci (D-103).`);
+    return null;
+  }
+}
+function lockfileDrift(pkg, root) {
+  const drift = [];
+  for (const field of ['dependencies', 'devDependencies']) {
+    const want = pkg[field] || {};
+    const have = root[field] || {};
+    for (const name of new Set([...Object.keys(want), ...Object.keys(have)])) {
+      if (want[name] !== have[name]) drift.push(`${field}.${name}`);
+    }
+  }
+  return drift.sort((a, b) => a.localeCompare(b));
+}
+{
+  const pkg = readJsonOrNull('package.json', 'package.json');
+  const lock = pkg && readJsonOrNull('package-lock.json', 'package-lock.json');
+  const root = lock?.packages?.[''];
+  if (lock && !root) P('lockfile: package-lock.json has no root entry (lockfileVersion 2 or later) — run npm install with npm 7 or later, then npm ci (D-103).');
+  if (pkg && root) {
+    const drift = lockfileDrift(pkg, root);
+    if (drift.length) P(`lockfile: package-lock.json is out of step with package.json (${drift.join(', ')}) — run npm install, keep the lockfile it writes, then npm ci (D-103).`);
+  }
+  const pinned = /^\D*(\d+)/.exec(pkg?.engines?.node || '')?.[1];
+  const running = process.versions.node.split('.')[0];
+  if (pinned && pinned !== running) console.warn(`verify: ⚠ node (warn) this build runs on Node ${process.version}; the scaffold pins Node ${pinned}, the latest LTS (package.json engines). Not blocking (D-103).`);
 }
 
 // ── 6. Source-level root-cause ban ───────────────────────────────────────────
@@ -323,6 +360,86 @@ const PLATFORM_UPLOAD_MAX = 52_428_800;
   }
 }
 
+// Security rules (D-103): the app runs on the Portal's origin with scripts and same-origin access, so HTML or
+// code from data, a javascript: link or code loaded from elsewhere runs with the Portal's rights. Checked in
+// every file under src/ (never in the bundle, whose libraries hold such code safely), and never waivable for a
+// ported file (F43). Each entry: [rule id, pattern, what was found]. A value counts as checked only when it is
+// a quoted literal or a safeUrl() call; the lookaheads also refuse a space, so `\s*` cannot back off onto the
+// space before `safeUrl(` or the quote. A rule marked BARE_LOCATION reads a bare `location` as the window's and is
+// skipped in a file that binds its own (`const location`, a parameter, a destructured field, one with a default,
+// or a first one with a literal default, `{ location = null }`), where it is data.
+const NAVIGATION = 'a navigation to a value not passed through safeUrl()';
+const BARE_LOCATION = true;
+const OWN_LOCATION = /\b(?:const|let|var)\s+location\b|[({,]\s*location\s*[,})]|\blocation\s*=>/;
+const OWN_LOCATION_DEFAULT = /,\s*location\s*=(?![=>])/;
+const OWN_LOCATION_LITERAL = /[{(]\s*location\s*=\s*(?:null|undefined|true|false|\d[\d.]*|\[\s*\])\s*[,)}]/;
+const SECURITY_RULES = [
+  ['html-sink', /\bdangerouslySetInnerHTML\b/, 'dangerouslySetInnerHTML'],
+  ['html-sink', /\.\s*(?:inner|outer)HTML\s*\+?=(?!=)/, 'an innerHTML or outerHTML assignment'],
+  ['html-sink', /\[\s*['"`](?:inner|outer)HTML['"`]\s*\]\s*\+?=(?!=)/, 'an innerHTML or outerHTML assignment'],
+  ['html-sink', /\binsertAdjacentHTML\s*\(/, 'insertAdjacentHTML()'],
+  ['html-sink', /\bdocument\s*\.\s*write(?:ln)?\s*\(/, 'document.write()'],
+  ['html-sink', /\bcreateContextualFragment\s*\(/, 'createContextualFragment()'],
+  ['html-sink', /\.\s*srcdoc\s*=(?!=)/i, "a frame's srcdoc set from code"],
+  ['html-sink', /\btype\s*:\s*['"`]text\/html['"`]/, 'a Blob or File of HTML'],
+  ['code-eval', /(?:(?<![\w$.])|\b(?:window|globalThis|self)\s*\.\s*)eval\(/, 'eval()'],
+  ['code-eval', /(?<![\w$])(?:new\s+)?Function\(/, 'Function() or new Function()'],
+  ['code-eval', /\b(?:setTimeout|setInterval)\s*\(\s*['"`]/, 'a timer given a string of code'],
+  ['code-eval', /\bsetAttribute\s*\(\s*['"`]on\w+['"`]/i, 'an event handler set from text'],
+  ['url-scheme', /['"`]\s*(?:javascript|vbscript)\s*:/i, 'a javascript: or vbscript: URL'],
+  ['url-scheme', /['"`]\s*data:text\/html/i, 'a data:text/html URL'],
+  ['url-scheme', /\bhref\s*=\s*\{(?!\s*(?:safeUrl\s*\(|`#))/, 'a link built from a value without safeUrl()'],
+  ['url-scheme', /\.\s*(?:href|formAction)\s*=(?!=)\s*(?![\s'"]|`#|safeUrl\s*\()/, 'a link or form target set from a value without safeUrl()'],
+  ['url-scheme', /\b(?:form|[A-Za-z_$][\w$]{0,40}Form)\s*\.\s*action\s*=(?!=)\s*(?![\s'"]|`#|safeUrl\s*\()/, 'a link or form target set from a value without safeUrl()'],
+  ['url-scheme', /\b(?:form|[A-Za-z_$][\w$]{0,40}Form)Ref\s*\.\s*current\s*\.\s*action\s*=(?!=)\s*(?![\s'"]|`#|safeUrl\s*\()/, 'a link or form target set from a value without safeUrl()'],
+  ['url-scheme', /\b(?:e|ev|evt|event)\s*\.\s*(?:target|currentTarget)\s*\.\s*action\s*=(?!=)\s*(?![\s'"]|`#|safeUrl\s*\()/, 'a link or form target set from a value without safeUrl()'],
+  ['url-scheme', /\bdocument\s*\.\s*forms\s*\[[^\]]*\]\s*\.\s*action\s*=(?!=)\s*(?![\s'"]|`#|safeUrl\s*\()/, 'a link or form target set from a value without safeUrl()'],
+  ['url-scheme', /\bwindow\s*\.\s*open\s*\(\s*(?![\s'"]|safeUrl\s*\()/, 'window.open() with a value not passed through safeUrl()'],
+  ['url-scheme', /\b(?:window|document|globalThis|self|top|parent)\s*\.\s*location\s*\.\s*(?:assign|replace)\s*\(\s*(?![\s'"]|safeUrl\s*\()/, NAVIGATION],
+  ['url-scheme', /(?<![\w$.])location\s*\.\s*(?:assign|replace)\s*\(\s*(?![\s'"]|safeUrl\s*\()/, NAVIGATION, BARE_LOCATION],
+  ['url-scheme', /\b(?:window|document|globalThis|self|top|parent)\s*\.\s*location\s*=(?!=)\s*(?![\s'"]|safeUrl\s*\()/, NAVIGATION],
+  ['url-scheme', /(?<![\w$.])location\s*=(?!=)\s*(?![\s'"{]|safeUrl\s*\()/, NAVIGATION, BARE_LOCATION],
+  ['remote-code', /(?<![\w$.])import\(\s*['"`](?:https?:)?\/\//, 'an import() of a URL or of a computed specifier'],
+  ['remote-code', /(?<![\w$.])import\(\s*(?![\s'"]|`\.{1,2}\/)/, 'an import() of a URL or of a computed specifier'],
+  ['remote-code', /\bimportScripts\s*\(/, 'importScripts()'],
+  ['remote-code', /\bcreateElement\s*\(\s*['"`]script['"`]/i, 'a script element created at run time'],
+  ['remote-code', /\bnew\s+(?:Shared)?Worker\s*\(/, 'a worker'],
+  ['remote-code', /\bsetAttribute\s*\(\s*['"`](?:src|href)['"`]\s*,\s*(?!\s|['"`]#)/i, 'a src or href set at run time'],
+];
+const SECURITY_FIX = {
+  'html-sink': 'show text as text; HTML from data only inside an <iframe sandbox="" srcDoc>',
+  'code-eval': 'call a function instead',
+  'url-scheme': 'pass every link, form target, frame address and navigation built from a value through safeUrl() from src/pivotly/safeUrl.js; a form action that is a function goes in onSubmit (or onClick) instead',
+  'remote-code': 'the app is one self-contained file: bundle the code',
+};
+// A JSX or HTML tag read whole by tagEnd() (§6j2): braces are counted to any depth, quoted attribute values and
+// template literals inside braces skipped, so an attribute may hold '>', as in `() => { if (a) { b(); } }`, `a > b`
+// or title="A > B". Each tag comes `whole`, which a rule looking for an attribute reads, and `cut` where the next
+// tag of its kind opens, which the sandbox rule reads, so a later tag's sandbox="" is never read as an earlier
+// one's and a "<iframe" inside an attribute never hides the attributes after it.
+const IFRAME_OPEN = /<iframe\b/g;
+const FORM_TARGET_OPEN = /<(?:form|button|input)\b/g;
+function wholeTags(code, open) {
+  const starts = [...code.matchAll(open)].map((m) => m.index);
+  return starts.map((s, k) => {
+    const whole = code.slice(s, tagEnd(code, s) + 1);
+    return { whole, cut: whole.slice(0, (starts[k + 1] ?? code.length) - s) };
+  });
+}
+function securityProblems(rel, code) {
+  const ownLocation = [OWN_LOCATION, OWN_LOCATION_DEFAULT, OWN_LOCATION_LITERAL].some((re) => re.test(code));
+  const found = SECURITY_RULES.filter(([, re, , bare]) => !(bare && ownLocation) && re.test(code)).map(([id, , what]) => [id, what]);
+  for (const tag of wholeTags(code, IFRAME_OPEN)) {
+    if (/\bsrc\s*=\s*\{(?!\s*safeUrl\s*\()/.test(tag.whole)) found.push(['url-scheme', 'a frame address built from a value without safeUrl()']);
+  }
+  // action / formAction only on the tags that submit (a component's own `action` prop is not a URL).
+  for (const tag of wholeTags(code, FORM_TARGET_OPEN)) {
+    if (/\b(?:action|formAction)\s*=\s*\{(?!\s*safeUrl\s*\()/.test(tag.whole)) found.push(['url-scheme', 'a form target built from a value without safeUrl()']);
+  }
+  const unique = [...new Map(found.map(([id, what]) => [`${id} ${what}`, [id, what]])).values()];
+  return unique.map(([id, what]) => `${rel}: ${id} — ${what}: it would run with the Portal's rights (D-103). Fix: ${SECURITY_FIX[id]}. Never waived.`);
+}
+
 // ── 6d. Source rules (src/) — native-apps reference §2.3, §3.1–§3.4, §3.6, §3.7, §6.1–§6.4 and the skill's runtime rules ──
 {
   const BRIDGE = /src[\\/]pivotly[\\/]bridge\.js$/;
@@ -350,6 +467,7 @@ const PLATFORM_UPLOAD_MAX = 52_428_800;
       if (!m[2].startsWith('/v3/')) P(`${rel}: request path "${m[2]}" does not start with /v3/ — URL = baked base (no version) + versioned path.`);
     }
     if (/\b(VITE_DEV_ACCESS_TOKEN|PIVOTLY_DEV_TOKEN|dev_token)\b/.test(code)) P(`${rel}: dev-token name in source — tokens come only from the Portal bridge.`);
+    for (const msg of securityProblems(rel, code)) P(msg);
     // The tenant is sent only by the helpers (P3): records.js adds tenant_id, processEngine.js / reports.js /
     // permissions.js send X-Tenant-Id through config.js tenantHeaders(). Page and layout code never do.
     if (!/src[\\/]pivotly[\\/]/.test(f)) {
@@ -655,9 +773,8 @@ function declaredReports(surface) {
   for (const f of walkSourceFiles(SRC)) {
     if (/src[\\/]pivotly[\\/]api[\\/]reports\.js$/.test(f)) continue;
     const code = stripComments(fs.readFileSync(f, 'utf8'));
-    for (const m of code.matchAll(/<iframe\b[^>]*>/g)) {
-      const tag = m[0];
-      if (/\bsrcDoc\b/.test(tag) && !/\bsandbox\s*=\s*(?:""|''|\{\s*(?:""|'')\s*\})/.test(tag)) P(`${relPath(f)}: an <iframe> with srcDoc has no empty sandbox (sandbox="") — report HTML runs with no scripts and no access to the app.`);
+    for (const tag of wholeTags(code, IFRAME_OPEN)) {
+      if (/\bsrcDoc\b/.test(tag.whole) && !/\bsandbox\s*=\s*(?:""|''|\{\s*(?:""|'')\s*\})/.test(tag.cut)) P(`${relPath(f)}: an <iframe> with srcDoc has no empty sandbox (sandbox="") — report HTML runs with no scripts and no access to the app.`);
     }
     for (const m of code.matchAll(REPORT_CALL)) {
       const lit = /^(['"])([^'"]+)\1$/.exec(m[1].trim());
@@ -787,15 +904,17 @@ function boundCalls(code, names, from = null) {
 }
 const callsAny = (code, calls) => [...calls].some((c) => new RegExp(String.raw`(?<![\w$.])${escapeRe(c)}\s*\(`).test(code));
 const hasPragma = (raw) => (blankStrings(raw).match(COMMENT) || []).some((c) => PERMISSION_PRAGMA.test(c));
-// Where the opening tag that starts at `start` ends: the first '>' outside braces and quotes.
+// Where the opening tag that starts at `start` ends: the first '>' outside braces, quoted attribute values and
+// template literals inside braces (JSX text never holds a backtick; an apostrophe is common there).
 function tagEnd(code, start) {
   let depth = 0;
   let quote = null;
   for (let i = start; i < code.length; i += 1) {
     const ch = code[i];
     if (quote) {
-      quote = ch === quote ? null : quote;
-    } else if (depth === 0 && (ch === '"' || ch === "'")) {
+      if (ch === '\\' && quote === '`') i += 1;
+      else if (ch === quote) quote = null;
+    } else if ((depth === 0 && (ch === '"' || ch === "'")) || (depth > 0 && ch === '`')) {
       quote = ch;
     } else if (ch === '>' && depth === 0) {
       return i;
@@ -1052,8 +1171,100 @@ function appCssProblems(css) {
   }
 }
 
+// ── 6n. Dependency audit (D-103): npm audit on the app's lockfile ─────────────────────────────────────────
+// A high or critical advisory in a package that ships in the app (npm audit --omit=dev) fails, unless the user
+// accepted it: a decision in LLD-2 and its advisory id in src/pivotly/audit-accepted.json. Build-tool advisories
+// and moderate or low ones only warn. An audit that cannot run fails; VERIFY_SKIP_AUDIT=1 goes on with a loud
+// warning, which is not a pass: tell the user and ask before uploading (F15).
+const ADVISORY_ID = /advisories\/(GHSA-[\w-]+)/;
+// npm's own CLI script, run with this Node and no shell: the one `npm run verify` names, else the one installed
+// beside this Node (Windows layout, then the Unix one).
+function npmCliPath() {
+  const nodeDir = path.dirname(process.execPath);
+  return [
+    process.env.npm_execpath,
+    path.join(nodeDir, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+    path.join(nodeDir, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+  ].find((p) => p && /\.c?js$/.test(p) && fs.existsSync(p));
+}
+function npmAudit(omitDev) {
+  const args = ['audit', '--json', ...(omitDev ? ['--omit=dev'] : [])];
+  const npmCli = npmCliPath();
+  if (!npmCli) return { error: { summary: 'npm was not found beside this Node; run it as npm run verify' } };
+  const opts = { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 };
+  try {
+    return JSON.parse(execFileSync(process.execPath, [npmCli, ...args], opts));
+  } catch (e) {
+    // npm audit exits 1 when it finds advisories; its report is still on stdout.
+    try {
+      return JSON.parse(e.stdout || '');
+    } catch {
+      return { error: { summary: String(e.message || e).split('\n')[0] } };
+    }
+  }
+}
+// [{ id, pkg, severity, title }] for every advisory in an npm audit report.
+function auditFindings(report) {
+  const found = new Map();
+  for (const [pkg, v] of Object.entries(report.vulnerabilities || {})) {
+    for (const via of (v.via || []).filter((x) => typeof x === 'object')) {
+      const id = ADVISORY_ID.exec(via.url || '')?.[1] || `advisory ${via.source}`;
+      found.set(`${id} ${pkg}`, { id, pkg, severity: via.severity, title: via.title });
+    }
+  }
+  return [...found.values()];
+}
+function acceptedAdvisories() {
+  const file = path.join(SRC, 'pivotly', 'audit-accepted.json');
+  if (!fs.existsSync(file)) return new Set();
+  const at = 'src/pivotly/audit-accepted.json';
+  let list;
+  try {
+    list = JSON.parse(fs.readFileSync(file, 'utf8')).accepted;
+  } catch {
+    P(`${at} is not valid JSON (D-103).`);
+    return new Set();
+  }
+  if (!Array.isArray(list)) {
+    P(`${at}: "accepted" must be an array of { "advisory", "package", "why", "date" } (D-103).`);
+    return new Set();
+  }
+  const ids = new Set();
+  list.forEach((e, i) => {
+    if (!/^GHSA-[\w-]+$/.test(e?.advisory || '')) P(`${at} accepted[${i}]: "advisory" must be a GHSA id (D-103).`);
+    else if (!e.why || !e.date) P(`${at} accepted[${i}]: "why" and "date" are required — the accepted risk is a decision recorded in LLD-2 (D-103).`);
+    else ids.add(e.advisory);
+  });
+  return ids;
+}
+function reportRuntimeFinding(f, accepted) {
+  const serious = f.severity === 'high' || f.severity === 'critical';
+  if (serious && accepted.has(f.id)) console.warn(`verify: ⚠ audit (accepted in src/pivotly/audit-accepted.json) ${f.severity} ${f.id} in ${f.pkg}: ${f.title}`);
+  else if (serious) P(`audit: ${f.severity} ${f.id} in ${f.pkg}, a package that ships in the app: ${f.title} — run the "update packages" amend, or record the accepted risk as a decision in LLD-2 and in src/pivotly/audit-accepted.json (D-103).`);
+  else console.warn(`verify: ⚠ audit (warn) ${f.severity} ${f.id} in ${f.pkg}: ${f.title}. Not blocking.`);
+}
+{
+  const runtime = npmAudit(true);
+  const all = runtime.error ? runtime : npmAudit(false);
+  const err = runtime.error || all.error;
+  if (err) {
+    let why = String(err.summary || err.code || 'npm audit failed');
+    while (why.endsWith('.')) why = why.slice(0, -1);
+    if (process.env.VERIFY_SKIP_AUDIT === '1') console.warn(`verify: ⚠ audit SKIPPED (the dependency audit did NOT run) — ${why}. A skipped audit is not a pass: tell the user and ask before uploading (D-103).`);
+    else P(`audit: npm audit did not run (${why}) — it needs the npm registry: run again with network, or set VERIFY_SKIP_AUDIT=1, tell the user the audit did not run and ask before uploading (D-103).`);
+  } else {
+    const accepted = acceptedAdvisories();
+    const shipped = auditFindings(runtime);
+    for (const f of shipped) reportRuntimeFinding(f, accepted);
+    const shippedKeys = new Set(shipped.map((f) => `${f.id} ${f.pkg}`));
+    for (const f of auditFindings(all).filter((x) => !shippedKeys.has(`${x.id} ${x.pkg}`))) {
+      console.warn(`verify: ⚠ audit (warn, build tools only) ${f.severity} ${f.id} in ${f.pkg}: ${f.title}. Not blocking: it does not ship in the app.`);
+    }
+  }
+}
+
 if (problems.length) fail('STATIC CHECKS FAILED:\n - ' + problems.join('\n - '));
-console.log('verify: static checks OK — single self-contained index.html within the upload size limit; one lowercase </head>; utf-8 charset; injection-safe (browser-free); no external refs, dev leftovers, tokens or document tokens in src/; frame rules (no modal dialogs, no history routing, prefixed storage and IndexedDB names, no service worker or Cache API, no run-time base); bridge rules (sender check, X-App-Slug, USER_NOT_IN_IAM); every page registered; field specs for every GenericPage page that writes; the layout contract, its settings and its declared reads; report frames sandboxed and report slugs declared; every page opened by navigate / detailPage / formPage is an app page; refused writes in app code shown with the permission message and forms wired as surface.json declares them; no direct picklist resolve in page code; no external @import or url() in the app CSS and only subset @fontsource imports; data-layer and UI-primitive discipline; API base, app slug and tenant baked and valid.');
+console.log('verify: static checks OK — single self-contained index.html within the upload size limit; one lowercase </head>; utf-8 charset; injection-safe (browser-free); no external refs, dev leftovers, tokens or document tokens in src/; frame rules (no modal dialogs, no history routing, prefixed storage and IndexedDB names, no service worker or Cache API, no run-time base); bridge rules (sender check, X-App-Slug, USER_NOT_IN_IAM); every page registered; field specs for every GenericPage page that writes; the layout contract, its settings and its declared reads; report frames sandboxed and report slugs declared; every page opened by navigate / detailPage / formPage is an app page; refused writes in app code shown with the permission message and forms wired as surface.json declares them; no direct picklist resolve in page code; no external @import or url() in the app CSS and only subset @fontsource imports; data-layer and UI-primitive discipline; API base, app slug and tenant baked and valid; lockfile in step with package.json; no raw-HTML sink, code from text, unchecked link or code loaded from elsewhere in src/; no unaccepted high or critical advisory in the packages that ship (npm audit).');
 
 // ── 6l. Typed fields in page code (D-74) ──────────────────────────────────────
 // A date, a time, a number or an amount gets its typed input (components/TypedInput.jsx), styled to match the

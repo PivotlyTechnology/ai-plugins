@@ -1,6 +1,7 @@
 // Record attachments (native-apps reference §10.7 upload, §10.8 list, §10.9 download).
 // Claims: attachment.create / attachment.view / attachment.download.
 import { post, get, request, seg, isPreview, responseError } from '../bridge';
+import { safeUrl } from '../safeUrl';
 
 /**
  * POST /v3/attachments/{coreRecordId}/{domain}/save, multipart: one file part with a non-empty name,
@@ -59,7 +60,7 @@ export async function downloadAttachment(fileId) {
 export function saveBlob(blob, fileName) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  a.href = url;
+  a.href = safeUrl(url); // a blob: URL; every link set from a value goes through safeUrl() (D-103)
   a.download = fileName || 'download';
   document.body.appendChild(a);
   a.click();

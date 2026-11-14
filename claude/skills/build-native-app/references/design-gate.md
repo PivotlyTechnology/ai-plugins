@@ -229,7 +229,7 @@ That run, its confirmation and its note: `SKILL.md`, "Running a plan: one at a t
 
 ## Where the scripts run from
 
-Call every script with `python3`, the interpreter its first line names (many hosts have no `python`) (F27). Run `check_docset.py`, `issues.py`, `check_delta.py`, `kit.py` and `check_handoff.py` from the local working directory (F24) that holds the docset and the app source, calling each by its full path (`python3 <skill>/scripts/check_delta.py <docset>`); every path they take (`<docset>`, `--src`, `--file`, a kit file, `--into`) must be inside that folder (F27).
+Call every script with `python3`, the interpreter its first line names (many hosts have no `python`) (F27). Run the six working-folder scripts, `check_docset.py`, `issues.py`, `check_delta.py`, `kit.py`, `check_handoff.py` and `check_html.py`, from the local working directory (F24) that holds the docset and the app source, calling each by its full path (`python3 <skill>/scripts/check_delta.py <docset>`); every path they take (`<docset>`, `--src`, `--file`, a kit file, `--into`, the file `check_html.py` reads) must be inside that folder (F27).
 
 | Placeholder | Means |
 |---|---|
@@ -243,7 +243,7 @@ Call every script with `python3`, the interpreter its first line names (many hos
 Exit codes (F27):
 
 - **Exit 2, every script:** a bad call: missing or wrong arguments, as its argument parser refuses them (but `issues.py add` without `--class`, `--source` or `--title`, or an `issues.py` call naming an unknown issue id, stops with exit 1), and a path outside the folder it runs from (each resolves its path arguments).
-- **Exit 2, for `check_docset.py`, `check_handoff.py`, `check_surface.py` and `kit.py` also:** an input file or folder that is missing or cannot be read. `check_delta.py` stops with exit 2 when `<docset>` is not a folder. A kit that is not a readable zip is exit 1: the kit itself is wrong.
+- **Exit 2, for `check_docset.py`, `check_handoff.py`, `check_html.py`, `check_surface.py` and `kit.py` also:** an input file or folder that is missing or cannot be read. `check_delta.py` stops with exit 2 when `<docset>` is not a folder. A kit that is not a readable zip is exit 1: the kit itself is wrong.
 - `issues.py` reads a missing tracker as empty, so `phase0` and `gate` pass on it: pass `--file <docset>/pivotly-open-issues.md` whenever `<docset>` is not the working folder.
 
 A path outside that folder stops the script with exit 2: say so and move the file or change folder; never work around the check (F27).

@@ -38,6 +38,10 @@ and each failure is fixed or is a known **Needs manual fix** item in §7.
   replacement file gets a new line with its own size, SHA-256 and date; never rewrite an earlier one. In a
   record written for a saved app: the live `index.html`'s size from its folder's listing (the listing gives
   no checksum) and, when the user supplied their copy, its size and SHA-256 and whether the sizes match.
+- **Security checks** (D-103), run at Step 1 right after the file is measured: each finding of
+  `python3 <skill>/scripts/check_html.py <file>` (a script, stylesheet or module loaded from another site; a
+  `javascript:` link in the markup) with why and the user's decision, or "none"; then always the line "Raw-HTML
+  use is not checked: a built file cannot be checked for it." A corrected file gets its own line.
 - **Functional Area** (F42), settled after the Step 3 checks and before the Phase-0 fixes: <name> · code
   `<code>` · state `set` / `skipped` / `waiting for the administrator`, and per item its tag (tagged / already
   tagged / waiting for its tool / skipped: its draft differs from its published version (listed for the user) /

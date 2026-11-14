@@ -140,8 +140,12 @@ After the approval (F43 point 7):
 2. Bring the source in by the plan: its plumbing dropped for the scaffold's (bridge, config, API helpers); its edges rewritten onto the helpers, keeping their exported names and signatures where it can; its pure files copied word for word.
 3. Its layout as `src/shell/Shell.jsx`, with the components it uses under `src/shell/` (F29).
 4. `src/pivotly/surface.json`, the `src/pivotly/preview.js` samples, `src/pivotly/pageFields.json` and the page registry (`src/pages/index.js`) written from the analysis and the live manifests.
-5. Its other dependencies merged into `package.json` as F21 merges a source `.zip`'s (D-29), under the library-version decision: the scaffold's `scripts`, `sideEffects`, `dependencies` and `devDependencies` win, the source's other dependencies are kept; name every difference, and ask before changing or dropping any entry of the source's.
-6. Only then `npm install` in `<app folder>`, never before the merge (F13, F21).
+5. Its `package.json` merged with the scaffold's as F21 merges a source `.zip`'s (D-29), the library-version decision taking the place of F19's package-set question (D-103):
+   - the scaffold's `scripts` and `sideEffects` always win;
+   - **Adapt the source to the scaffold's version:** the scaffold's `dependencies`, `devDependencies`, `engines` and `package-lock.json` win too;
+   - **Move to the source's version:** the source's versions of the libraries that differ stay, with its `package-lock.json` (a source without one runs `npm install` once and keeps the lockfile it writes);
+   - the source's other dependencies are kept either way; name every difference, and ask before changing or dropping any entry of the source's.
+6. Only then `npm install` in `<app folder>`, never before the merge (F13, F21). The answer settles the port only: a later refresh asks F19's package-set `decision` with that answer shown as context (see "The library-version decision later" below).
 
 ## `src/pivotly/ported.json`
 
@@ -153,14 +157,19 @@ Each file kept word for word whose code breaks a `verify` rule, and F44 point 7'
 
 - `path` is relative to `<app folder>`; `sha256` is the kept file's, as approved in the analysis; `waive` lists at least one rule id; `why` gives the reason the analysis records.
 - `verify` excuses only these five rule ids, only for problems naming that file, and prints each as a warning: `data-layer`, `ui`, `storage` (direct use, and an IndexedDB name not made by `appDbName` only for F44's one-time move), `fetch`, `request-path`.
-- Never waived: clearing all storage (P12), history routing (P13), F44's service-worker, Cache API and database-listing rules. Every other rule (the bridge, the baked values, the document tokens, the page registry …) applies to a kept file too.
+- Never waived: clearing all storage (P12), history routing (P13), F44's service-worker, Cache API and database-listing rules, and the security rules (`html-sink`, `code-eval`, `url-scheme`, `remote-code`, D-103): a kept file that breaks one is rewritten during the port, and the analysis names it. Every other rule (the bridge, the baked values, the document tokens, the page registry …) applies to a kept file too.
 - `verify` fails when a kept file's SHA-256 no longer matches: rewrite it onto the helpers (its entry dropped), or re-approve its waivers as a `decision` and record the new SHA-256.
 - A kept file that calls `fetch` directly bypasses the bridge, so the sample-data preview can make live calls: the analysis names it and the preview is checked for it.
 - `src/port/migrate.js` (the one-time move and the stored-token deletion) has `storage` waived and a `why` naming F44 point 7; it is the only waived file not kept word for word, and it is removed, with its entry, at the first amend after the old data is gone (F44 point 7).
 
 ## The library-version decision later
 
-The library-version decision is recorded in LLD-2, so every later refresh (F19 step 0) honours it instead of asking again (F43 point 7).
+The library-version decision is recorded in LLD-2 and settles the port only (F43 point 7, D-103). A later refresh (F19 step 0) whose `dependencies` or `devDependencies` differ from the current scaffold's asks F19's package-set `decision` (`amend.md`, "Packages at an amend"), showing the recorded library-version answer as context; it is never applied silently.
+
+The lockfile the port keeps (F43 point 7, D-103):
+
+- **Adapt the source to the scaffold's version:** the scaffold's `package-lock.json`.
+- **Move to the source's version:** the source's; a source without one runs `npm install` once and keeps the lockfile it writes.
 
 ## Proving it
 
@@ -175,3 +184,5 @@ At Step 7, then Steps 8–10 (F43 point 8):
 ## After the port
 
 The app is scaffold-shaped: later changes are amends as usual (F19). `00_SOURCE_ANALYSIS.md` stays in the design set and the kit, and a `ported.json` entry stays until its file is rewritten onto the helpers (F43 point 9).
+
+A kept file that breaks a security rule (`html-sink`, `code-eval`, `url-scheme`, `remote-code`) has been rewritten during the port, never waived, and is named in the analysis (D-103). At a later refresh the app's own `package-lock.json` is kept, unless F19's package-set decision (asked when its dependencies differ from the scaffold's) moves it to the new set (`amend.md`, "Packages at an amend"; F19, F21, D-103).

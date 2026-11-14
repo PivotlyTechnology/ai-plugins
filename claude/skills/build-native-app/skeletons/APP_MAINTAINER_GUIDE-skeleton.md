@@ -54,7 +54,9 @@ use each (reference LLD-2 for behaviour, LLD-3 for the endpoints). Do not hand-r
 so auth/caching/pagination are handled.
 
 ## 6. Build & ship workflow
-`npm install` → `npm run verify` (build + release checks + headless render) → `python3 scripts/check_surface.py`
+`npm ci` (exactly the versions in `package-lock.json`; `npm install` only to add or remove a dependency, D-103)
+→ `npm run verify` (build + release checks, the lockfile, the security rules and the dependency audit + headless
+render) → `python3 scripts/check_surface.py`
 → upload `dist/index.html` → save → publish → the acceptance run. Cite the SKILL for the exact commands.
 
 ## 7. Extending safely

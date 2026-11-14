@@ -264,7 +264,7 @@ its changes: a manifests-only amend repoints it after the landing check on that 
 a full amend's new `v<N>/` replaces it (D-50; see "Rejoining the pipeline" above).
 
 After `unpack`, `<dir>/design/` is `<docset>` and `<dir>/<app_slug>/` (as `unpack` prints it) the
-`<app folder>`; run `npm install` there before a build (F13). After any kit is restored:
+`<app folder>`; run `npm ci` there before a build (F13, D-103; a kit without a `package-lock.json`: `npm install` once, then `npm ci`). After any kit is restored:
 
 - A kit that `kit.py verify` reports as `RECORD KIT OK` means an app without a design set or source:
   `update-without-source.md` instead (D-91).
@@ -278,7 +278,7 @@ After `unpack`, `<dir>/design/` is `<docset>` and `<dir>/<app_slug>/` (as `unpac
 Copies that aren't scaffold-shaped are ported first as their own cycle (Step 1b, the full design gate and
 Steps 5–10, F43); this amend then starts from the ported, accepted app with `--start`.
 
-Once the source is restored (a kit or the user's copies), and before the build that checks it is current, refresh the `<app folder>` as a source `.zip` is refreshed (`frontend.md`, "The four build modes"; the files that stay as shipped are those in "Copying the scaffold: customized vs as shipped"): each shipped file replaced with the current scaffold's, each named and asked about first where it differs by a hand change; each customized file it lacks added as F21 lists them (`src/pivotly/pageFields.json` filled from LLD-1, D-49) and each file that stays as shipped which it lacks added; `package.json` merged (D-29); then `npm install` (F21, F13).
+Once the source is restored (a kit or the user's copies), and before the build that checks it is current, refresh the `<app folder>` as a source `.zip` is refreshed (`frontend.md`, "The four build modes"; the files that stay as shipped are those in "Copying the scaffold: customized vs as shipped"): each shipped file replaced with the current scaffold's, each named and asked about first where it differs by a hand change; each customized file it lacks added as F21 lists them (`src/pivotly/pageFields.json` filled from LLD-1, D-49) and each file that stays as shipped which it lacks added; `package.json` merged (D-29), after the package-set decision when its dependencies differ from the current scaffold's (D-103); then `npm install`, or `npm ci` when the app keeps its versions or nothing differs (F21, F13).
 
 **Checking they are current**, only for an app already saved (F19 step 0):
 
@@ -316,3 +316,28 @@ computer, F24); the Pivotly route when the chat refuses the attachment. A kit gi
 ## An app without a design set or source
 
 A `plain_html` app with no design set yet (F28 path 2 writes one), or one whose copies can't be restored, follows F28: a change that needs no new file is made there with the same calls, without markers, and only a change to the app's behaviour takes one of its four paths; read `update-without-source.md` then (F28, D-35, D-36).
+
+## Packages at an amend
+
+D-103 (F19).
+
+**The package-set decision.** At the step-0 refresh, when the app's `dependencies` or `devDependencies` differ
+from the current scaffold's, one `decision` comes before `package.json` is merged, with its two answers in
+exactly these words:
+
+| Answer | What it does |
+|---|---|
+| "Move to the new package set" | The scaffold's `dependencies`, `devDependencies` and `engines` win (D-29) and its `package-lock.json` replaces the app's; then `npm install`, which keeps those vetted pins and resolves only the app's own additions. The amend is a full amend: rebuild, `verify`, retest the app's pages. |
+| "Keep this app's versions" | Its `dependencies`, `devDependencies`, `engines` and `package-lock.json` kept, then `npm ci`; the refreshed shipped files work on the earlier set too. |
+
+The answer is recorded in LLD-2 §8a. With no difference there is no question: `npm ci`.
+
+**The "update packages" amend**, run when the user chooses it after `verify`'s audit fails (`frontend.md`,
+"Packages and security checks"), or asks for it:
+
+1. `npm update --before=<the date 7 days ago>`, within the app's ranges.
+2. Each version change named in LLD-2 §8a.
+3. Rebuild, then `verify`.
+4. A full amend into a new `v<N>/`.
+
+A new major is never taken this way: it comes with a scaffold change.

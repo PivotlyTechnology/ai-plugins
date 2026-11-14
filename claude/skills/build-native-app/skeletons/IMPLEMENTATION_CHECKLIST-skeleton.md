@@ -70,9 +70,9 @@ picklist with `"dynamic": true` and its `source` from Phase 0 (`type`; for `doma
 `src/pivotly/preview.js`, and for a detail page its sample `params`.
 
 ## 7. Build & verify gate
-- [ ] `npm install`
+- [ ] `npm ci` (`npm install` only after adding or removing a dependency or merging a source's `package.json`; keep the lockfile it writes, D-103)
 - [ ] Build with the values baked: `VITE_PIVOTLY_API_BASE="<api_base_url, no version>" VITE_PIVOTLY_APP_SLUG="<app_slug>" VERIFY_REQUIRE_BROWSER=1 npm run verify` (plus `VITE_PIVOTLY_DATA_TENANT_ID` only when LLD-2 §6a records a tenant; never `VITE_PIVOTLY_TENANT_ID`, which is retired)
-- [ ] `verify` passes: single self-contained `dist/index.html`, one lowercase `</head>`, utf-8 charset, no external refs, no tokens or dev-token names, frame and bridge rules, and the render walk with no errors (required: a skipped walk is not a pass), detail pages and, in handoff mode, the design's values (`design.json`) included. **Halt on any failure.**
+- [ ] `verify` passes: single self-contained `dist/index.html`, one lowercase `</head>`, utf-8 charset, no external refs, no tokens or dev-token names, frame and bridge rules, `package-lock.json` in step with `package.json`, no security-rule finding in `src/` (raw HTML, code from text, a link built from a value without `safeUrl()`, code loaded from elsewhere; never waived), the dependency audit (no unaccepted high or critical advisory in a package that ships; a skipped audit is not a pass, D-103), and the render walk with no errors (required: a skipped walk is not a pass), detail pages and, in handoff mode, the design's values (`design.json`) included. **Halt on any failure.**
 - [ ] Handoff mode: `python3 <skill>/scripts/check_handoff.py <docset>/01_<…>.md --handoff <handoff folder> --surface <app folder>/src/pivotly/surface.json --design <app folder>/src/pivotly/design.json` passes (D-59, D-60, D-61).
 
 ## 8. Upload / save / publish gates  *(each confirmation-gated; save and publish are separate decisions)*

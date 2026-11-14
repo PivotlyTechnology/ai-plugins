@@ -173,4 +173,7 @@ A live app whose runtime config was not injected (no lowercase `</head>`, or the
 - [ ] `src/pages/index.js` present, every page file in `src/pages/` registered in it, each as a literal key of `PAGES` (a spread, a computed key or a later write fails, F20).
 - [ ] `src/pivotly/pageFields.json` present and a JSON object, with an entry (fields, each named once, and a `searchField` among them when set) for every `surface.json` page that `GenericPage` renders and that writes a domain (F15, D-49).
 - [ ] App code (`src/` outside `src/pivotly/`) that writes a record shows a refused write through `writeErrorText` or `isForbidden` imported from `src/pivotly/access.js`, and the forms of each page `GenericPage` renders are wired in its `pageFields.json` entry as `surface.json` declares them, checked both ways (F20, D-100).
+- [ ] `package-lock.json` present and in step with `package.json` (D-103).
+- [ ] No `html-sink`, `code-eval`, `url-scheme` or `remote-code` finding in `src/`, never waived, and no remote `import()` in the bundle (D-103).
+- [ ] Then the dependency audit: no unaccepted high or critical advisory in a package that ships; a skipped audit is not a pass (D-103).
 - [ ] Then the render walk: required with `VERIFY_REQUIRE_BROWSER=1`; skipped without a browser, which is not a pass (F15).

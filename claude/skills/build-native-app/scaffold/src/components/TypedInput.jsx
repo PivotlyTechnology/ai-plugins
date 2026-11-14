@@ -22,6 +22,25 @@ function toDate(value) {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 const toDateString = (dt) => (dt ? `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}` : null);
+// A date as "YYYY-MM-DD" (the Core Data write shape and Mantine's date value), or null. Never through a Date
+// built from the string: new Date("YYYY-MM-DD") is UTC midnight, the day before west of UTC.
+function toDay(value) {
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : toDateString(value);
+  const m = typeof value === 'string' ? /^\d{4}-\d{2}-\d{2}/.exec(value) : null;
+  return m ? m[0] : null;
+}
+// The picker's value for a stored date: a Date at local midnight of that day (Mantine 7 takes only a Date;
+// Mantine 8 and later take a Date or a string), so the picker shows the stored day in every time zone.
+function toPickerDate(value) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(toDay(value) || '');
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
+}
+// A picked date-time as ISO 8601. Mantine passes "YYYY-MM-DD HH:mm:ss" in local time (a Date before Mantine 8).
+function toIso(value) {
+  if (!value) return null;
+  const d = value instanceof Date ? value : new Date(String(value).replace(' ', 'T'));
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
 function toTags(value) {
   if (Array.isArray(value)) return value;
   return value ? [String(value)] : [];
@@ -36,9 +55,9 @@ export function TypedInput({ field = {}, label, value, onChange, required, error
 
   switch (kind) {
     case 'date':
-      return <DatePickerInput {...p} clearable value={toDate(value)} onChange={(dt) => onChange(toDateString(dt))} />;
+      return <DatePickerInput {...p} clearable value={toPickerDate(value)} onChange={(v) => onChange(toDay(v))} />;
     case 'timestamp':
-      return <DateTimePicker {...p} clearable value={toDate(value)} onChange={(dt) => onChange(dt ? new Date(dt).toISOString() : null)} />;
+      return <DateTimePicker {...p} clearable value={toDate(value)} onChange={(v) => onChange(toIso(v))} />;
     case 'time':
       return <TimeInput {...p} value={value ?? ''} onChange={(e) => onChange(e.currentTarget.value || null)} />;
     case 'money':

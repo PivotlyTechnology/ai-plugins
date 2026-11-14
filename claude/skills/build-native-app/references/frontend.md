@@ -25,8 +25,13 @@ is used by `amend.md` for a source restored in an amend (F19 step 0).
 3. A file that should stay as shipped but differs from the current scaffold may hold a hand change that would be lost: name it and ask before replacing it (such a change belongs in a component under `src/pages/`).
 4. Add every customized file it lacks from the scaffold: `src/pages/index.js` (with its pages registered), `src/pivotly/shell.json`, `src/pivotly/pageFields.json` (filled from LLD-1 for the pages `GenericPage` renders, D-49), and `src/pivotly/design.json`, `src/styles/fonts.css` and `src/styles/app.css` (as shipped until a handoff fills them, F34, F35).
 5. Add every as-shipped file it lacks (such as `src/components/PageNotice.jsx` and `src/pivotly/lazyOptions.js`): the current `App.jsx` and `main.jsx` import them, so without them the source does not build.
-6. Merge its `package.json` with the current scaffold's (D-29): the scaffold's `scripts`, `sideEffects`, `dependencies` and `devDependencies` win; the source's other dependencies are kept. Name every difference, and ask before changing or dropping any entry of the source's. A ported app's library-version decision, recorded in LLD-2, is honoured at every later refresh instead of being asked again (F43 point 7).
-7. Only then run `npm install` in `<app folder>`, never before the merge (F13).
+6. When its `dependencies` or `devDependencies` differ from the current scaffold's, F19's package-set `decision` comes first, before any merge (`amend.md`, "Packages at an amend", D-103). A ported app's library-version decision, recorded in LLD-2, settled the port only: it is shown there as context, never applied silently (F43 point 7).
+7. Then merge its `package.json` with the scaffold's (D-29). The scaffold's `scripts` and `sideEffects` always win, and the source's other dependencies are kept either way; name every difference, and ask before changing or dropping any entry of the source's. Then:
+   - **"Move to the new package set":** the scaffold's `dependencies`, `devDependencies` and `engines` win too and its `package-lock.json` replaces the source's; then `npm install`, which keeps those vetted pins and resolves only the source's own additions.
+   - **"Keep this app's versions":** the source's `dependencies`, `devDependencies`, `engines` and `package-lock.json` stay; then `npm ci`.
+   - **No difference:** `npm ci`.
+
+   Never install before the merge (F13); a source without a `package-lock.json` runs `npm install` once and keeps the lockfile it writes (F21).
 
 From then on it skips nothing: the design set, the preview, `verify` and `check_surface.py` run as in generate
 mode, and it builds one self-contained `index.html` with the baked values (P1–P3, P14).
@@ -45,7 +50,7 @@ calls: the analysis names it and the preview is checked for it (F43).
 ## Copying the scaffold: customized vs as shipped
 
 1. Copy `<skill>/scaffold/` as `<app folder>` (F13, F27).
-2. Run `npm install` in `<app folder>` before `npm run dev`, a build or `npm run verify`; for a source `.zip`, only after its `package.json` is merged, never right after unpacking it (F21); and again after adding a dependency (F13).
+2. Run `npm ci` in `<app folder>` before `npm run dev`, a build or `npm run verify`: it installs exactly the versions in the shipped `package-lock.json`. Run `npm install` only after adding or removing a dependency or after a merge that changed `package.json`, and keep the lockfile it writes. For a source `.zip`, never right after unpacking it, only after the merge and its package-set decision (F21). See "Packages and security checks" below (F13, D-103).
 
 **Customized per app** (F13):
 
@@ -69,9 +74,10 @@ calls: the analysis names it and the preview is checked for it (F43).
 `vite.config.js`, `scripts/`, `README.md`, and in generate mode `src/shell/Shell.jsx`. A page that needs other
 behaviour gets its own component under `src/pages/`.
 
-**`package.json`** keeps the scaffold's `scripts`, `"sideEffects": false`, `dependencies` and `devDependencies`
-(the shipped files import them). An app adds only the dependencies its own pages need, each named in LLD-2; a
-source `.zip`'s is merged as "The four build modes" above says (D-29).
+**`package.json` and `package-lock.json`** keep the scaffold's `scripts`, `"sideEffects": false`, `engines`,
+`dependencies` and `devDependencies` (the shipped files import them) and the versions the lockfile pins. An app adds only the
+dependencies its own pages need, each named in LLD-2, and keeps the lockfile `npm install` then writes; a source
+`.zip`'s are merged after its package-set decision, as "The four build modes" above says (D-29, D-103).
 
 **Composing Mantine and the theme bridge (F20, K-09).** Pages and the layout compose Mantine primitives with the
 theme bridge, `src/pivotly/theme.js`: the tokens, and `components` for the look of Mantine components the tokens
@@ -432,6 +438,9 @@ the sections above say, and on lazy selects (F36): it fails page or layout code 
 directly, and warns on `usePicklist` with `dynamic: true` and on a `pageFields.json` picklist whose `source` is
 `domain_query` or `data_view` without `"dynamic": true`, or that is dynamic without a `source`.
 
+It also fails on the lockfile, the security rules and the dependency audit: see "Packages and security checks"
+below (F15, D-103).
+
 A non-zero exit from `verify` or `check_surface.py` blocks the upload (F15).
 
 ## The manifests
@@ -537,3 +546,41 @@ offline edits) is built as `offline.md` says, and every IndexedDB database the a
 `appDbName(name)` from `src/pivotly/storage.js` (`pivotly.app.<app_slug>.<name>`, F44, P12). The app never
 registers, unregisters or messages a service worker, never uses the Cache API and never lists IndexedDB databases;
 `verify` fails each of these (F44).
+
+## Packages and security checks
+
+D-103 (F13, F15).
+
+- **Installing.** `npm ci` in `<app folder>` installs exactly the versions in the shipped `package-lock.json`.
+  Run `npm install` only after adding or removing a dependency, or after a merge that changed `package.json`;
+  keep the lockfile it writes (the app kit carries it), and never delete it to get past an install error.
+- **Node.** `package.json` pins Node 26, the latest LTS, in `engines`; a build on another Node major goes on
+  with `verify`'s warning.
+- **The scaffold's majors:** React 19, Mantine 9, Vite 8. Since Mantine 8 a date picker passes strings:
+  `"YYYY-MM-DD"`, and for a date-time `"YYYY-MM-DD HH:mm:ss"` in local time. Page code that handles a picker's
+  `onChange` itself never calls `Date` methods on the value and never builds a `Date` from a `"YYYY-MM-DD"`
+  string: that is UTC midnight, the day before west of UTC. `TypedInput` does both right ("Typed fields" above).
+- **The lockfile rule.** `verify` fails (`lockfile:`) on a `package-lock.json` missing or out of step with
+  `package.json`: run `npm install` and keep the lockfile it writes.
+
+**Its security rules**, on the code in `src/`. None has an exception marker, and none can be waived for a
+ported file (`port.md`, "`src/pivotly/ported.json`", F43):
+
+| Rule | Fails on | Fix |
+|---|---|---|
+| `html-sink` | raw HTML | text shown as text; HTML from data only inside an `<iframe sandbox="" srcDoc>` ("Its report checks" above) |
+| `code-eval` | code run from text | a function instead of text run as code |
+| `url-scheme` | a link, form target, frame address or navigation built from a value without `safeUrl()` | the value passed through `safeUrl()` from `src/pivotly/safeUrl.js`, which returns `undefined` for anything but `http:`, `https:`, `mailto:`, `tel:`, `blob:` and `#…`. A form action that is a function is written as `onSubmit` or `onClick` instead: `action` and `formAction` on `<form>`, `<button>` and `<input>` must be a `safeUrl()` URL (a component's own `action` prop is not checked) |
+| `remote-code` | code loaded from elsewhere | the code bundled |
+
+It also fails on a remote `import()` in the built file.
+
+**The dependency audit** (`npm audit`, run by `verify`):
+
+- A high or critical advisory in a package that ships in the app fails, unless the user accepted it: a
+  `decision` in LLD-2 §8a and an entry in `src/pivotly/audit-accepted.json`,
+  `{ "accepted": [{ "advisory", "package", "why", "date" }] }`. The other way out is the "update packages"
+  amend (`amend.md`, "Packages at an amend", F19).
+- Advisories in build tools only, and moderate or low ones, warn.
+- When the audit cannot reach the npm registry, `verify` fails; only with `VERIFY_SKIP_AUDIT=1` does it go on,
+  which is not a pass: tell the user the audit did not run and ask before uploading that build (F15).

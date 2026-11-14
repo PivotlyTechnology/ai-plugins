@@ -204,6 +204,8 @@ is partial); every result is recorded in the intake record (F26, D-25). The chec
 | An earlier `</head>` text (in a comment, script or template in the head) | the runtime config is inserted at the first one and can break that script (§6.1) | flag it, with why (F26) |
 | No lowercase `</head>` while the file reads the injected config | the global stays undefined, and an app slug taken from the injected `appSlug` is then not sent (§6.1) | flag it, with why (F26) |
 | Relative URLs or separate asset files | nothing resolves relative to the frame's `blob:` document (§2.3), and the asset route finds nothing for a real package (§2.2) | flag it, with why (F26) |
+| Code loaded from another site (a script, stylesheet or module `check_html.py` reports) | it runs or loads on the Portal's origin and can change without a new upload | flag it, with why (F26, D-103) |
+| A `javascript:` link in the markup | clicking it runs code with the Portal's rights | flag it, with why (F26, D-103) |
 | API URLs built on the injected `apiBaseUrl` | it is the literal `/api/v3`, with no host (§6.1, §2.3) | flag it, with why (F26) |
 
 The app's Functional Area is chosen after these checks and before the Phase-0 fixes (F26, F42). The fixes are

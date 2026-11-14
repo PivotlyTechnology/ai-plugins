@@ -44,7 +44,7 @@ unpack  Runs verify's checks (the folder id too, when --folder-id is given), the
         <dir>, which must be new or empty:
           <dir>/design/       the design set: the <docset> for check_docset.py, check_delta.py, issues.py
           <dir>/<app_slug>/   the app folder (<dir>/<app_slug>-app/ when the slug is design or manifests);
-                              node_modules/ is not in the kit: run npm install there before a build
+                              node_modules/ is not in the kit: run npm ci there before a build
           <dir>/manifests/    the working folder's manifests/, when the kit has one
           <dir>/00_INTAKE_RECORD.md   a record kit's intake record (with <dir>/manifests/)
         Prints what was restored and where.
@@ -614,7 +614,7 @@ def cmd_unpack(a):
     print(f"  design set (<docset>): {os.path.relpath(folders['design'], root)}/ — "
           f"{counts['design']} files")
     print(f"  app folder (<app folder>): {os.path.relpath(folders['src'], root)}/ — {counts['src']} files; "
-          "run npm install there before a build")
+          "run npm ci there before a build")
     if counts["manifests"]:
         print(f"  manifests: {os.path.relpath(folders['manifests'], root)}/ — {counts['manifests']} files")
     if a.folder_id is None:

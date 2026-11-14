@@ -61,9 +61,14 @@ verifies the single-file build, and hands `dist/index.html` over for upload.
 
 ## Build & verify
 ```bash
-npm install
+npm ci
 VITE_PIVOTLY_API_BASE="https://<host>/<prefix>/api" VITE_PIVOTLY_APP_SLUG="<app_slug>" [VITE_PIVOTLY_DATA_TENANT_ID="<uuid>"] VERIFY_REQUIRE_BROWSER=1 npm run verify
 ```
+`npm ci` installs exactly the versions in `package-lock.json`, which ships with the scaffold and travels in the
+app kit (D-103). Run `npm install` only after adding or removing a dependency (or merging a source's
+`package.json`), and keep the lockfile it writes; never delete the lockfile to get past an install error.
+`package.json` pins Node 26, the latest LTS (`engines`); another Node major only warns.
+
 `vite build` refuses to run without a valid base (absolute, no `/v<N>` at the end, not localhost) and slug
 (at most 100 characters), with a data tenant that is not a UUID, with the retired `VITE_PIVOTLY_TENANT_ID` set,
 or with `multi_tenant_domains` listed in `src/pivotly/surface.json` and no data tenant baked. `npm run verify` builds the single
