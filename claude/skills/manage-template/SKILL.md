@@ -1,6 +1,6 @@
 ---
 name: manage-template
-description: "Find, read, list, create, update and disable (soft-delete) Pivotly templates (reusable text such as emails, notes or messages with ${variable_name} placeholders and a documented variables list, stored as template config items) through the Pivotly MCP tool config-item_template. Use it whenever someone mentions a Pivotly template, a tpl- slug, or message text with placeholders, even without naming Pivotly. Triggers: create a closeout email template, what does tpl-service-closeout say, add ${technician_name} to the closeout template, switch the template to markdown, find templates about invoices, which templates are disabled, disable that template, turn the template back on, why did my template save fail, INVALID_VARIABLE_NAME, DUPLICATE_VARIABLE_NAME, Slug already exists."
+description: Find, read, list, create, update, validate and permanently delete Pivotly templates (named text content with ${...} placeholders that processes resolve by slug, stored as config items of item_type template, with a format, documented variables and functional-area codes) through the Pivotly MCP tool config-item_template, checking every save with validate_schema first. Use it whenever someone mentions a Pivotly template, a tpl- slug, a message or email body with placeholders, or template variables, even without naming Pivotly, e.g. create a service closeout summary template, add a technician_name placeholder to tpl-service-closeout, show me that template, list our templates, put the template in the sales functional area, delete that template for good, why did my template save fail, INVALID_VARIABLE_NAME, FA_NOT_PUBLISHED, CFG_ITEM_LOCKED.
 category: core
 ---
 
@@ -10,18 +10,18 @@ category: core
 
 # Manage Pivotly templates
 
-`§` numbers below cite the internal template API reference (revision 2026-10-17). That doc is not shipped with the plugin; everything needed to use the tool is in this file.
+`§` numbers cite the internal template API reference (revision 2026-11-12). That document is not shipped with this skill; everything needed is here.
 
 ## Safety / confirmation policy
 
-- **Never write without confirmation.** Before every `create`, `update` and `soft_delete`, show the exact change on the Review card and wait for an explicit yes (a button click or a reply). One yes covers one call. Never chain two writes on one yes.
-- **Every ⚠️ step renders the Review card with `show_widget`.** Markdown only when that tool is unavailable or the call fails.
-- **Never guess ids or slugs.** Get every `id` and `slug` from a read (`filter`, `get_by_slug`, `get`, `list`) or from the user verbatim. If a lookup returns several matches, list them and ask. If it returns none, say so; never invent one.
-- **Writes take effect immediately.** Templates have no publish step (§1, §9). A saved template is usable by processes at once, so there is no later review point: the card is the only gate.
-- **`update` with an unknown id creates a new template** (§8.6). Always `get` the id first, in the same task, so you know it exists.
-- **`soft_delete` disables; it does not delete** (§8.7). Say so on the card.
-- Resolve unknown values (slug, format, variable types) by asking *before* the card. The card shows the final payload, never a `<placeholder>`.
-- Never send `cfg_data._runtime`, `Authorization` or any header as an arg.
+- **Writes take effect at once.** A template has no publish step (§1, §9): a saved template is live immediately, and processes that resolve it by slug read the stored item, unless a process carries its own copy from its own publish (§1). Never promise a review or publish step after a save.
+- **One confirmation per call.** `create`, `update` and `delete_permanently` each need the user's explicit yes on a Review card showing exactly what will be sent. A yes covers that one call, never a chain. If the user asks for a change, rebuild, validate again and show a new card.
+- **Validate before every create and update.** Run `validate_schema` on the exact `args` first and fix what it reports (only if the live tool lists it; see "validate_schema").
+- **Every ⚠️ step renders the Review card with `show_widget`; Markdown only when that tool is unavailable or the call fails.**
+- ⚠️⚠️ **`delete_permanently` is permanent.** The template is removed for good; there is no undo, no restore and no soft-delete (§8.7). Say so plainly on the card and in chat. Never call it "disable", "turn off" or "archive", and never offer `enabled: false` as an alternative or undo: `enabled` is stored only, nothing acts on it, and template resolution does not check it (§6.1).
+- **Reads need no confirmation**: `filter`, `get_by_slug`, `get`, `list`, `validate_schema`.
+- **Ask for unknown values before the card**, never inside it. The card shows the final payload, with no placeholders.
+- Never retry a failed write unasked. Never call any operation against a guessed id: get ids from a read.
 
 ## Review card
 
@@ -29,7 +29,7 @@ Every ⚠️ step shows this card and waits for the reply. Never call the tool b
 
 **Render procedure (required, in this order):**
 1. If `mcp__visualize__read_me` / `mcp__visualize__show_widget` are deferred, load both in one call: `ToolSearch` → `select:mcp__visualize__read_me,mcp__visualize__show_widget`.
-2. Once per conversation, call `read_me` with modules `["elicitation"]`, platform `desktop` unless the client is mobile (silently).
+2. Once per conversation, call `read_me` with modules `["elicitation"]` (silently; platform `desktop` unless the client is mobile).
 3. Call `show_widget` with the HTML card below and a specific `title` such as `review_create_template_tpl_service_closeout`.
 4. End the turn. Don't restate the card in prose (one short line at most). Call the tool only after a button click or a reply.
 5. Only if those tools are neither loaded nor deferred, or `show_widget` fails, use the Markdown fallback. Never put `<details>` or HTML in the fallback.
@@ -38,31 +38,25 @@ Every ⚠️ step shows this card and waits for the reply. Never call the tool b
 
 | Source value | Say |
 |---|---|
-| `format` `text/plain` / `text/html` / `markdown` / `application/json` | Plain text / HTML / Markdown / JSON |
-| `format` absent, `""` or `null` | No format label |
-| variable `type` `text` / `number` / `boolean` / `date` | Text / Number / Yes/No / Date |
-| variable `type` `attribute` | From the record |
-| variable `type` absent | No type |
-| `default_value` | default {value} (used when the value can't be filled) |
-| `enabled: true` / `false` | Enabled / Disabled |
-| `parent_item_id` | Parent item {id} |
-| `full_path` | Path {value} |
+| `format: text/plain` | Plain text |
+| `format: text/html` | HTML |
+| `format: markdown` | Markdown |
+| `format: application/json` | JSON |
+| variable `type: text` / `number` / `boolean` / `date` | Text / Number / Yes/No / Date |
+| variable `type: attribute` | Taken from the record |
+| `enabled: true` / `false` | Enabled flag on / off (stored only) |
+| `acl_required: true` | Restricted (access grants apply) |
+| `acl_required: false` | Not restricted |
+| `area` | Functional areas (codes) |
+| `full_path` | Path |
 
-**Icon:** template → `ti-template` (Tabler outline).
+**Icon per object type** (Tabler outline): template → `ti-template`; permanent delete → `ti-trash`.
 
-**Card per operation**
+**Summary column headers:** create → "Placeholder" | "Type · notes" (one row per `cfg_data.variables[]` entry; if there are none, "Setting" | "Value" with slug, name, format, functional areas); update → "Change" | "Now → after" (one row per changed value; a `cfg_data.content` change reads "Content" | "Edited · N lines → M lines"); delete → "Setting" | "Value".
 
-| Operation | Title | Subtitle | Summary header | Rows |
-|---|---|---|---|---|
-| `create` | the name (or slug) | `New template · {description}` | Placeholder \| Type · options | one per `variables` entry: name → plain type · default |
-| `update` | the name | `Update · version {n} → {n+1}` | Change \| Before → after | one per changed value (name, description, format, content, each added/removed/changed variable, enabled) |
-| `soft_delete` | the name | `Disable · version {n} → {n+1}` | Setting \| Value | Slug, Status (Enabled → Disabled), Version |
+**Subtitles:** "New template · {description or name}", "Update · version {n} → {n+1}", "Delete permanently · cannot be undone".
 
-- Below the summary on `create` and `update`, show the content in a `<pre>` block (escape `<` and `&`): all of it up to ~15 lines, else the first 15 lines and "full text in All settings".
-- Settings line: format · Enabled/Disabled · slug.
-- Warning line when it applies: `update` → "Replaces the whole definition; keys left out are removed." `soft_delete` → "Processes that use this slug still fill it in, and the slug stays taken." Any write → "Placeholder ${x} has no variables entry" or "Variable x is not used in the content" (both are accepted by the platform, §6.3).
-- Buttons: "Create template ↗" / "Save changes ↗" / "Disable template ↗", and "Request changes ↗".
-- All settings groups: Identity (slug, name, description, full path, parent), Definition (format, full content, every variable with all its keys), Status (enabled, version before/after).
+**Settings line:** "Format {plain} · {k} functional areas · Enabled flag {on/off}". **Warning line** (only when it applies): on update "Replaces the whole content and variables" when `cfg_data` changes; on a restricted item "Restricted item · area changes need access-control manage rights"; on delete "Removed for good · no undo · processes resolving this slug get no text".
 
 **HTML card** (the `widget_code` for `show_widget`; theme colors only through CSS variables, font weights 400/500 only). Keep the `<style>` block and the closing `<script>` exactly as written; fill only the `{…}` parts:
 ```html
@@ -82,7 +76,7 @@ Every ⚠️ step shows this card and waits for the reply. Never call the tool b
 <h2 class="sr-only">Review card for {operation} {target}.</h2>
 <div style="border:0.5px solid var(--border);border-radius:12px;padding:1rem 1.25rem">
   <div style="display:flex;gap:12px;align-items:flex-start">
-    <i class="ti ti-template" style="font-size:20px;margin-top:2px;color:var(--text-secondary)" aria-hidden="true"></i>
+    <i class="ti ti-{icon}" style="font-size:20px;margin-top:2px;color:var(--text-secondary)" aria-hidden="true"></i>
     <div>
       <p style="margin:0;font-weight:500">{Template name}</p>
       <p style="margin:0;font-size:13px;color:var(--text-secondary)">{What happens} · {description}</p>
@@ -91,22 +85,20 @@ Every ⚠️ step shows this card and waits for the reply. Never call the tool b
   <div style="border-top:0.5px solid var(--border);margin:14px 0 12px"></div>
   <div style="display:grid;grid-template-columns:1fr 1fr;row-gap:8px;font-size:13px">
     <span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">{Column 1 header}</span><span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">{Column 2 header}</span>
-    <span style="color:var(--text-secondary)">{Row label}</span><span style="font-weight:500">{Plain value} · {notes}</span>
+    <span style="color:var(--text-secondary)">{Row label}</span><span style="font-weight:500">{Plain value}</span>
   </div>
-  {create / update only:}
-  <pre style="font-family:var(--font-mono);font-size:12px;white-space:pre-wrap;margin:12px 0 0;padding:8px 10px;background:var(--surface-1);border-radius:var(--radius)">{content, escaped}</pre>
-  <p style="font-size:13px;color:var(--text-secondary);margin:14px 0 0">{format · status · slug}</p>
-  {only when a warning applies:}
+  <p style="font-size:13px;color:var(--text-secondary);margin:14px 0 0">{settings line}</p>
+  {only if a warning applies:}
   <p style="font-size:13px;color:var(--text-warning);margin:6px 0 0">{warning, one line}</p>
   <div style="display:flex;gap:8px;margin-top:14px">
-    <button onclick="sendPrompt('Yes, {operation} {slug}')">{Verb} template ↗</button>
-    <button onclick="sendPrompt('I want to change something in {slug}')">Request changes ↗</button>
+    <button onclick="sendPrompt('Yes, {operation} {target}')">{Create template | Update template | Delete permanently} ↗</button>
+    <button onclick="sendPrompt('I want to change something in {target}')">Request changes ↗</button>
   </div>
 </div>
 <details class="rc-panel"><summary>All settings</summary>
-  {repeat per group:}
+  {groups: Identity (slug, name, description, path, id on update), Content (format, the full content in a <pre>), Placeholders (one row per variable with type, description, default), Access (functional areas, restricted, enabled flag)}
   <p class="rc-group">{Group}</p>
-  <div class="rc-kv"><span class="k">{Label}</span><span>{plain value, or <code>exact_id</code>}</span>{…one pair per setting}</div>
+  <div class="rc-kv"><span class="k">{Label}</span><span>{plain value, or <code>exact_id</code>}</span></div>
 </details>
 <details class="rc-panel"><summary>Markdown preview</summary>
   <table class="rc-md"><thead><tr><th>name</th><th>type</th><th>description</th><th>default_value</th></tr></thead><tbody><tr><td><code>{name}</code></td><td><code>{type}</code></td><td><code>{description}</code></td><td><code>{default_value or —}</code></td></tr></tbody></table>
@@ -125,6 +117,7 @@ document.querySelectorAll('.rc-json').forEach(function(el){
 });
 </script>
 ```
+For `delete_permanently` the proceed button reads "Delete permanently ↗" and the warning line is always shown.
 
 **Markdown fallback (only when the render procedure can't run):**
 > **{Template name}**
@@ -132,288 +125,240 @@ document.querySelectorAll('.rc-json').forEach(function(el){
 >
 > | {Column 1 header} | {Column 2 header} |
 > |---|---|
-> | {Row label} | **{Plain value} · {notes}** |
+> | {Row label} | **{Plain value}** |
 >
-> {content, in a fenced block}
+> {settings line} · {warning, if any}
 >
-> {format · status · slug} · {warning, if any}
->
-> Reply **yes** to {verb} the template, or **show settings** / **show markdown** / **show JSON** to see more.
+> Reply **yes** to {create template / update template / delete permanently}, or **show settings** / **show markdown** / **show JSON** to see more.
 
 On request: settings as a two-column Markdown table (Setting | Value), markdown as Markdown tables with exact names in backticks, JSON in a fenced ` ```json ` block.
 
 ## Mental model
 
-- A **template** is a config item of type `template`: named text (`cfg_data.content`) with `${variable_name}` placeholders, an optional `format` label and an optional `variables` list that documents the placeholders (§1, §6).
-- Processes reference a template by its **slug** and fill the placeholders from the record they are processing when they run. That resolution happens in the process endpoints, outside this skill (§6.5).
-- You can find (`filter`, `list`), read (`get_by_slug`, `get`), author (`create`, `update`) and disable (`soft_delete`) templates. There is no publish and no hard delete (§1, §8.7).
-- A published process keeps its own copy of the templates it uses; if its copy has no entry for a slug, it reads the current template (§1). So an edit may not reach a process until that process is published again.
-- Identity: `id` (UUID, server-generated) and `slug` (unique across **all** config items of every type, including disabled ones; cannot change). The `tpl-` slug prefix is a convention only (§6.1).
+- A **template** is a config item of `item_type` `template`: a named piece of text (`cfg_data.content`) with `${...}` placeholders. Processes resolve it by slug and replace the placeholders with values from the record and context they work on (§1). No operation here resolves a template.
+- `cfg_data` holds `content`, `format`, `variables` (documentation of the placeholders) and an optional `slug` copy (§6.2). `{}` is a valid `cfg_data`.
+- **Identity:** `id` (uuid, set by the platform) and `slug` (unique across all config items of every type, cannot change; convention `tpl-`) (§6.1).
+- **Lifecycle:** create → update (each update stores `version` + 1) → permanent delete. No publish step; saved = live (§1, §9).
+- **Functional areas:** `area` holds functional-area **codes** (not slugs), each a published, active functional area (§6.1).
+- **Restricted items:** `acl_required: true` makes view/edit/delete also need access grants, on the item or on its functional areas (§3.2).
 
 ## Prerequisites
 
-- The Pivotly MCP connector is connected and the user is signed in. The server sends the user's identity; never pass a token or header as an arg.
-- The tenant comes from the MCP request's `x-tenant-id` header, set by the connection, not by you.
-- The user needs a permission on object type `template` per operation (§3.4): `filter` / `list` → `list`; `get_by_slug` / `get` → `view`; `create` → `create`; `update` → `change`; `soft_delete` → `delete`.
+- The Pivotly MCP server is connected; the tool appears as `config-item_template` (no server prefix). The tenant comes from the MCP request's `x-tenant-id` header; request headers are not tool inputs, and no `x-app-slug` or `x-run-identity-token` header is sent (tool listing).
+- Role permissions: `template.list` (filter, list), `template.view` (get, get_by_slug), `template.create`, `template.edit`, `template.delete`; `acl.manage` to change `acl_required`, or `area` on a restricted item (§3.2).
+- Never send `id` on create, nor read-only keys (`created_at`, `created_by`, `modified_at`, `modified_by`, `depth`, `is_deleted`, `deleted_at`).
 
-## The tool: `config-item_template`
+## Tool: `config-item_template`
 
-Input `{ operation, args }`. `operation` is required, one of `filter` | `get_by_slug` | `get` | `list` | `create` | `update` | `soft_delete`. `args` omitted = `{}`. The schema rejects keys it doesn't list.
+Input: `{ operation, validate_schema_as?, args }`. `operation` is required; `args` omitted = `{}`; `validate_schema_as` only with `validate_schema`. Results are the raw API response (§4): success `{ data, meta, status, error: false, message?, pagination? }`, error `{ data: null, meta, status, error: true, message, details?, error_code? }`.
 
-### `args` (exactly the schema's properties)
+Not documented in the tool listing: an `outputSchema` and `annotations`, and how the tool marks a failed call (for example an `isError` result). Read the result's `status`, `error`, `error_code`, `message` and `details` before chaining; side effects below come from the doc.
 
-| Arg | Type | Used by | Notes |
+### filter — list by exact column values (§8.1)
+
+Read-only. Exact, case-sensitive equality on each sent filter, combined with AND; no sort, no total. Restricted items are listed.
+
+| args key | Type | Req | Notes |
 |---|---|---|---|
-| `itemType` | string, const `"template"` | `filter` (required) | Always `"template"`. |
-| `id` | string | `get` / `update` / `soft_delete` (required); `filter` (optional) | A UUID. On `filter`, a full UUID only (§8.1). |
-| `version` | number | `filter` | Exact match, an integer. |
-| `enabled` | boolean or string | `filter` | `true` / `false` (also `"true"`, `"false"`, `"1"`, `"0"`, any case). Disabled templates are included unless given. |
-| `isDeleted` | boolean or string | `filter` | Same spellings; every template reads `false`. |
-| `name` | string | `filter` | Exact, case-sensitive. |
-| `description` | string | `filter` | Exact. |
-| `slug` | string | `get_by_slug` (required); `filter` | Exact, case-sensitive. |
-| `fullPath` | string | `filter` | Exact. |
-| `depth` | number | `filter` | Exact, an integer. |
-| `createdBy` / `modifiedBy` | string | `filter` | A full user UUID. |
-| `parentItemId` | string | `filter` | A full UUID; matches the stored parent. |
-| `page` | integer ≥ 0 | `filter` (1-based, ≥ 1, default 1); `list` (0-based, default 0) | Different bases per operation. |
-| `limit` | integer ≤ 100 | `filter` | Default 25. `0` returns `[]`; negative fails with 500. |
-| `fetchType` | `"list"` \| `"paginated"` | `list` | Default `paginated`; `list` returns every match and ignores `page` / `pageSize`. |
-| `pageSize` | integer 1–100 | `list` | Default 25. |
-| `slugContains` | string | `list` | Slug contains this, ignoring case. |
-| `search` | string | `list` | Name or slug contains this, ignoring case. |
-| `sortModel` | string, array or object | `list` | `[{ field, sort: "asc" \| "desc" }]`, camelCase read field names. Default `createdAt` desc. |
-| `filterModel` | string, array or object | `list` | See Shared mechanics. |
-| `parameters` | object `{ id? }` | `create` / `update` / `soft_delete` | `id`: forbidden on `create`, must equal `args.id` on `update`, ignored on `soft_delete`. Never sent. Leave it out. |
-| `data` | object | `create` / `update` (required); `soft_delete` (optional) | snake_case keys, below. |
+| `itemType` | string | ! | exactly `"template"` |
+| `id` | string | ? | uuid; a non-uuid fails with 500 |
+| `version`, `depth` | number | ? | integers |
+| `enabled`, `isDeleted` | boolean or string | ? | `true`/`1`/`false`/`0` |
+| `name`, `description`, `slug`, `fullPath` | string | ? | exact |
+| `createdBy`, `modifiedBy` | string | ? | uuid |
+| `parentItemId` | string | ? | ⚠️ not usable: filtering on it fails with 500, and reads return `parentItemId` as `null` (§8.1, §14) |
+| `page` | number | ? | ≥ 1, default 1 |
+| `limit` | number | ? | ≤ 100, default 25; no minimum: `0` → empty page, negative → every row when `page` is 1, 500 when `page` ≥ 2 (§5.1) |
 
-### `args.data` — snake_case write keys
+Output: `data` = array of read-form records (§6.5), no `pagination`. Page until a page returns fewer than `limit` rows. Send `isDeleted: false` to hide legacy deleted rows.
+Errors: 500 `Failed to fetch config items by columns` → a filter value the column can't hold; fix the value.
+Example: `{ "operation": "filter", "args": { "itemType": "template", "slug": "tpl-service-closeout", "isDeleted": false, "limit": 25 } }`
 
-| Key | Type | `create` | `update` | Notes |
-|---|---|---|---|---|
-| `slug` | string | required | required, the current slug | 1–128 chars matching `^[a-z][a-z0-9_-]{0,127}$`, not starting with `sys_`, unused by any config item. The tool accepts up to 255; 129–255 fails at save (`VALUE` twice). Cannot change. |
-| `item_type` | string | required, `"template"` | required, `"template"` | |
-| `cfg_data` | object | required (`{}` is accepted) | required, **complete** | Replaces the stored `cfg_data` whole. See `cfg_data` below. |
-| `name` | string ≤ 255 | optional, defaults to the slug | optional, kept if omitted | Not `null`. On update, blank fails (`REQUIRED`). |
-| `description` | string ≤ 1000 or `null` | optional, default `null` | optional, kept if omitted | On update, `""` or blank stores `null`. |
-| `parent_item_id` | UUID string | optional | optional | Not `null`; cannot be cleared once set; existence not checked. |
-| `full_path` | string ≤ 500 | optional, defaults to the slug | optional, kept if omitted | Not `null`. On update, blank fails (`23502`). |
-| `enabled` | boolean or `null` | optional, `null`/omitted → `true` | optional; `null` fails (`23502`) | `soft_delete` forces `false`. |
-| `version` | positive integer | ignored | ignored | Server-set. Never send. |
-| `id` | UUID string | forbidden | optional, must equal `args.id` | Never send. |
+### get_by_slug — one template by slug (§8.2)
 
-### Output (all operations)
+Read-only. `args.slug` (string, required, exact, case-sensitive; no surrounding spaces). Output: `data` = read-form record plus `access` (§6.6); `message` `Config item retrieved successfully`.
+Errors: 404 `NOT_FOUND` `No viewable configuration item matches the request not found` → no such template, or the caller may not view it (same answer); 404 `template with slug "<slug>" not found` → strip spaces from the slug.
+Example: `{ "operation": "get_by_slug", "args": { "slug": "tpl-service-closeout" } }`
 
-The raw API response envelope (§4): `{ data, meta, status, error, message?, pagination?, details?, error_code? }`.
-- **Reads** (`filter`, `get_by_slug`, `get`, `list`) return **camelCase** keys: `id`, `itemType`, `slug`, `name`, `description`, `fullPath`, `parentItemId`, `enabled`, `isDeleted`, `version`, `depth`, `cfgData`, `createdAt`, `createdBy`, `createdByIdentity`, `modifiedAt`, `modifiedBy`, `modifiedByIdentity`, `deletedAt`.
-- **Writes** return the saved record with **snake_case** keys (`cfg_data`, `full_path`, `parent_item_id`, `is_deleted`, `deleted_at`, `created_at`, `modified_by`, …) and `meta` `{ action: "insert" | "update", id, slug, version, item_type }`.
-- Fields that feed the next call: `data.id`, `data.slug`, `data.version`, `data.enabled`, `data.cfgData`; on `list`, `pagination.total_records`.
+### get — one template by id (§8.3)
 
-## Operations
+Read-only. `args.id` (uuid, required). Output as `get_by_slug`, without `message`.
+Errors: 404 `NOT_FOUND` → not found or not viewable; 404 `Config item type mismatch: expected template, got <type> not found` → the id is another item type; 500 `Internal server error` → the id is not a uuid.
 
-### `filter` — exact-match lookup (§8.1)
-Read only. Required: `itemType: "template"`. Every other filter is an exact, case-sensitive equality, combined with AND. Returns a plain array in `data`, no order, no total, no `pagination`. Paging (`page` ≥ 1, `limit` ≤ 100) is not stable between calls; use `list` to page.
-```json
-{ "operation": "filter", "args": { "itemType": "template", "slug": "tpl-service-closeout" } }
-```
+### list — paged list with sort and filter (§8.4, §5.2)
 
-### `get_by_slug` — one template by slug (§8.2)
-Read only. Required: `slug`, exact and case-sensitive. A slug held by another config-item type returns 404. A disabled template is returned with `enabled: false`.
-```json
-{ "operation": "get_by_slug", "args": { "slug": "tpl-service-closeout" } }
-```
+Read-only. Restricted items are listed.
 
-### `get` — one template by id (§8.3)
-Read only. Required: `id` (a UUID; a non-UUID fails with 500 `Failed to fetch config item`). An id of another type returns 404 `Config item type mismatch: expected template, got <stored type> not found`.
-```json
-{ "operation": "get", "args": { "id": "9d2f4a6e-3b1c-4e8f-a7d5-0c6b2e9f1a34" } }
-```
-
-### `list` — search, sort, page (§8.4)
-Read only. Partial-match search (`search`, `slugContains`), structured `filterModel`, `sortModel`, and a total in `pagination.total_records`. Disabled templates are included; filter on `enabled` to leave them out. A page past the end returns `[]` with the real total.
-```json
-{ "operation": "list", "args": { "search": "closeout", "pageSize": 25, "sortModel": [{ "field": "name", "sort": "asc" }] } }
-```
-
-### `create` ⚠️ (confirm first) (§8.5)
-Inserts a new template, `version` 1. Takes effect immediately. Not idempotent: repeating it fails with `23505`. Required: `data.slug`, `data.item_type`, `data.cfg_data`. → Review card (render, then wait).
-```json
-{ "operation": "create", "args": { "data": {
-  "slug": "tpl-service-closeout", "item_type": "template", "name": "Service closeout",
-  "description": "Closing note sent when a service job completes.",
-  "cfg_data": { "format": "markdown",
-    "content": "# Service closeout for ${customer_name}\n\nWork performed: ${work_summary}",
-    "variables": [
-      { "name": "customer_name", "type": "attribute", "description": "Customer name from the record" },
-      { "name": "work_summary", "type": "text", "description": "Summary of the work performed" } ] } } } }
-```
-Success: `status` 201, `meta.action` `insert`, `data.id`.
-
-### `update` ⚠️ (confirm first; read first) (§8.6)
-A **full resubmission**: send `args.id`, `data.slug` (the current slug), `data.item_type` `"template"` and the **complete** `cfg_data`. Omitted `name`, `description`, `parent_item_id`, `full_path`, `enabled` keep their stored values. Keys missing from `cfg_data` are removed. No version check: the last write wins. Every successful call increments `version`, even with no change. **An unknown id inserts a new template** (`meta.action` `insert`). → Review card (render, then wait).
-```json
-{ "operation": "update", "args": { "id": "9d2f4a6e-3b1c-4e8f-a7d5-0c6b2e9f1a34", "data": {
-  "slug": "tpl-service-closeout", "item_type": "template",
-  "cfg_data": { "format": "markdown", "content": "…complete content…", "variables": [ "…every entry…" ] } } } }
-```
-Success: `status` 200, `meta.action` `update`, `meta.version` = previous + 1. If `meta.action` is `insert`, tell the user a new template was created.
-
-### `soft_delete` ⚠️ (confirm first) (§8.7)
-Sets `enabled` to `false` and saves a new version. The template stays readable and listed (`isDeleted: false`), processes still resolve it (resolution does not check `enabled`), and the slug stays taken. Required: `args.id`. Send no `data` (any `data.cfg_data` sent replaces the definition). Calling it again on a disabled template succeeds and bumps `version` again. Re-enable with `update` and `"enabled": true`. → Review card (render, then wait).
-```json
-{ "operation": "soft_delete", "args": { "id": "9d2f4a6e-3b1c-4e8f-a7d5-0c6b2e9f1a34" } }
-```
-
-## `cfg_data` — the template definition (§6.2–§6.6)
-
-An object; no key is required. Checked at save by the platform (`create`, `update` and `soft_delete`); all failures are reported together.
-
-| Key | Type | Rule | Code on failure |
-|---|---|---|---|
-| `content` | string | When present, a string; `null` rejected; `""` accepted; no length limit beyond the body size. Placeholders are not checked at save. | `TYPE` |
-| `format` | string | When present and not `""`/`null`: `text/plain`, `text/html`, `markdown` or `application/json`. A label for consumers; resolution doesn't use it. | `INVALID_FORMAT` |
-| `variables` | array of objects | When present, an array; `null` rejected; each entry an object. | `TYPE` |
-| `slug` | string | Optional copy of the record slug; when non-empty must equal `data.slug` exactly. | `SLUG_DENORM_MATCH` |
-| `_runtime` | any | Reserved for the platform. **Never send it**, and drop it from a read before `update`. | — |
-| any other key | any | Stored as sent. Keep it on `update` unless the user asks to remove it. | — |
-
-`variables[]` entry (no key required):
-
-| Key | Rule | Code on failure |
+| args key | Type | Notes |
 |---|---|---|
-| `name` | When non-empty: `^[a-z][a-z0-9_]*$` (lowercase letter first; lowercase, digits, `_`; **no `-`**). Unique ignoring case. `""` / `null` accepted for work in progress. | `INVALID_VARIABLE_NAME`, `DUPLICATE_VARIABLE_NAME` |
-| `type` | When non-empty: `text`, `number`, `boolean`, `date` or `attribute` (`attribute` = the value comes straight from the record being processed). | `INVALID_VARIABLE_TYPE` |
-| `description` | Not validated. | — |
-| `default_value` | Not validated; used when the variable cannot be resolved. | — |
+| `fetchType` | `"paginated"` \| `"list"` | default `paginated`; `list` returns every row |
+| `page` | number | ≥ 0, zero-based, default 0 |
+| `pageSize` | number | 1–100, default 25 |
+| `slugContains` | string | case-insensitive; `%` and `_` act as wildcards |
+| `search` | string | name or slug contains, case-insensitive; `%`/`_` wildcards |
+| `sortModel` | array | structured value (not a string): `[{ "field", "sort": "asc" \| "desc" }]`; the tool JSON-encodes it. Default `createdAt` desc |
+| `filterModel` | array or object | structured value: a bare array of items, or `{ items?, logicOperator?: "and" \| "or", quickFilterValues?: string[], quickFilterLogicOperator?: "and" \| "or" }`; item `{ field, operator, value? }` |
 
-**Placeholders.** Write `${name}` in `content`. `variables` documents the content; it does not limit substitution. A placeholder without an entry still resolves, and an entry without a placeholder is accepted (§6.3, §6.5). A template whose `content` is missing, empty or only whitespace resolves to nothing.
+Fields (sort and filter): `id`, `itemType`, `isDeleted`, `version`, `enabled`, `parentItemId` (⚠️ not usable), `name`, `description`, `slug`, `fullPath`, `depth`, `cfgData`, `createdAt`, `createdBy`, `createdByIdentity`, `modifiedAt`, `modifiedBy`, `modifiedByIdentity`, `deletedAt`, `area`, `aclRequired`.
+Operators: `contains`, `doesNotContain`, `startsWith`, `endsWith` (string value, case-insensitive), `equals`/`is`/`=`, `doesNotEqual`/`not`/`!=`, `>`/`after`, `>=`/`onOrAfter`, `<`/`before`, `<=`/`onOrBefore`, `isEmpty`, `isNotEmpty`, `isAnyOf` (non-empty array). A comparison item with a null or missing `value` is skipped; an unknown field is skipped (§5.2).
+Output: `data` array of read-form records, `pagination` `{ page, page_size, total_records }` (`page`/`page_size` null with `fetchType: "list"`).
+Errors: 500 `Failed to fetch config items` → a value the field can't hold (for example text against `version`).
+Example: `{ "operation": "list", "args": { "page": 0, "pageSize": 10, "search": "closeout", "sortModel": [{ "field": "createdAt", "sort": "desc" }], "filterModel": { "items": [{ "field": "isDeleted", "operator": "is", "value": false }], "logicOperator": "and" } } }`
 
-**Authoring conventions this skill applies** (not platform rules; tell the user, and drop any they decline):
-- Suggest a `tpl-` slug derived from the name (e.g. `tpl-service-closeout`).
-- Add one `variables` entry per distinct `${…}` placeholder, with a `type` and a short `description`; ask for any type you can't tell from context.
-- Set `format` when the user says what the text is (email HTML → `text/html`, a note → `markdown`); otherwise ask or leave it out.
-- Don't set `cfg_data.slug`; it is optional and can only cause `SLUG_DENORM_MATCH`.
+### create — new template (§8.5) ⚠️ writes; live at once
+
+Confirm first (Review card). `args`: `data` (required), `parameters` (optional, `{}` only; `id` forbidden).
+
+| `data` key | Type | Req | Default / rule |
+|---|---|---|---|
+| `slug` | string | ! | `^[a-z][a-z0-9_-]{0,127}$`, not starting with `sys_`, unique across all config items; convention `tpl-` |
+| `item_type` | string | ! | exactly `"template"` |
+| `cfg_data` | object | ! | see "cfg_data"; `{}` is valid |
+| `name` | string | ? | ≤ 255; missing or `""` → the slug |
+| `description` | string \| null | ? | ≤ 1000; default `null` |
+| `full_path` | string | ? | ≤ 500; missing or `""` → the slug |
+| `parent_item_id` | string (uuid) | ? | existence not checked; `null` refused |
+| `enabled` | boolean \| null | ? | `null` or missing → `true`; stored only |
+| `area` | string[] | ? | functional-area codes, each published and active; default `[]` |
+| `acl_required` | boolean | ? | default `false`; `true` is rejected on create |
+| `version` | integer | ? | ignored, never sent |
+| `id` | — | forbidden | |
+
+Output (201): `data` = stored row in write form (snake_case, §6.5); `meta` `{ action: "insert", id, slug, version: 1, item_type }`; `message` `success`.
+Errors → next action:
+- 400 `INVALID` `Validation failed` → fix each `details[]` entry (§6.4 table under "cfg_data"), validate, new card.
+- 409 `23505` `Slug "<slug>" already exists. Provide _parameters.id to update the existing record (id=<id>).` → a template already has this slug: offer to update that one, or pick another slug. If the id belongs to a legacy deleted row, no operation here frees the slug (§14).
+- 400 `22023` `Slug "<slug>" already exists with item_type "<other type>"; cannot save as "template".` → choose another slug.
+- 400 `22023` with `… Code: FA_NOT_PUBLISHED` → a code in `area` is not a published, active functional area; ask for the right code.
+- 400 `22023` with `… Code: ACL_MANAGE_GRANT_REQUIRED` → `acl_required: true` on create; create unrestricted first.
+- 403 `ACCESS_DENIED` `template.create is required to create this item` → the user lacks the right; stop.
+Not idempotent: a retried successful create fails with 409.
+
+### update — change a template (§8.6) ⚠️ writes; live at once
+
+Confirm first (Review card). `args`: `id` (uuid, required), `data` (required), `parameters` (optional; `id` must equal `args.id`, never sent).
+
+**A full resubmission.** `data` must carry `slug` (the CURRENT slug), `item_type: "template"` and the **complete** `cfg_data`, which replaces the stored one as a whole: any key left out is removed. Read the item first and resend its full `cfgData` with the change applied.
+
+| `data` key | Rule on update |
+|---|---|
+| `slug` | ! must equal the stored slug (cannot change) |
+| `item_type` | ! `"template"` |
+| `cfg_data` | ! complete; replaces the stored `cfg_data` |
+| `name` | omitted → kept; trimmed; blank → `INVALID` `REQUIRED` at `$.name` |
+| `description` | omitted → kept; `null`, `""` or blank → cleared |
+| `full_path` | omitted → kept; blank → 409 `23502` |
+| `parent_item_id` | omitted → kept |
+| `enabled` | omitted → kept; `null` → 409 `23502` |
+| `area` | omitted → stored list kept (and re-checked); a list replaces it; `[]` clears it |
+| `acl_required` | omitted → kept; a change needs `acl.manage` (plus an effective manage Allow when restricted) |
+| `id` | optional, must equal `args.id`; never sent |
+| `version`, `created_at`, `created_by`, `modified_at`, `modified_by`, `depth` | `version`/`modified_*`/`depth` ignored; `created_at`/`created_by` refused |
+
+Output (200): write-form row; `meta` `{ action: "update", id, slug, version, item_type }`. ⚠️ An unknown `args.id` **creates** a template with that id (`meta.action` `insert`, `version` 1): always take the id from a read, and check `meta.action`.
+Errors → next action:
+- 400 `INVALID` → fix `details[]`, validate, new card.
+- 400 `22023` `Slug mismatch for id <id> (existing="…", provided="…")` → send the stored slug; a slug cannot be renamed.
+- 400 `22023` with `… Code: FA_NOT_PUBLISHED` → a sent **or kept** area code is no longer published/active; ask which codes to keep.
+- 403 `ACCESS_DENIED` `Changing the area of a restricted item requires acl.manage and resource ACL manage on it` → stop; the user needs access-control manage rights.
+- 403 `42501` with `… Code: ACCESS_DENIED` or `… Code: ACL_MANAGE_GRANT_REQUIRED` → `acl_required` change without the rights; stop.
+- 403 `ACCESS_DENIED` `template.edit (and the item's resource ACL edit when restricted) is required` → stop.
+- 404 `NOT_FOUND` → not viewable, or a legacy deleted row.
+- 409 `CFG_ITEM_LOCKED` → the item came from a configuration release and is locked: `name`, `description` and `cfg_data` can't change here (the message names where to change it); `enabled`, `full_path`, `area`, `parent_item_id`, `acl_required` stay writable with the stored `cfg_data` resent unchanged.
+- 409 `23502` → `full_path` blank or `enabled: null`.
+No version check: the last write wins.
+
+### delete_permanently — remove a template for good (§8.7) ⚠️⚠️ irreversible
+
+Confirm first (Review card, "Delete permanently ↗"). `args.id` (uuid, required). The item is found **by id alone, not by type**: only send an id you just read as a template.
+Effect: the template is removed permanently; its slug becomes free; its change history is kept; access grants recorded for it are not removed. Processes resolving the slug then get no text, unless they carry their own copy (§8.7). No undo.
+Output: `data` `{ id, item_type, slug, version }`; `meta` `{ action: "delete", id, cleaned: {} }`; `message` `delete`.
+Errors: 404 `NOT_FOUND` `No live configuration item matches the request not found` → already gone (repeating the call gives this); 404 `… viewable …` → not viewable; 403 `ACCESS_DENIED` → no delete right; 409 `CFG_ITEM_LOCKED` → locked by a configuration release; the lock must be overridden first, which this tool cannot do.
+
+## validate_schema
+
+Read-only, writes nothing, needs no confirmation (tool listing). `validate_schema_as`: `"create"` | `"update"` (required here, not allowed with any other operation) and `args` = exactly the `args` that operation will be sent.
+- **Only if the live tool lists it**: check the tool's `operation` enum as the client shows it now. If `validate_schema` is missing, or a call is rejected because `operation` doesn't accept it, skip every validation step for the rest of the conversation and go straight to the card. That is not a payload problem.
+- **Passed** (result text starts with `validation: passed`): show the card for the same `args`; the card may carry one muted line from the result's `not_checked`.
+- **Rejected** (an error listing each issue with its path, e.g. `operation "create": args.data.slug: …`): no card. Fix mechanical issues yourself (`item_type` missing, a `cfg_data.slug` that differs from `slug`, your own type mistakes). A fix that changes a value the user gave (their slug, a variable name, a format, an area code) is shown and asked first. Validate again; after 3 failed rounds, stop and report.
+- Which save-time checks it covers is not documented. Slug uniqueness, area codes, permissions, the release lock and possibly the §6.4 content checks run only when the write runs; keep the write's error handling.
+
+## cfg_data (§6.2–§6.4)
+
+| Key | Rule | Failure (`details[].code` at path) |
+|---|---|---|
+| `content` | string; `${...}` placeholders stored as written, not checked | `TYPE` at `$.cfg_data.content` |
+| `format` | `text/plain` \| `text/html` \| `markdown` \| `application/json` when set; display metadata only | `INVALID_FORMAT` at `$.cfg_data.format` |
+| `variables` | array of objects when present | `TYPE` at `$.cfg_data.variables` / `$.cfg_data.variables[<n>]` |
+| `variables[].name` | `^[a-z][a-z0-9_]*$` when non-empty; unique case-insensitively | `INVALID_VARIABLE_NAME`, `DUPLICATE_VARIABLE_NAME` |
+| `variables[].type` | `text` \| `number` \| `boolean` \| `date` \| `attribute` when set | `INVALID_VARIABLE_TYPE` |
+| `variables[].description`, `default_value` | any, not checked | — |
+| `slug` | when set, equals the outer `slug` | `SLUG_DENORM_MATCH` at `$.cfg_data.slug` |
+| any other key | stored as sent | — |
+
+Slug failures: `VALUE` (pattern or > 128 characters) and `RESERVED_PREFIX_SYS` at `$.slug`. All failures come back together in one 400 `INVALID` with `details[]` entries `{ path, code, detail, severity, remediation, current?, proposed? }` (§6.4).
 
 ## Shared mechanics
 
-- **Mixed case styles, by layer:** filter and list args and every read result are camelCase (`itemType`, `fullPath`, `cfgData`); `args.data` and write results are snake_case (`item_type`, `full_path`, `cfg_data`). Copy keys from the right layer: never put a read key into `data`.
-- **`filterModel`** (`list`): `{ items?: [{ field, operator, value? }], logicOperator?: "and" | "or", quickFilterValues?: string[], quickFilterLogicOperator?: "and" | "or" }` or a bare array of items. `field` is a camelCase read field name. Operators: `contains`, `doesNotContain`, `startsWith`, `endsWith`, `isEmpty`, `isNotEmpty`, `isAnyOf`, `equals` / `is` / `=`, `doesNotEqual` / `not` / `!=`, `>` / `after`, `>=` / `onOrAfter`, `<` / `before`, `<=` / `onOrBefore`. Quick-filter terms match name, slug, description or full path, ignoring case.
-- Invalid `sortModel` or `filterModel` content is **ignored silently**, not rejected. If results look unfiltered, check the model. A value of the wrong type for its field (e.g. `"abc"` against `version`) fails with 500 `Failed to fetch config items`.
-- `%` and `_` act as wildcards in `search`, `slugContains`, the text operators and quick filters; they are not escaped. A slug search for `tpl_x` also matches `tpl-x`.
-- On `id`, `createdBy`, `modifiedBy`, a `filterModel` value that is not a full UUID is matched as "contains".
-
-## Errors → next action (§4, §11)
-
-**Branch on `error_code` and `details`, not on the status alone.** Every refusal at save is HTTP **500** with `error_code` set, even though the request caused it. A 500 without `error_code` is a server or read failure.
-
-| Result | Meaning | Next action |
-|---|---|---|
-| 400, `details[]` `{ field, message, code }` | Request shape problem (`invalid_type`, `too_small`, `too_big`, `invalid_format`, `invalid_value`, `invalid_union`); `message` is `Schema validation error` when several | Fix the named `field`; show a new card if the payload changes. |
-| 400 `Item type mismatch: URL specifies "template" but body specifies "<item_type>".` | `data.item_type` isn't `template` | Set `"template"`. |
-| 400 `ID should not be provided for creation. Use PATCH for updates.` | An id was sent on `create` | Remove it. |
-| 400 `ID mismatch between URL and body.` | `data.id` differs from `args.id` | Remove `data.id`. |
-| 401 `Missing bearer token`, `Invalid token format`, `Unsecured tokens are not accepted`, `Token validation failed` | Sign-in problem | Ask the user to reconnect or sign in again. Stop. |
-| 401 `meta.code` `USER_NOT_IN_IAM` | Signed in but not a registered platform user | Tell the user; an admin must register them. Stop. |
-| 403 `{"error":"Authorization failed. You don't have access to perform this action."}` | Missing permission (see Prerequisites) | Name the action needed. Stop. |
-| 404 `Config item not found` / `template with slug "<slug>" not found` / `Config item type mismatch: …` | Nothing matches, or the id/slug belongs to another type | Re-find with `list` or `filter`; never guess. |
-| 500 `error_code` `INVALID`, `message` `Validation failed` | Save-time rule failures in `details[]` (table below) | Explain each entry in plain words; fix; new card. |
-| 500 `22023` `Slug "<slug>" already exists with item_type "<other type>"; cannot save as "template".` | Slug used by another config-item type | Pick another slug. |
-| 500 `23505` `Slug "<slug>" already exists. Provide _parameters.id to update the existing record (id=<existing id>).` | Another template has the slug | Offer to `get` that id and `update` it instead (new card), or pick another slug. |
-| 500 `23505` `duplicate key value violates unique constraint "…"` | A concurrent create took the slug | Re-check with `get_by_slug`. |
-| 500 `22023` `Slug mismatch for id <id> (…)` | `update` / `soft_delete` sent a slug different from the stored one | Slugs can't change; resend the stored slug. |
-| 500 `22023` `Item type conflict for slug "…" (…)` | The id belongs to another config-item type | Wrong id; re-find the template. |
-| 500 `23502` `null value in column "full_path" …` / `… "enabled" …` | Blank `full_path` or `null` `enabled` on update | Omit the key or send a value. |
-| 500 `Failed to fetch config items by columns` | A `filter` value the platform can't compare (non-UUID id, non-integer version, negative `limit`) | Fix the filter. |
-| 500 `Failed to fetch config item` | `get` / `soft_delete` with a non-UUID id, or a read failure | Use a real UUID from a read. |
-| 500 `Failed to check authorization via …` | The connection's tenant setting is not a UUID, or the permission check failed | Report it; don't retry blindly. |
-| 413 `Request body is too large` | Body over the deployment's limit | Shorten the content. |
-| 500 `Internal server error` | Unexpected failure (on `update`, also a non-UUID id) | Report it; ask before retrying. |
-
-A failed save changes nothing (§4.4).
-
-**Save-time `details[]` entries** (`error_code` `INVALID`): each is `{ path, code, detail, severity: "error", remediation: "rename_and_retry" | "none", current?, proposed? }`.
-
-| `code` | `path` | Plain meaning |
-|---|---|---|
-| `REQUIRED` | `$.name` | The name is blank (update and disable only). |
-| `VALUE` | `$.slug` | Slug longer than 128, or not matching `^[a-z][a-z0-9_-]{0,127}$`. |
-| `RESERVED_PREFIX_SYS` | `$.slug` | Slug starts with `sys_`, which is reserved. |
-| `SLUG_DENORM_MATCH` | `$.cfg_data.slug` | `cfg_data.slug` differs from the slug; `proposed` holds the value that passes (or remove the key). |
-| `TYPE` | `$.cfg_data.content` | `content` is not a string (`null` included). |
-| `TYPE` | `$.cfg_data.variables` | `variables` is not an array (`null` included). |
-| `TYPE` | `$.cfg_data.variables[i]` | Entry `i` (0-based) is not an object. |
-| `INVALID_FORMAT` | `$.cfg_data.format` | `format` is not one of the four values. |
-| `INVALID_VARIABLE_NAME` | `$.cfg_data.variables[i].name` | Name breaks `^[a-z][a-z0-9_]*$` (e.g. `Work_Summary`, `work-summary`); `current` shows it. |
-| `INVALID_VARIABLE_TYPE` | `$.cfg_data.variables[i].type` | Type is not `text`, `number`, `boolean`, `date` or `attribute`. |
-| `DUPLICATE_VARIABLE_NAME` | `$.cfg_data.variables` | Two entries share a name ignoring case; `current` is the name in lowercase. |
-| `INVALID` | `$` | The validator itself failed; `detail` holds the platform text. Report it. |
-
-When renaming a variable to fix `INVALID_VARIABLE_NAME`, rename the matching `${…}` placeholder in `content` too, and show both on the card.
+- **Mixed key styles, on purpose.** Reads return camelCase keys (`itemType`, `cfgData`, `fullPath`, `parentItemId`, `aclRequired`); writes take and return snake_case (`item_type`, `cfg_data`, `full_path`, `parent_item_id`, `acl_required`) (§6.5). Tool `args` for `filter` and `list` are camelCase like the query parameters. When building an update from a read, map each key through §6.5 (for example `cfgData` → `cfg_data`); never send read keys or read-only keys in `data`.
+- **`access` block** on `get` / `get_by_slug`: `can_edit`, `can_delete`, `can_manage` tell what this caller may do (§6.6). `can_publish` and `can_execute` have no use for templates.
+- **Functional-area codes.** `config-item_functional-area` (its `list_published` operation) lists published, active areas; an area's code is its slug without `fa-` (tool listing). The platform removes duplicates and blanks and sorts the list (§6.1).
+- **Restricted items** (`aclRequired: true`): view needs an effective Allow (else 404), edit/delete an Allow (else 403). The `area` codes decide which functional-area grants apply, which is why changing them needs `acl.manage` plus an effective manage Allow (§3.2).
 
 ## Workflows
 
-### Find a template
-1. Slug given exactly → `get_by_slug`. Otherwise `list` with `search` (and `filterModel` `enabled` `is` `true` for active only).
-2. Several matches → show name, slug, enabled, modified; ask which. None → say so.
-
-### Read / explain a template
-`get_by_slug` or `get` → show name, slug, format, enabled, version, the content, and the variables (plain types). Point out placeholders with no `variables` entry and entries not used in the content.
+### Find and read a template
+1. Slug known → `get_by_slug`. Id known → `get`. Otherwise `list` with `search` (and the `isDeleted` filter item `is false`), then read the chosen one.
+2. Show name, slug, format, the content, the variables, the functional areas and what the caller may do (`access`).
 
 ### Create a template
-1. Collect the name, the text and what each placeholder means. Ask for anything missing.
-2. Check the slug is free: `get_by_slug`; a 404 means no template holds it (another type still might: `22023` at save).
-3. Build `data` with the conventions above. ⚠️ **`create`** → Review card (render, then wait).
-4. On yes, call `create`. Report `data.id`, slug, version 1. Mention processes can use it at once.
+1. Gather: slug (suggest `tpl-…`), name, content with `${...}` placeholders, format, one variable entry per placeholder the user wants documented, functional-area codes. Ask for anything only the user knows.
+2. Build `args.data` (`item_type: "template"`). Leave out `acl_required` (it cannot be `true` here) and `id`.
+3. Validate, only if the live tool lists `validate_schema` (otherwise step 4): `validate_schema` with `validate_schema_as: "create"` and the exact `create` args. Rejected → fix mechanical issues; a fix that changes a value the user gave: show it and ask first. Validate again; after 3 rounds, stop and report. Passed → step 4.
+4. ⚠️ Preview the same payload → Review card (render, then wait). The user requests a change → back to step 3.
+5. Call `create` with exactly that payload. On error: report it, propose a fix, back to step 3. Never retry unasked.
+6. Report the saved `id`, `slug` and `version` from the result, and that it is live now.
 
-### Update a template (content, variables, name, format, re-enable)
-1. Find it and `get` it now (never reuse an old read or a guessed id).
-2. Build `data` from the read: `slug` = `data.slug`; `item_type` `"template"`; `cfg_data` = the read's `cfgData` with the requested change applied (keep every other key; drop `_runtime`). Send `name`, `description`, `full_path`, `enabled` only when they change. Never copy `parentItemId` from a read: reads always show it as `null`.
-3. ⚠️ **`update`** → Review card showing before → after (render, then wait).
-4. On yes, call `update`. Report `meta.version`. If `meta.action` is `insert`, say a new template was created. Mention a published process may keep its own copy until it is published again.
+### Update a template (content, variables, name, functional areas)
+1. Read it (`get_by_slug` or `get`). Note `id`, `slug`, `version`, `cfgData`, `area`, `aclRequired` and `access`. If `access.can_edit` is false, stop and say so. On a restricted item, an `area` change needs `access.can_manage` true.
+2. Build `args`: `id`; `data.slug` = stored slug, `data.item_type: "template"`, `data.cfg_data` = the complete stored `cfgData` with the user's change applied. Add only the optional keys that change (`name`, `description`, `full_path`, `enabled`, `area`, `acl_required`). Never send `parent_item_id: null`: reads always return null (§14), so leave it out.
+3. `area`: codes, not slugs. Sending a list replaces the stored one; `[]` clears it; leaving it out keeps it.
+4. Validate, only if the live tool lists `validate_schema` (otherwise step 5): `validate_schema` with `validate_schema_as: "update"` and the exact `update` args. Rejected → fix mechanical issues; a fix that changes a value the user gave: show it and ask first. Validate again; after 3 rounds, stop and report. Passed → step 5.
+5. ⚠️ Preview: "Now → after" for every changed value → Review card (render, then wait). The user requests a change → back to step 4.
+6. Call `update` with exactly that payload. Check `meta.action` is `update` (an `insert` means the id was unknown and a new template was made: report it). On error: report, propose a fix, back to step 4. Never retry unasked.
+7. Report the new `version`; the change is live now.
 
-### Disable a template
-1. Find it and `get` it.
-2. ⚠️ **`soft_delete`** → Review card with the warning that processes still fill it in and the slug stays taken (render, then wait).
-3. On yes, call it with `args.id` only. Report `enabled: false` and the new version. Offer: re-enable later with `update`.
-
-### Explain a failed save
-Read `error_code`, then each `details[]` entry (`path`, `code`, `current`, `proposed`, `remediation`) and say in plain words what to change. `remediation` `rename_and_retry` means change the value and send again. Propose the fixed payload on a new card; never resend without a new yes.
+### Delete a template permanently
+1. Read it by id or slug; confirm `itemType` is `template`; note `access.can_delete`.
+2. Tell the user plainly: this removes the template for good, with no undo, and processes that resolve its slug will get no text.
+3. ⚠️⚠️ Preview → Review card with "Delete permanently ↗" and the warning line (render, then wait).
+4. Call `delete_permanently` with `{ "id": "<id>" }`.
+5. Verify with `get` on the same id: 404 `NOT_FOUND` confirms it is gone. Report that, and that the slug is free again.
 
 ## User phrasing → call
 
 | User says | Call |
 |---|---|
-| "show me tpl-service-closeout", "what does the closeout template say" | `get_by_slug` `{ slug }` (exact slug) or `list` `{ search }` first |
-| "find templates about invoices", "list my templates" | `list` `{ search: "invoice" }` / `list` `{}` |
-| "which templates are disabled" | `list` `{ filterModel: { items: [{ field: "enabled", operator: "is", value: false }] } }` |
-| "the template called Service closeout" | `filter` `{ itemType: "template", name: "Service closeout" }` (exact, case-sensitive; fall back to `list` `{ search }`) |
-| "create a closeout email template" | Create workflow → ⚠️ `create` |
-| "add ${technician_name} to the closeout template" | Update workflow: add the placeholder to `content` and a `variables` entry → ⚠️ `update` |
-| "make it markdown", "rename the template" | Update workflow (`cfg_data.format` / `data.name`) → ⚠️ `update` |
-| "disable / delete / retire that template" | Disable workflow → ⚠️ `soft_delete` (say it disables, not deletes) |
-| "turn the template back on" | Update workflow with `enabled: true` → ⚠️ `update` |
-| "why did my template save fail", "INVALID_VARIABLE_NAME" | Explain a failed save |
-| "change the slug" | Not possible: the slug can't change. Offer a new template with the new slug, then disabling the old one (two separate gates). |
+| "show me tpl-service-closeout", "what's in that template" | `get_by_slug` `{ slug }` |
+| "list our templates", "find the closeout template" | `list` `{ search: "closeout", filterModel: { items: [{ field: "isDeleted", operator: "is", value: false }] } }` |
+| "templates created by this user", "exact name match" | `filter` `{ itemType: "template", createdBy \| name, isDeleted: false }` |
+| "newest templates first" | `list` `{ sortModel: [{ field: "createdAt", sort: "desc" }] }` |
+| "templates in the sales area" | `list` `{ filterModel: [{ field: "area", operator: "contains", value: "sales" }] }` |
+| "make a template for …" | Create workflow → `create` |
+| "add a placeholder / variable", "change the wording" | Update workflow → `update` with the full `cfg_data` |
+| "put it in the sales functional area", "remove its areas" | Update workflow → `data.area: ["sales"]` / `[]` |
+| "check this before saving", "is this valid?" | `validate_schema` with `validate_schema_as: "create"` or `"update"` |
+| "delete it", "remove it for good" | Delete workflow → `delete_permanently` |
+| "disable / turn off the template" | Explain: `enabled` changes nothing that resolves templates (§6.1); the only removal is permanent delete. Ask what they want. |
 
 ## Pitfalls
 
-- `update` replaces `cfg_data` whole. Sending only the changed key wipes the content or variables.
-- `update` with an id that doesn't exist creates a template with that id. Always `get` first.
-- `soft_delete` does not stop processes from using the template and does not free the slug. No operation removes a template.
-- Variable names can't contain `-`, unlike slugs. `tpl-service-closeout` is a valid slug; `service-date` is not a valid variable name.
-- Duplicate variable names are compared ignoring case.
-- `filter` matches are exact and case-sensitive and unordered; use `list` for partial matches, sorting and stable paging.
-- `filter` `page` is 1-based; `list` `page` is 0-based.
-- Reads return `parentItemId: null` even when a parent is set; write results show the stored `parent_item_id` (§14).
-- `create` stores `name` and `description` as sent; `update` trims them, and a blank `description` becomes `null`.
-- The `23505` message says `_parameters.id`; with this tool, update an existing template through `update` with `args.id`.
-- `soft_delete` re-validates the stored `cfg_data` (§8.7): a template whose stored definition breaks a rule fails with `INVALID` until it is fixed with `update`.
-- Placeholders are never checked at save, so a typo in `${…}` saves fine and only shows up when a process runs.
-
-### Not documented (read the result or ask; never assume)
-
-- Whether a failed call is flagged as an MCP error (`isError`) is not documented. Read `status`, `error`, `error_code` and `details` in the result.
-- The tool listing carries no side-effect annotations. This skill treats `create`, `update` and `soft_delete` as writes per the API reference.
-- Whether the connection sends an app scope (`x-app-slug`) is not documented; it can change which permissions apply, not which templates are visible.
-- The body size limit behind 413 depends on the deployment.
-- How a process fills placeholders (and what happens to an unresolved one beyond `default_value`) is outside this skill.
+- **Unknown keys:** the REST layer drops unknown `data` keys silently (§6.1), but the tool refuses keys outside its list (for example `is_deleted`, `deleted_at`) before sending.
+- **Legacy deleted rows:** rows deleted under an earlier platform behaviour can appear in `filter`/`list` with `isDeleted: true`; they can't be read, updated or deleted (404) and keep their slug taken (§14).
+- **`parentItemId`** is always `null` on reads and unusable in filters and sorts (§14).
+- **Placeholders aren't checked** at save and need not match `variables`; a typo shows only when a process resolves the template (§14).
+- **Non-uuid ids give 500**, not 400 (§14). Check ids before calling.
+- **`sortModel` / `filterModel`** are passed as structured values; the platform silently ignores a malformed one, and skips items with unknown fields or unsuitable values (§5.2).
+- **Kept area codes are re-checked** on every update: a code whose area was unpublished blocks any update until it is removed from `area`.
+- **Date-times** differ by layer: reads `2026-11-12T08:15:30.123Z`, writes `2026-11-12T08:15:30.123456+00:00` (§6.5).
+- **Errors with a database state code** (`22023`, `23502`, `23505`, `42501`): branch on `error_code`, the embedded `Code: …` suffix and `message`, never on `details` (§14).
