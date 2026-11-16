@@ -1,118 +1,131 @@
-What the Runner allows, refuses and returns for a user script (§2); read it before drafting any script and whenever a run fails before or outside your own code.
-
 # Runtime and sandbox
+
+What the Python Runner does with a script, what it may import and call, its limits, and how its output becomes the job result. Read it before drafting any script, and when a run fails before the script starts (§2).
 
 ## How a run goes
 
-1. The code is parsed. A syntax error ends the run: `Error parsing script: <detail>`.
-2. The parsed tree is checked against the gate (imports, blocked names). The **first** violation ends the run; nothing executes.
-3. The code is scanned for literal capability calls, and a runner token is minted for each capability found (`references/secrets-variables-connections.md`).
-4. A clean environment is built and `python <script>` starts as its own process group, with resource limits and a wall-clock limit.
-5. When the process exits, output files are collected (only if the deployment enables uploads) and the result record is written.
+1. The Runner parses the script. A syntax error fails the job with `Error parsing script: <Python's message>`.
+2. The import and call gate checks the parsed script. The first violation fails the job before any line runs; `resultData.error` holds the message and `output` is null.
+3. The Runner looks for the capability calls `get_privileged_secret`, `get_env_variable`, `resolve_connection` and `from_connection`, and mints a 60-second token for each kind it finds (see `secrets-variables-connections.md`).
+4. The script runs top to bottom in its own `python` process, as the user `worker`. No `main()` or `run(ctx)` is called for you.
+5. When the process ends, stdout, stderr and the exit code become the job result.
 
-## Environment the process gets
+## Environment
 
-Only these variables exist; empty ones are left out.
+The process gets a fixed set of variables. The ones that matter to an author:
 
-| Variable | What it holds |
-| --- | --- |
-| `PATH`, `USER` | Copied from the worker. |
-| `HOME`, `TMPDIR`, `TEMP`, `TMP` | The job's private workspace (mode `0700`), deleted after the run. |
-| `PYTHONPATH` | The Runner's own shared directories (not per job). The script's directory is **not** importable (`PYTHONSAFEPATH=1`). |
-| `PYTHONUNBUFFERED`, `PYTHONDONTWRITEBYTECODE`, `PYTHONSAFEPATH` | `1` |
-| `SSL_CERT_FILE`, `SSL_CERT_DIR`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `TZ`, `SYSTEMROOT`, `COMSPEC` | Copied from the worker when set. |
-| `PIVOTLY_API_URL`, `API_BASE_URL` | The Portal API base URL (same value). `PivotlyAPI` and the capability functions read it. |
-| `OPENBLAS_NUM_THREADS`, `OMP_NUM_THREADS`, `MKL_NUM_THREADS`, `NUMEXPR_NUM_THREADS` | `1` |
-| `PARAM_INPUTS` | JSON of the run's `param_inputs`, only when that is a non-empty list. |
-| `JOB_PARAMS` | JSON of the run's parameters without a top-level `secrets` key. |
-| `OUTPUT_DIR` | The upload directory, only when output-file upload is enabled. |
-| `RUNNER_SECRET_TOKEN`, `RUNNER_VARIABLE_TOKEN`, `RUNNER_CONNECTION_TOKEN` | Runner tokens, only when the scan found the matching literal call. |
+| Variable | What it is |
+|---|---|
+| `PIVOTLY_API_URL`, `API_BASE_URL` | The Portal API base URL. `PivotlyAPI()` reads `PIVOTLY_API_URL`, so leave `api_url` out. |
+| `PARAM_INPUTS` | JSON of the job's `parameters.param_inputs`. Set only when that list is non-empty. `declare_param` reads it. |
+| `RUNNER_SECRET_TOKEN`, `RUNNER_VARIABLE_TOKEN`, `RUNNER_CONNECTION_TOKEN` | Capability tokens, set only when the matching call is in the script. |
+| `HOME`, `TMPDIR`, `TEMP`, `TMP` | A per-job workspace folder. |
+| `OPENBLAS_NUM_THREADS`, `OMP_NUM_THREADS`, `MKL_NUM_THREADS`, `NUMEXPR_NUM_THREADS` | `1`: numeric libraries run single-threaded. |
 
-Never present: `CLIENT_ID`, `CLIENT_SECRET`, `TOKEN_ENDPOINT`, `API_SCOPE`, or any Portal API bearer token. The script cannot read any variable itself (`os` is blocked); the SDK reads them internally. Inputs come from `declare_param` only.
+- The Runner never sets `CLIENT_ID`, `CLIENT_SECRET`, `TOKEN_ENDPOINT` or `API_SCOPE`. That is why `get_api()` fails (see `pivotly-api-auth.md`).
+- A script cannot read or set the environment: `os` and `sys` are blocked. Use the SDK functions instead.
 
 ## Imports
 
-Each `import x` and `from x import ...` is judged by the **first part** of the module name, in this order:
+A script may import only:
 
-1. **Always refused:** every module in the blocked list below, `connector_lib`, and the connector-lane packages (another lane's code; never importable by a user script).
-2. **Trusted:** any name starting with `pivotly` (so `pivotly`), `connectors`, `connector_helpers`.
-3. **Standard-library short-list:** `abc`, `array`, `base64`, `bisect`, `calendar`, `cmath`, `collections`, `copy`, `csv`, `datetime`, `decimal`, `difflib`, `enum`, `fractions`, `functools`, `hashlib`, `heapq`, `hmac`, `html`, `io`, `itertools`, `json`, `logging`, `math`, `numbers`, `operator`, `pprint`, `queue`, `random`, `re`, `statistics`, `string`, `struct`, `textwrap`, `time`, `typing`, `unicodedata`, `uuid`, `warnings`, `zlib`.
-4. **Allowed packages** (deployment default): `numpy`, `pandas`, `requests`, `pymysql`, `mysql`, `paramiko`, `pytesseract`, `pypdf`, `pdf2image`. A job can add names to this list; nothing can re-admit a refused module.
+- the SDK's `pivotly` package (and its script-contract package, reference only);
+- the connector packages `connectors` and `connector_helpers` (including `from connector_helpers.<module> import <Class>`);
+- the allowed standard-library modules below;
+- the allowed packages below.
 
-Everything else is refused, including standard-library modules missing from the short-list such as `dataclasses`, `contextlib`, `email`, `mimetypes`, `zoneinfo` and `secrets`.
+**Allowed standard-library modules (40):** `abc`, `array`, `base64`, `bisect`, `calendar`, `cmath`, `collections`, `copy`, `csv`, `datetime`, `decimal`, `difflib`, `enum`, `fractions`, `functools`, `hashlib`, `heapq`, `hmac`, `html`, `io`, `itertools`, `json`, `logging`, `math`, `numbers`, `operator`, `pprint`, `queue`, `random`, `re`, `statistics`, `string`, `struct`, `textwrap`, `time`, `typing`, `unicodedata`, `uuid`, `warnings`, `zlib`.
+
+Every other standard-library module is rejected, harmless ones included: `dataclasses`, `zoneinfo`, `contextlib`, `email`, `secrets`, `gzip`, `zipfile`, `xml`, `sqlite3`.
+
+**Allowed packages:** the worker's `ALLOWED_PACKAGES` setting plus the job's own `allowed_packages` list (the backend fills it with every approved package's `packageName`).
+
+- Code default of `ALLOWED_PACKAGES`: `numpy`, `pandas`, `requests`, `pymysql`, `mysql`, `paramiko`, `pytesseract`, `pypdf`, `pdf2image`. The deployed list may differ (open question).
+- The image installs more (`openpyxl`, `Pillow`, `PyMuPDF`, `python-docx`, `python-pptx`, `lxml`, …), but installed is not allowed: import only allowed ones.
+- `pandas.DataFrame.to_excel` writes `.xlsx` through `openpyxl`; the script does not import `openpyxl` itself.
+
+**Rejected SDK packages:** three packages of the SDK's connector lane: `connector_lib`, the SDK's connector-modules package, and its connector-context module. The job's package list cannot re-admit them. If a run fails with `Import not allowed: <name>` naming one of these, the script imported a connector-lane package: import the connector classes from `connectors` (or `connector_helpers`) instead. Import `FileTooLargeError` from `pivotly`, and catch `ConnectorError` with `except Exception`.
 
 **Blocked modules:** `os`, `subprocess`, `sys`, `shutil`, `socket`, `asyncio`, `multiprocessing`, `threading`, `ctypes`, `importlib`, `builtins`, `code`, `codeop`, `commands`, `popen2`, `pty`, `fcntl`, `resource`, `signal`, `gc`, `inspect`, `traceback`, `pickle`, `marshal`, `shelve`, `tempfile`, `pathlib`, `glob`, `fnmatch`, `linecache`, `fileinput`, `filecmp`, `webbrowser`, `http`, `urllib`, `ftplib`, `smtplib`, `imaplib`, `poplib`, `telnetlib`, `ssl`, `dotenv`.
 
-A refused import ends the run with `Import not allowed: <module>`, where `<module>` is the dotted name as written (`import a.b` and `from a.b import c` both report `a.b`).
+A rejected import fails with `Import not allowed: <name>`, the full dotted name as written (`Import not allowed: urllib.parse`).
 
-Only the script's own code is checked. The connector classes import their drivers (`psycopg2`, `smtplib`, `ssl` and so on) inside the SDK, so `from connectors import PostgresConnector` passes while `import psycopg2` in the script does not. This is the supported route, not a workaround: use the connector class, never import the driver.
+**What to use instead of a blocked module**
 
-## Blocked names, builtins and attributes
+| Need | Use |
+|---|---|
+| HTTP call (`urllib`, `http`) | `HttpConnector` (see `connectors.md`), or `requests` when it is allowed |
+| E-mail (`smtplib`, `email`) | `send_email` (see `messaging.md`) |
+| Read the environment (`os`, `sys`) | `get_env_variable`, `get_privileged_secret`, `declare_param` |
+| Keep a file (`pathlib`, `tempfile`, `shutil`) | Build it in memory with `io`, save with `PivotlyAPI.file_save` |
+| SQLite (`sqlite3`) | `SQLiteConnector` |
+| Exit with a status (`sys.exit`) | `raise SystemExit("<reason>")` |
+| Print a traceback (`traceback`) | Let the exception propagate; it reaches `resultData.error` |
 
-First violation wins.
+## Blocked calls, names and attributes
 
-| What the code does | Blocked | Run error |
-| --- | --- | --- |
-| References the name | `__builtins__` | `Blocked name reference: __builtins__` |
-| Calls the builtin directly | `exec`, `eval`, `compile`, `__import__`, `breakpoint`, `globals`, `vars` | `Blocked builtin call: <name>()` |
-| Reads the attribute | `__subclasses__`, `__bases__`, `__mro__`, `__globals__`, `__code__`, `__reduce__`, `__reduce_ex__`, `__getstate__`, `__setstate__` | `Blocked attribute access: <attr> (sandbox escape vector)` |
-| Calls a method named | `import_module`, `find_module`, `load_module`, `__loader__` | `Dynamic import not allowed: <attr>()` |
-| Calls a method named | one of the blocked attributes above | `Blocked method call: <attr>() (sandbox escape vector)` |
-| `getattr` with first argument | `__builtins__`, `builtins`, `__loader__`, `__spec__` | `Blocked getattr target: getattr(<name>, ...) (potential sandbox escape)` |
-| `getattr` with second argument | a blocked attribute name | `Blocked getattr attribute: getattr(..., '<attr>') (sandbox escape vector)` |
-| `getattr` with second argument | a blocked builtin name | `Blocked getattr attribute: getattr(..., '<attr>') (potential sandbox escape)` |
+| The script… | Blocked items | Message |
+|---|---|---|
+| calls a blocked builtin | `exec`, `eval`, `compile`, `__import__`, `breakpoint`, `globals`, `vars` | `Blocked builtin call: eval()` |
+| uses the name `__builtins__` | | `Blocked name reference: __builtins__` |
+| reads a blocked attribute | `__subclasses__`, `__bases__`, `__mro__`, `__globals__`, `__code__`, `__reduce__`, `__reduce_ex__`, `__getstate__`, `__setstate__` | `Blocked attribute access: __globals__ (sandbox escape vector)` |
+| calls a method with one of those names | same list | `Blocked method call: __reduce__() (sandbox escape vector)` |
+| calls a dynamic-import method | `import_module`, `find_module`, `load_module`, `__loader__` | `Dynamic import not allowed: import_module()` |
+| uses `getattr` on a blocked target | `__builtins__`, `builtins`, `__loader__`, `__spec__` | `Blocked getattr target: getattr(builtins, ...) (potential sandbox escape)` |
+| uses `getattr` to reach a blocked attribute or builtin | the lists above | `Blocked getattr attribute: getattr(..., '__mro__') (sandbox escape vector)`, or `(potential sandbox escape)` for a builtin |
 
-There is no allowed equivalent for any of these; remove them. `sys.exit` is unavailable because `sys` is blocked: to fail a run, `raise` an exception with a clear message.
+- The gate reports one violation per run, not always the first by line number. When fixing, check the whole script against these lists, not just the reported line.
+- `open`, `print` and `raise SystemExit(...)` are allowed.
+- Use `json.loads` for data, never `eval`.
 
 ## Time limit
 
-The wall-clock limit is the deployment's `SCRIPT_TIMEOUT`: default **30 seconds** (range 1 to 7200). Nothing in the script or its `cfg_data` changes it. On expiry the process group gets `SIGTERM`, then `SIGKILL` 2 seconds later, and the run fails with `Script execution timed out after <N> seconds`. Long calls (`ingest_batch_execute`, `report_execute(wait=True)`, `prompt_invoke`) can outlast a default run.
+- Every user script on a worker gets the same wall-clock limit, the worker's `SCRIPT_TIMEOUT` in seconds: code default 30, allowed range 1 to 7200 (the CI setup uses 300; the deployed value is an open question).
+- There is no per-script or per-run override.
+- On timeout the process is stopped: `error` = `Script execution timed out after <N> seconds`, `output` = null. Everything printed is lost.
+- Design for the default: page through data, keep HTTP timeouts short, and print a summary only at the end of a short run.
 
 ## Process limits
 
-| Limit | Default | With a literal `SSMTunnelConnector(...)` call in the code |
-| --- | --- | --- |
-| Address space (`RLIMIT_AS`) | 1 GiB | 4 GiB |
-| Processes and threads (`RLIMIT_NPROC`) | 256 | 1024 |
-| CPU seconds (`RLIMIT_CPU`) | 7200 | 7200 |
-| Open files (`RLIMIT_NOFILE`) | 256 | 256 |
-| Largest file written (`RLIMIT_FSIZE`) | 100 MiB | 100 MiB |
+| Limit | Value | When the script opens an `SSMTunnelConnector` |
+|---|---|---|
+| Address space | 1 GiB | 4 GiB |
+| Processes | 256 | 1024 |
+| CPU time | 7200 s | 7200 s |
+| Open files | 256 | 256 |
+| Largest file written | 100 MiB | 100 MiB |
 
-## Output and the result record
+Going over the address space ends in a `MemoryError` traceback. `download_file` and `file_get` hold the whole file in memory.
 
-| The script... | Result |
-| --- | --- |
-| prints to standard output | `resultData.output`, verbatim, on success and on failure. Not JSON-encoded for you: print `json.dumps(...)` when a caller parses it. |
-| exits 0 | `result` `success`; standard error is discarded. |
-| raises (non-zero exit) | `result` `error`; `resultData.error` is the sanitized standard error, or `Script exited with code <N>` if it wrote none; cut at 10,000 characters with `\n... (truncated)`. |
-| is refused by the gate | `result` `error`; the gate message. |
-| runs out of time | `result` `error`; `Script execution timed out after <N> seconds`. |
+## How output becomes the job result
 
-Standard error is sanitized: `password=<value>`, `PWD=<value>` and `client_secret=<value>` become `password=***` and so on.
+The job's `resultData`:
 
-## Output files (`upload_info`)
+| Outcome | `output` | `error` |
+|---|---|---|
+| Exit code 0 | All of stdout | not present; stderr is dropped |
+| Non-zero exit (uncaught exception, `raise SystemExit(1)`) | stdout printed so far | stderr after sanitizing; if empty, `Script exited with code <N>` |
+| Timeout | null | `Script execution timed out after <N> seconds` |
+| Gate failure | null | the gate message |
+| Cancelled | not present | not present; `resultData` is `{"canceled": true}` |
+| Runner-side failure | null | `Execution error: <detail>` or `Subprocess error: <detail>` |
 
-Only when the deployment sets `FILE_UPLOAD_ENABLED` (default `false`):
+- An `error` over 10000 characters is cut and ends with `\n... (truncated)`. Print a short summary before failing.
+- On success nothing on stderr reaches anyone, including warnings and the SDK's own log lines. Print what matters to stdout.
+- To return data, print it; print JSON (`print(json.dumps(result))`) when a caller will parse it. Use `json.dumps(..., default=str)` for dates and decimals.
+- To fail on purpose: raise an exception, or `raise SystemExit("<message>")` (the message goes to stderr and becomes `error`).
+- **Retries of scheduled runs.** A scheduled run whose schedule sets `parameters.max_retries` above 0 can run the whole script again after a timeout or a network-, OS- or memory-style error (`ValueError`, `KeyError` and the like are not retried; ad-hoc runs are never retried). Writes made before the failure happen again, so make such scripts safe to run twice.
 
-- The upload directory is `OUTPUT_DIR` and the process's **working directory**, so `open("report.csv", "w")` writes there. `open` is allowed.
-- After the run, top-level files only (no subdirectories) are uploaded if they pass: a safe name (not empty, no `..`, `/` or `\`, not starting with `.`, under 255 characters); an allowed extension (default `.png`, `.jpg`, `.jpeg`, `.pdf`, `.csv`, `.json`, `.txt`, `.xlsx`); at most 10 files, 10 MB each, 50 MB in total by default.
-- `resultData.upload_info` appears when at least one upload was attempted: `files`, `status` (`success`, `partial` or `failed`), `attempted`, `uploaded`, and `errors` when any.
+## Files
 
-With uploads disabled, files land in the private workspace and are deleted after the run. Print the data as well when it matters.
+- **Output files do not reach Pivotly at SDK 1.0.14.** The Runner posts each file the script writes to the working directory to an upload route the backend does not have, so every upload fails and the job result carries `upload_info` with `"status": "failed"` and `errors` such as `Failed to upload report.csv: No result returned`.
+- **To keep a file, build it in memory (`io.StringIO`, `io.BytesIO`) and save it with `PivotlyAPI.file_save`** (see `pivotly-api-data.md` and `examples.md`). Never tell the user to rely on writing to the working directory.
+- `open()` is still fine for scratch files during the run; they are discarded.
+- For reference, the Runner's collection rules (only relevant once the route works): only when the worker's `FILE_UPLOAD_ENABLED` is true; top-level files with a plain name (no `..`, `/`, `\`, leading `.`, under 255 characters); extension in `ALLOWED_FILE_EXTENSIONS` (default `.png`, `.jpg`, `.jpeg`, `.pdf`, `.csv`, `.json`, `.txt`, `.xlsx`); at most `MAX_FILE_SIZE_MB` each (10), `MAX_TOTAL_OUTPUT_MB` in all (50), `MAX_OUTPUT_FILES` files (10); not after a timeout or gate failure; files in `TMPDIR` or `HOME` are never collected.
 
 ## Redaction
 
-- After the first secret is cached (by `get_privileged_secret`, or by `resolve_connection` for credential keys), the SDK replaces every cached secret value of **4 or more characters** with `[REDACTED]` in standard output and standard error.
-- Not redacted: values under 4 characters, anything never cached (every `get_env_variable` value), and values removed by `clear_cache()`.
-- A `Secret` refuses `str()`, `print()` and formatting. Redaction is a safety net, not permission to print secrets.
-
-## Self-check before showing code
-
-- [ ] Every import is trusted, on the standard-library short-list or on the allowed packages; nothing from the blocked list.
-- [ ] No `__builtins__`, `exec`, `eval`, `compile`, `__import__`, `breakpoint`, `globals`, `vars`, blocked dunder attribute or `getattr` on them.
-- [ ] `get_privileged_secret`, `get_env_variable`, `resolve_connection`, `X.from_connection` appear as literal calls by those names, at the top.
-- [ ] No hardcoded credential; no `Secret` printed, formatted or concatenated; `.get_raw()` only into a client, driver or header.
-- [ ] Inputs via `declare_param`, each type matching the payload.
-- [ ] The result is printed (JSON when parsed by a caller); failures `raise`.
-- [ ] Fits the time limit; clients and connectors closed in `finally`.
-- [ ] Every side-effect call is listed for the confirmation.
+- Values from `get_privileged_secret`, and the `password`, `secret`, `access_token`, `token`, `api_key`, `client_secret` and `security_token` values from `resolve_connection`, join the SDK's secret cache. From the first cached value on, stdout and stderr replace each cached value of 4 or more characters with `[REDACTED]`.
+- Not redacted: anything printed before the first secret was fetched; a logging handler created before then (for example `logging.basicConfig()` at the top of the script); values from `get_env_variable`; a changed value (encoded, split, sliced); the access token `PivotlyAPI` fetches.
+- The Runner also masks `password=<value>`, `PWD=<value>` and `client_secret=<value>` in stderr before it becomes `error`. Stdout is not masked.
+- Redaction is a safety net. Never print a secret, a credentials dict, a token or a request's headers.

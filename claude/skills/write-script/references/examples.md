@@ -1,214 +1,271 @@
-Complete scripts that pass the Runner's gate, one per common task (§10); read it to start a draft from the closest match. Slugs, domains and systems are placeholders: replace them with the user's.
+# Worked examples
 
-# Examples
+Six complete scripts that pass the Runner's gate, each with the `param_inputs` payload and the side-effect list to hand to the manage-script skill. Read it when starting a new script, to copy the closest pattern rather than writing from scratch (§10).
 
-Each script imports only `pivotly`, `connectors` and standard-library short-list modules, calls capabilities literally at the top, and uses no blocked name. Each lists its payload and its side effects, which go into the manage-script confirmation before a `test_run` or `run`.
+The slugs, hosts and names are examples: ask the user for the real ones. Every example that uses `PivotlyAPI` needs the admin setup in `pivotly-api-auth.md` (an app that is a Pivotly service account, its client id, token endpoint and scope as `env` variables, and its client secret as a secret approved for this script).
 
-## 1. Read parameters, print JSON
-
-Payload (`param_inputs`): `[{"name": "region", "data_type": "text", "value": "emea"}, {"name": "dry_run", "data_type": "boolean", "value": true}, {"name": "ids", "data_type": "array", "value": [1, 2]}]`. Side effects: none.
+## 1. Read params and print JSON
 
 ```python
 import json
-from pivotly import declare_param, TEXT, BOOLEAN, ARRAY
+
+from pivotly import BOOLEAN, INTEGER, TEXT, declare_param
 
 region = declare_param("region", TEXT)
 dry_run = declare_param("dry_run", BOOLEAN)
-ids = declare_param("ids", ARRAY)
+try:
+    days = declare_param("days", INTEGER)
+except (RuntimeError, ValueError):
+    days = 7
 
-print(json.dumps({"region": region, "dry_run": dry_run, "count": len(ids)}))
+print(json.dumps({"region": region, "days": days, "dry_run": dry_run}))
 ```
 
-## 2. Read Portal data with PivotlyAPI
+`run` payload:
 
-Needs the service-account secret and variables (`pivotly-api-auth.md`) and a service-account user allowed to read the domain. Payload: `country` (text). Side effects: none.
+```json
+{
+  "param_inputs": [
+    { "name": "region", "data_type": "text", "value": "emea" },
+    { "name": "dry_run", "data_type": "boolean", "value": "yes" }
+  ]
+}
+```
+
+`resultData.output` is then `{"region": "emea", "days": 7, "dry_run": true}` and a new line. Side effects: none.
+
+## 2. Read a domain and save a CSV file to Pivotly
 
 ```python
+import base64
+import csv
+import datetime
+import io
 import json
-from pivotly import PivotlyAPI, get_privileged_secret, get_env_variable, declare_param, TEXT
 
-client_secret = get_privileged_secret("portal-api-client-secret")
-client_id = get_env_variable("portal-api-client-id")
-token_endpoint = get_env_variable("portal-api-token-endpoint")
-api_scope = get_env_variable("portal-api-scope")
-country = declare_param("country", TEXT)
+from pivotly import PivotlyAPI, TEXT, declare_param, get_env_variable, get_privileged_secret
+
+# Capability calls first: their tokens expire 60 s after the Runner mints them.
+client_id = get_env_variable("pivotly-api-client-id")
+token_endpoint = get_env_variable("pivotly-api-token-endpoint")
+api_scope = get_env_variable("pivotly-api-scope")
+client_secret = get_privileged_secret("pivotly-api-client-secret")
+
+wanted_status = declare_param("status", TEXT)
+run_date = datetime.date.today().isoformat()
+columns = ["order_no", "customer", "status", "total"]
+page_size = 500
 
 api = PivotlyAPI(client_id=client_id, client_secret=client_secret.get_raw(),
                  token_endpoint=token_endpoint, api_scope=api_scope)
+rows = []
 try:
-    result = api.domain_read("customers", "crm", filters={"country": country}, limit=100)
-    print(json.dumps({"rows": result["data"]}, default=str))
+    offset = 0
+    while True:
+        page = api.domain_read(domain="order", system="erp", select_cols=columns,
+                               sort_col="order_no", limit=page_size, offset=offset)
+        batch = page.get("data") or []
+        rows.extend(r for r in batch if r.get("status") == wanted_status)
+        if len(batch) < page_size:
+            break
+        offset += page_size
+
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, fieldnames=columns, extrasaction="ignore")
+    writer.writeheader()
+    writer.writerows(rows)
+    saved = api.file_save(
+        folder_path="Reports/Orders",
+        filename=f"orders-{wanted_status}-{run_date}.csv",
+        content_base64=base64.b64encode(buffer.getvalue().encode("utf-8")).decode("ascii"),
+        content_type="text/csv",
+    )["data"]
 finally:
     api.close()
+
+print(json.dumps({"status": wanted_status, "rows": len(rows), "file_id": saved["file_id"]}))
 ```
 
-## 3. Query a database connection and write a CSV output file
+`run` payload: `{"param_inputs": [{"name": "status", "data_type": "text", "value": "open"}]}`.
 
-Payload: `days` (integer). Side effects: none in the database (read-only query); writes `orders.csv`, uploaded only when the deployment enables output files, so the count is printed too.
+Side effects: `file_save` creates `Reports/Orders/orders-<status>-<YYYY-MM-DD>.csv` (and missing folders).
+
+- The file is built in memory and saved with `file_save`; output files do not reach Pivotly in this release.
+- The run date in `filename` keeps daily runs apart. A second run on the same day with the same `status` still gets 409 `File already exist in storage location folder`; add the time or catch the error if the script runs more than once a day.
+- `file_save` is retried after a client timeout, and that retry can also get this 409 because the first attempt already saved the file. Treat a 409 as "maybe saved" and check the folder before calling it a failure.
+- Reading the whole domain and filtering in Python is fine for small domains. On a large one it can pass the script's time limit (`SCRIPT_TIMEOUT`, 30 s by default) or the 1 GiB memory limit. Keep `select_cols` to the columns you need, and where a published data view already filters server-side, call `data_view_execute` instead (see `pivotly-api-data.md`).
+- The app's identity needs `folder:create`, write access to the deepest existing folder of `Reports/Orders`, and whatever Core requires to read the domain.
+- The status filter runs in Python because the `filters` grammar of `domain_read` is Core's and not documented.
+
+## 3. Query PostgreSQL through a connection
 
 ```python
-import csv
 import json
+
 from connectors import PostgresConnector
-from pivotly import declare_param, INTEGER
+from pivotly import INTEGER, declare_param
 
-db = PostgresConnector.from_connection("warehouse-postgres")
-days = declare_param("days", INTEGER)
-
+db = PostgresConnector.from_connection("con-orders-db")   # early: the token lasts 60 s
 try:
+    days = declare_param("days", INTEGER)
     rows = db.query(
-        "SELECT id, customer, total FROM orders WHERE created_at > now() - make_interval(days => %s)",
+        "SELECT status, count(*) AS n, sum(total) AS amount "
+        "FROM orders WHERE created_at >= now() - make_interval(days => %s) "
+        "GROUP BY status ORDER BY status",
         [days],
     )
 finally:
     db.close()
 
-with open("orders.csv", "w", newline="") as handle:
-    writer = csv.DictWriter(handle, fieldnames=["id", "customer", "total"])
-    writer.writeheader()
-    writer.writerows(rows)
-
-print(json.dumps({"rows": len(rows)}, default=str))
+print(json.dumps(rows, default=str))
 ```
 
-## 4. Call an external API with HttpConnector
+`run` payload: `{"param_inputs": [{"name": "days", "data_type": "integer", "value": 7}]}`.
 
-Payload: `city` (text). Side effects: none (a `GET`).
+Side effects: none (read only). `default=str` turns dates and decimals into text. The run's identity needs `connection:view`. No `PivotlyAPI` client is needed.
+
+## 4. Send an e-mail through the notification gate
 
 ```python
 import json
-from connectors import HttpConnector
-from pivotly import get_privileged_secret, declare_param, TEXT
 
-token = get_privileged_secret("crm-api-token")
-city = declare_param("city", TEXT)
+from pivotly import (NotificationBlockedError, PivotlyAPI, get_env_variable,
+                     get_privileged_secret, send_email)
 
-http = HttpConnector(timeout=20, default_headers={"Accept": "application/json"})
-try:
-    resp = http.request("GET", "https://api.example.com/v1/accounts",
-                        headers={"Authorization": "Bearer " + token.get_raw()},
-                        params={"city": city, "limit": 50})
-except Exception as exc:
-    # ConnectorError arrives here as "<code>: <message>".
-    raise RuntimeError("request failed: " + str(exc))
-
-if not resp.ok:
-    raise RuntimeError("upstream answered " + str(resp.status_code))
-print(json.dumps({"accounts": resp.body}, default=str))
-```
-
-## 5. Send a gated e-mail
-
-Payload: none. Side effects: ⚠️ `send_email` sends mail to `ops@example.com` (subject to the gate); on `block` or `restrict` the SDK also writes an event-log entry.
-
-```python
-import json
-from pivotly import (PivotlyAPI, NotificationBlockedError, send_email,
-                     get_privileged_secret, get_env_variable)
-
-client_secret = get_privileged_secret("portal-api-client-secret")
+client_id = get_env_variable("pivotly-api-client-id")
+token_endpoint = get_env_variable("pivotly-api-token-endpoint")
+api_scope = get_env_variable("pivotly-api-scope")
+smtp_host = get_env_variable("smtp-host")
+client_secret = get_privileged_secret("pivotly-api-client-secret")
 smtp_password = get_privileged_secret("smtp-password")
-client_id = get_env_variable("portal-api-client-id")
-token_endpoint = get_env_variable("portal-api-token-endpoint")
-api_scope = get_env_variable("portal-api-scope")
-smtp = {"host": get_env_variable("smtp-host"), "user": get_env_variable("smtp-user"),
-        "pass": smtp_password.get_raw(), "port": 587}
 
 api = PivotlyAPI(client_id=client_id, client_secret=client_secret.get_raw(),
                  token_endpoint=token_endpoint, api_scope=api_scope)
 try:
-    sent = send_email(api, ["ops@example.com"], "Nightly sync finished",
-                      body="All rows synced.", smtp_config=smtp)
-    print(json.dumps({"sent": sent["recipients"], "gate": sent["gate"]["action"]}))
-except NotificationBlockedError as blocked:
-    print(json.dumps({"sent": [], "blocked": blocked.gate_result.get("message")}))
+    result = send_email(
+        api,
+        to=["ops@example.com"],
+        cc="finance@example.com",
+        subject="Daily sales sync finished",
+        body="120 orders were exported.",
+        html="<p><b>120</b> orders were exported.</p>",
+        smtp_config={"host": smtp_host, "port": 587,
+                     "user": "reports@example.com", "pass": smtp_password.get_raw()},
+    )
+    print(json.dumps({"sent": result["sent"], "to": result["recipients"],
+                      "gate": result["gate"]["action"]}))
+except NotificationBlockedError as err:
+    print(json.dumps({"sent": False, "blocked": str(err)}))
 finally:
     api.close()
 ```
 
-## 6. Copy a Portal file onto a record as an attachment
+Side effects: `send_email` to `ops@example.com`, cc `finance@example.com` (and a gate event logged on `restrict` or `block`).
 
-Payload: `file_id` (text, a file uuid), `record_id` (text, a core record uuid). Side effects: ⚠️ `data_attachment_save` adds an attachment to the record in `customers`.
+- The app's identity needs `setting:view` for the gate check.
+- A `restrict` answer changes the subject, bodies and recipients; `result["recipients"]` shows where the mail went.
 
-```python
-import json
-from pivotly import (PivotlyAPI, FileTooLargeError, declare_param, TEXT,
-                     get_privileged_secret, get_env_variable)
-
-client_secret = get_privileged_secret("portal-api-client-secret")
-client_id = get_env_variable("portal-api-client-id")
-token_endpoint = get_env_variable("portal-api-token-endpoint")
-api_scope = get_env_variable("portal-api-scope")
-file_id = declare_param("file_id", TEXT)
-record_id = declare_param("record_id", TEXT)
-
-api = PivotlyAPI(client_id=client_id, client_secret=client_secret.get_raw(),
-                 token_endpoint=token_endpoint, api_scope=api_scope)
-try:
-    f = api.file_get(file_id)["data"]
-    api.data_attachment_save("customers", record_id, f["logical_name"],
-                             f["content_base64"], f["mime_type"])
-    print(json.dumps({"attached": f["logical_name"], "size": f["size"]}))
-except FileTooLargeError as exc:
-    print(json.dumps({"error": str(exc)}))
-finally:
-    api.close()
-```
-
-## 7. Save an egress cursor with the required timestamp precision
-
-Payload: `last_tx_id` (text, a transaction uuid). Side effects: ⚠️ `save_egress_cursor` moves the `customers` / `erp` egress cursor.
+## 5. Pull from an outside API and upsert into a domain
 
 ```python
 import json
-from datetime import datetime, timezone
-from pivotly import PivotlyAPI, get_privileged_secret, get_env_variable, declare_param, TEXT
 
-client_secret = get_privileged_secret("portal-api-client-secret")
-client_id = get_env_variable("portal-api-client-id")
-token_endpoint = get_env_variable("portal-api-token-endpoint")
-api_scope = get_env_variable("portal-api-scope")
-last_tx_id = declare_param("last_tx_id", TEXT)
+from connectors import HttpConnector
+from pivotly import PivotlyAPI, get_env_variable, get_privileged_secret
 
-api = PivotlyAPI(client_id=client_id, client_secret=client_secret.get_raw(),
-                 token_endpoint=token_endpoint, api_scope=api_scope)
-# Exactly six fractional digits and an explicit offset, as the route requires.
-stamp = datetime.now(timezone.utc).isoformat(timespec="microseconds")
-try:
-    api.save_egress_cursor("customers", "erp", last_tx_id, stamp)
-    print(json.dumps({"cursor": api.get_egress_cursor("customers", "erp")["data"]}, default=str))
-finally:
-    api.close()
-```
+client_id = get_env_variable("pivotly-api-client-id")
+token_endpoint = get_env_variable("pivotly-api-token-endpoint")
+api_scope = get_env_variable("pivotly-api-scope")
+vendor_url = get_env_variable("crm-vendor-base-url")
+client_secret = get_privileged_secret("pivotly-api-client-secret")
+vendor_key = get_privileged_secret("crm-vendor-api-key")
 
-## 8. Idempotent upsert from a database into a domain
-
-Payload: none. Side effects: ⚠️ `upsert` writes one record per row into `customers` (system `crm`); safe to repeat because each row uses a stable `source_record_ref`. Keep the row count small enough for the time limit.
-
-```python
-import json
-from connectors import PostgresConnector
-from pivotly import PivotlyAPI, get_privileged_secret, get_env_variable
-
-db = PostgresConnector.from_connection("warehouse-postgres")
-client_secret = get_privileged_secret("portal-api-client-secret")
-client_id = get_env_variable("portal-api-client-id")
-token_endpoint = get_env_variable("portal-api-token-endpoint")
-api_scope = get_env_variable("portal-api-scope")
-
-try:
-    rows = db.query("SELECT id, name FROM customers WHERE updated_at > now() - interval '1 day' LIMIT 50")
-finally:
-    db.close()
+http = HttpConnector(timeout=30)
+response = http.request("GET", f"{vendor_url}/v1/customers",
+                        headers={"X-Api-Key": vendor_key.get_raw()},
+                        params={"updated_since": "2026-11-01"})
+if not response.ok:
+    raise SystemExit(f"Vendor API answered {response.status_code}")
 
 api = PivotlyAPI(client_id=client_id, client_secret=client_secret.get_raw(),
                  token_endpoint=token_endpoint, api_scope=api_scope)
 written = 0
+failed = []
 try:
-    for row in rows:
-        api.upsert("customers", "crm", "synchronous", "CRM-" + str(row["id"]), {"name": row["name"]})
-        written += 1
+    for customer in response.body.get("items", []):
+        try:
+            api.upsert(domain="customer", system="crm", latency="synchronous",
+                       source_record_ref=str(customer["id"]),
+                       data={"name": customer["name"], "email": customer["email"]})
+            written += 1
+        except Exception as err:
+            failed.append({"id": customer.get("id"), "error": str(err)[:300]})
 finally:
     api.close()
-print(json.dumps({"written": written}))
+
+print(json.dumps({"written": written, "failed": failed}))
+if failed:
+    raise SystemExit(1)
 ```
+
+Side effects: `upsert` into domain `customer` (system `crm`), one per vendor record.
+
+- The vendor's base URL comes from an `env` variable (for example `https://crm.example.com`), its key from a secret.
+- `upsert` by `source_record_ref` is safe to repeat, which matters because writes can be retried.
+- `HttpConnector` refuses private and internal addresses. Whether the Runner's network reaches the vendor is a deployment question.
+- `raise SystemExit(1)` fails the run after the summary is printed (`error`: `Script exited with code 1`).
+
+## 6. Build an Excel file with pandas and save it to Pivotly
+
+Needs `pandas` among the allowed packages (it is in the default list).
+
+```python
+import base64
+import datetime
+import io
+import json
+
+import pandas as pd
+
+from connectors import PostgresConnector
+from pivotly import PivotlyAPI, get_env_variable, get_privileged_secret
+
+client_id = get_env_variable("pivotly-api-client-id")
+token_endpoint = get_env_variable("pivotly-api-token-endpoint")
+api_scope = get_env_variable("pivotly-api-scope")
+client_secret = get_privileged_secret("pivotly-api-client-secret")
+db = PostgresConnector.from_connection("con-orders-db")
+run_date = datetime.date.today().isoformat()
+
+try:
+    rows = db.query("SELECT region, status, total FROM orders WHERE created_at >= current_date - 7")
+finally:
+    db.close()
+
+frame = pd.DataFrame(rows, columns=["region", "status", "total"])
+summary = frame.groupby(["region", "status"], as_index=False)["total"].sum()
+
+buffer = io.BytesIO()
+summary.to_excel(buffer, index=False)
+content = buffer.getvalue()
+
+api = PivotlyAPI(client_id=client_id, client_secret=client_secret.get_raw(),
+                 token_endpoint=token_endpoint, api_scope=api_scope)
+try:
+    saved = api.file_save(
+        folder_path="Reports/Weekly",
+        filename=f"weekly-orders-{run_date}.xlsx",
+        content_base64=base64.b64encode(content).decode("ascii"),
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )["data"]
+finally:
+    api.close()
+
+print(json.dumps({"rows": len(summary), "file_id": saved["file_id"]}))
+```
+
+Side effects: `file_save` creates `Reports/Weekly/weekly-orders-<YYYY-MM-DD>.xlsx`.
+
+- `to_excel` writes `.xlsx` through `openpyxl`, which the image installs; the script does not import `openpyxl` itself (it is not an allowed import).
+- The run date in `filename` keeps each run's file. A second run on the same day still fails with 409 `File already exist in storage location folder`; a 409 after a client timeout can also mean the first attempt already saved the file.
+- The app's identity needs `folder:create` plus write access to the deepest existing folder of `Reports/Weekly`.

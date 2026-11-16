@@ -144,6 +144,7 @@ On request: settings as a two-column Markdown table, markdown as Markdown tables
 - **Jobs.** Each run is a job: `pending` → `processing` → `complete` with `result` `success`, `warning`, `error` or `canceled`; a limit refusal writes `complete`/`skipped` (§10).
 - **Schedules** fire cron runs of the published script (§10.12).
 - Identity: item `id` (UUID) and `slug` (unique across all item types, immutable).
+- To write or fix a script's Python, or explain a failure raised inside the script, use the `write-script` skill.
 
 ## Prerequisites
 

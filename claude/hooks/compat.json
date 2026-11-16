@@ -1,5 +1,5 @@
 {
-  "plugin_version": "0.1.55",
+  "plugin_version": "0.1.56",
   "plugin_id": "pivotly@pivotly",
   "health_url": "https://dev.mcp.pivotly.com/healthz"
 }
