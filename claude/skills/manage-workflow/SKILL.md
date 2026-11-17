@@ -10,7 +10,7 @@ category: core
 
 # Manage Pivotly workflows
 
-Author, publish, run and inspect Pivotly workflows with the MCP tool `config-item_workflow`. `§` numbers cite the workflow REST API reference (revision 2026-11-13); that document is internal and **not shipped** with this skill, so everything needed is written here. `P1`–`P11` are the maintainers' policies for this skill: rules they decided, or behaviour observed on the dev tenant that the API reference can't show. Where a platform fact and a policy meet, both are cited.
+Author, publish, run and inspect Pivotly workflows with the MCP tool `config-item_workflow`. `§` numbers cite the workflow REST API reference (revision 2026-11-13); that document is internal and **not shipped** with this skill, so everything needed is written here. `P1`–`P12` are the maintainers' policies for this skill: rules they decided, or behaviour observed on the dev tenant that the API reference can't show. `workflow.tool.md` G10 names the tool's own check of Pivotly data step data (tool listing), which applies `core-data.tool.md` T7. A bare `§` always means the workflow reference; another doc is cited by name and §. Where a platform fact and a policy meet, both are cited.
 
 ## Safety / confirmation policy
 
@@ -19,6 +19,18 @@ Author, publish, run and inspect Pivotly workflows with the MCP tool `config-ite
 - **One stage, one gate; never advance a stage unasked.** Saving (`create` / `update`) changes only the draft; `publish` makes every later run execute that snapshot (§1, §9.1); `run` executes it for real (§10.1). "Create X" ends at the save: report the saved result and *offer* the publish. "Create it, publish it and run it" said in one breath is still three cards, each shown after the previous result is on screen.
 - **Delete is permanent, and only on the user's own request (P1, §8.7).** Never as clean-up (test and sandbox workflows included), never as part of another request or a chain, never in bulk, never on an inferred match. Two confirmations: the ⚠️⚠️ card, then a reply that names the slug. When the user only wants it to stop, offer turning it off first (P2).
 - **Never handle credentials (P9).** No tokens, client ids or secrets in a step's `config`; use a connection or `${secret:<slug>}`. Never ask for a secret's value, and don't echo credential-like values a result shows.
+- **Pivotly data steps write as the run's identity, with rule sets applied (strict, P12, `workflow.tool.md` G10).**
+  - A `pivotly_data` step's `pd_data` and a `pivotly_ingest` step's `pi_record_data` hold the record's own values only. Never add `_expands` or `_parameters` to them, so never `user_id` or `override_transaction_policy` as a write parameter (a record attribute that happens to be named `user_id` is a field value like any other). Related records are written by their own steps.
+  - This holds everywhere the tool checks it (`workflow.tool.md` G10): `config` and `configs`, nested steps (`actions`, `else.actions`, `cases[].actions`, `default.actions`), `test_step`'s `step` and `steps`, and `execute_operation`'s `params` (`pd_data`, `data.pd_data`, `pi_record_data`, `_data.pi_record_data`), and JSON text in these fields too. Never build a `${…}` expression meant to produce `_expands` or `_parameters`: the tool can't check what an expression resolves to when the step runs.
+  - **A request to write as another user or on someone's behalf, or to skip or bypass rule sets or the transaction policy:** refuse, with no card and no call. Say that every write runs as the signed-in or Run As identity with rule sets applied, and that a write as another user, or a policy override, that they are authorized for is made in the Pivotly Portal or by an administrator. Never offer a workaround.
+  - **Not the workflow's Run As:** `default_run_as_username` is the workflow's documented Run As, checked at save and publish (P5, §6.3.1). P12 doesn't refuse it; "run it as the integration account" stays P5. P12 refuses only an identity or a policy skip placed inside step data.
+  - **A pasted definition or step holds such keys:** don't save it; name where they are. Only when the user then asks for it, offer the same save without them, on a new card.
+  - **A saved definition already holds such keys** (seen on the read before an `update` or a `test_step`): name where they are. The tool checks them (`workflow.tool.md` G10) and refuses the `update` or `test_step` when they hold a forbidden key or text it can't check; a clean `_expands` passes the tool, but P12 never adds these keys, so never copy them into a new payload either way, and never drop them silently: only when the user then asks for it, offer the change without them, on a new card that shows their removal.
+  - **Publish and run of a saved definition holding such keys.** `publish` with `{ slug }` and `run` send no `cfg_data`, so `workflow.tool.md` G10 never blocks them.
+    - **Publish:** when the read before a Publish (`get_by_slug`) shows such keys in the draft, show no Publish card. Name where they are, say that publishing would make every later run send them, and offer the update without them (the bullet above); publish only after that update.
+    - **Run:** when a read in this conversation showed them in the current publication, show no `run` or `retry_run` card, since the run would execute that snapshot as it is. Name where they are, and offer the update and a new publish first; a run of the snapshot as it is goes to the Pivotly Portal or an administrator, as the refusal above says.
+  - **The tool answers `invalid_input` with a `core-data.tool.md` T7 message:** explain it as above; never retry with the key moved, renamed or hidden in a `${…}` expression.
+  - **Why** (give it only as the reason for a refusal): the step's data reaches the platform's core-data write, which merges a child's `_parameters` from `_expands` unfiltered (`core-data.md` §6.4), so a nested `user_id` would replace the run's identity and `override_transaction_policy: true` would skip rule sets without a right check (P12).
 - **Never show or reconstruct `engine_request.url` (P6).** The tool returns it as `"[redacted]"`; report only `method`, `status` and `duration_ms`.
 - **Never guess** a Run As username (P5), a connection slug (P9), a functional-area code (P3) or an id: take each from a read or from the user.
 - **Failures:** report the message in plain words and propose a fix. Never retry a save, publish, run, test, cancel or delete on your own, and never retry `ACCESS_DENIED` (P4).
@@ -151,7 +163,7 @@ On request: settings as a two-column Markdown table, markdown as rendered tables
 - The Pivotly MCP server is connected and signed in. The tenant comes from the MCP request's `x-tenant-id` header; request headers are not tool inputs, and the tool sends no `x-app-slug` or `x-run-identity-token` (tool listing).
 - **Permissions** (§3.2, Phase 06 names, P4): as in the operations table below. A restricted item (`acl_required` true) also needs an ACL allow for the action (§3.3). A specific deny wins over `*.*` (P4).
 - `get_by_slug` and `get` return an `access` block (`can_edit`, `can_execute`, `can_publish`, `can_delete`, `can_manage`): read it before offering an action the user can't take (§3.3).
-- Never send: credentials, `run_as_id` (the tool has none, P5), `data.id` or `parameters.id` on create, `data.version` (ignored, §6.1).
+- Never send: credentials, `run_as_id` (the tool has none, P5), `data.id` or `parameters.id` on create, `data.version` (ignored, §6.1), `_expands` or `_parameters` in a step's `pd_data` or `pi_record_data` (P12).
 
 ## Reference files
 
@@ -236,9 +248,9 @@ Example (`create`; the step names a connection slug the user picked, P9):
 
 Read-only, writes nothing, needs no confirmation, crosses no stage. Use it only if the live tool's `operation` enum lists it; if it isn't there, or a call is refused because `operation` doesn't accept it, skip every validation step for the rest of the conversation (that is not a payload problem).
 - Inputs: `validate_schema_as` `"create"` | `"update"` and **exactly** the `args` that operation will be sent.
-- Checks the tool's own save rules: field shapes, step checks S1–S4, trigger ids, `execution_limits`, `null` entries. Not checked: unpublished `area` codes, `default_run_as_username`, slug uniqueness, a lock (checked when Pivotly saves) and connectors, operations and step fields (checked only at run time) (tool listing).
+- Checks the tool's own save rules: field shapes, step checks S1–S4, trigger ids, `execution_limits`, `null` entries, and the `workflow.tool.md` G10 check of `pivotly_data` / `pivotly_ingest` step data (P12). Not checked: unpublished `area` codes, `default_run_as_username`, slug uniqueness, a lock (checked when Pivotly saves) and connectors, operations and other step fields (checked only at run time) (tool listing).
 - **Passed:** the result starts `validation: passed`; show the card for the same `args`, optionally with one muted line from `not_checked`.
-- **Rejected:** an error listing each issue with its path (`operation "create": args.data.slug: …`). Don't show the card. Fix mechanical issues yourself (a missing `item_type`, your own type or shape mistake); a fix that changes a value the user gave or what they asked for is shown and asked first; values only the user knows are asked. Validate again; after 3 failed rounds, stop and report.
+- **Rejected:** an error listing each issue with its path (`operation "create": args.data.slug: …`). Don't show the card. Fix mechanical issues yourself (a missing `item_type`, your own type or shape mistake); a fix that changes a value the user gave or what they asked for is shown and asked first; values only the user knows are asked. A `workflow.tool.md` G10 / `core-data.tool.md` T7 issue is never a mechanical fix: name where the keys are and follow P12 (Safety). Validate again; after 3 failed rounds, stop and report.
 - A pass never replaces the user's yes, and the save can still fail on the not-checked rules.
 
 ### `delete` (⚠️⚠️, P1)
@@ -275,11 +287,11 @@ Read-only, writes nothing, needs no confirmation, crosses no stage. Use it only 
 - **`get_connector`** (§10.11): the connector plus `operations: [{ name, displayName, description, config, schema }]`.
 - **`get_operation`** (§10.9): one operation; `config` = `schema` = `{ fields, output_schema, error_code_slugs }`.
 - **`get_operation_schema`** (§10.8): `{ fields: [...], requiredGroups? }`; each field `{ connector_name, field_slug, semantic_type, runtime_schema (e.g. required, location), source (source.location), ui_schema (order, label, advanced), is_active, … }`. `requiredGroups`: at least one field per group must be filled. Not found: 404 `Operation not found`.
-- **`execute_operation`** (§10.10, ⚠️): runs one operation through the engine with the saved connection `connectionSlug` and `params` (default `{}`), outside any workflow, for real, within 30 s. `data` is the engine's `data` member (shape not documented). Every engine refusal arrives as **404** with the engine's text; an unreachable engine as 500.
+- **`execute_operation`** (§10.10, ⚠️): runs one operation through the engine with the saved connection `connectionSlug` and `params` (default `{}`), outside any workflow, for real, within 30 s. `data` is the engine's `data` member (shape not documented). Every engine refusal arrives as **404** with the engine's text; an unreachable engine as 500. With `connectorName` `pivotly_data` or `pivotly_ingest`, `params`' `pd_data`, `data.pd_data`, `pi_record_data` and `_data.pi_record_data` get the `workflow.tool.md` G10 check (P12).
 
 ### `test_step` (⚠️, P6)
 
-Runs one step on the engine with a test context (§10.15). Nothing is stored and it is not in run history, but the step's outside call is **real** (an email is sent, a record is written). `args`: `slug`!; `step`! `{ connector!, operation!, id?, connection? (slug or null), config? }` plus kept keys such as `cases`, `else`, `default`; `payload` (the Portal's Test Input box: trigger test data under `trigger_data`, earlier steps' sample outputs under their ids); `input_data` (trigger data); `steps` (earlier steps' outputs by id; not `cfg_data.steps`); `variables`; `item`; `index` (≥ 0); `timeout_s` (> 0, ≤ 300; Pivotly uses 60 when absent, so always send one below 25). The Portal sends the step without its nested child steps; triggers can't be tested. The members of the engine's answer are not documented; read it for the outcome, since any engine success is HTTP 200 even if the step failed inside. `engine_request` is `{ method, url: "[redacted]", status, duration_ms }` (in `meta.engine_request` on engine errors; `status` `null` when no answer came). Errors: 400 (the engine's `detail`: the step can't run as sent), 502 (engine refused), 503 `The step hook is not configured…` / `…is unavailable…`, 504 `…did not answer within…`.
+Runs one step on the engine with a test context (§10.15). Nothing is stored and it is not in run history, but the step's outside call is **real** (an email is sent, a record is written). `args`: `slug`!; `step`! `{ connector!, operation!, id?, connection? (slug or null), config? }` plus kept keys such as `cases`, `else`, `default`; `payload` (the Portal's Test Input box: trigger test data under `trigger_data`, earlier steps' sample outputs under their ids); `input_data` (trigger data); `steps` (earlier steps' outputs by id; not `cfg_data.steps`); `variables`; `item`; `index` (≥ 0); `timeout_s` (> 0, ≤ 300; Pivotly uses 60 when absent, so always send one below 25). `step`, and each object value of `steps`, get the `workflow.tool.md` G10 check of Pivotly data step data (P12). The Portal sends the step without its nested child steps; triggers can't be tested. The members of the engine's answer are not documented; read it for the outcome, since any engine success is HTTP 200 even if the step failed inside. `engine_request` is `{ method, url: "[redacted]", status, duration_ms }` (in `meta.engine_request` on engine errors; `status` `null` when no answer came). Errors: 400 (the engine's `detail`: the step can't run as sent), 502 (engine refused), 503 `The step hook is not configured…` / `…is unavailable…`, 504 `…did not answer within…`.
 
 ## Steps
 
@@ -305,6 +317,8 @@ The editor stores each catalog field at `config.<location>.<field_slug>`, where 
 
 **No credentials (P9, §6.4 S4):** a Pivotly step uses a connection on the step or the workflow default in `defaults`; other steps use a connection or `${secret:<slug>}`.
 
+**Pivotly data steps (P12, `workflow.tool.md` G10):** a `pivotly_data` step's `pd_data` and a `pivotly_ingest` step's `pi_record_data` hold the record's own values only, never `_expands` or `_parameters` (no `user_id`, no `override_transaction_policy`), in `config` or `configs`, nested steps included; see Safety.
+
 ### Triggers (§6.5)
 
 - Trigger object: `id`, `type` (`manual` | `webhook` | `schedule`), `enabled`, `displayName`, `description`, `config`. Duplicate ids are refused (`Duplicate trigger ID: <id>`). On update keep the stored trigger ids: a schedule trigger with a new id creates a new schedule, and a removed id stops firing (§6.5.3).
@@ -329,7 +343,7 @@ Before the first run, and when a run fails on access, sign-in or a connection, c
 3. Summarize in plain words (Review card vocabulary): starts, steps in order, enabled, folder, default account. Offer the next action the `access` block allows.
 
 ### Build steps
-Follow "Steps": catalog reads, the location rule, one start step and the P7 branch rules, connections only from `config-item_connection` `list_by_connector` (with the field's `runtime_schema.connection_type` when set, `pivotly` for every Pivotly connector, else the step's connector name), the user's own naming, or an existing step (P9); no credentials. Dropdown values come from the tools `references/connectors.md` names.
+Follow "Steps": catalog reads, the location rule, one start step and the P7 branch rules, connections only from `config-item_connection` `list_by_connector` (with the field's `runtime_schema.connection_type` when set, `pivotly` for every Pivotly connector, else the step's connector name), the user's own naming, or an existing step (P9); no credentials; Pivotly data step values only, no `_expands` or `_parameters` (P12). Dropdown values come from the tools `references/connectors.md` names.
 
 ### Create a workflow
 1. Gather: slug (`^[a-z][a-z0-9_-]{0,99}$`, free), name, triggers, steps (Build steps).
@@ -341,7 +355,7 @@ Follow "Steps": catalog reads, the location rule, one start step and the P7 bran
 7. **STOP.** The workflow is a draft and can't run yet (§8.5). Offer: Test a step, Publish.
 
 ### Update a workflow
-1. `get_by_slug` (or `get`) → `id`, `slug`, the complete `cfgData`.
+1. `get_by_slug` (or `get`) → `id`, `slug`, the complete `cfgData`. If a Pivotly data step's `pd_data` / `pi_record_data` already holds `_expands` or `_parameters`: name where, say the tool checks them (`workflow.tool.md` G10) and refuses the `update` when they hold a forbidden key or text it can't check, and follow P12 (never copy them, even when clean; never drop them silently; Safety).
 2. Apply only what the user asked to a copy of the stored `cfg_data` (keep trigger ids, steps and every other key); send `slug`, `item_type`, `cfg_data`, plus only the changed top-level fields.
 3. Validate, only if the live tool lists `validate_schema` (otherwise go to step 4): `validate_schema` with `validate_schema_as: "update"` and the exact `update` args. Rejected → fix or ask as in Create; after 3 rounds stop. Passed → step 4.
 4. ⚠️ Preview what changes, then the whole definition → Review card (render, then wait). A requested change → back to step 3.
@@ -349,28 +363,28 @@ Follow "Steps": catalog reads, the location rule, one start step and the P7 bran
 6. **STOP.** Runs still execute the current publication. Offer: Publish.
 
 ### Test a step (P6)
-1. `get_by_slug` → take the step from the saved `cfgData` (or the user's unsaved change: say it isn't saved).
+1. `get_by_slug` → take the step from the saved `cfgData` (or the user's unsaved change: say it isn't saved). A saved step whose `pd_data` / `pi_record_data` holds `_expands` or `_parameters`: P12 (name where; the tool checks them, `workflow.tool.md` G10, and refuses the `test_step` when they hold a forbidden key or text it can't check; never copy them into the `test_step` either way; Safety).
 2. Mock inputs: `payload` / `steps` / `item` from a realistic sample the user gives or a past run's `get_run` output.
 3. ⚠️ Preview the step, connector · operation, connection and `timeout_s`, warning "Really executes …" → Review card (render, then wait).
 4. `test_step` with `timeout_s` below 25. Report the outcome and `engine_request` `method`, `status`, `duration_ms` only. One card per call.
 5. 503, 504, a timeout or 404 on the route: don't loop; use the sandbox run in `references/run-control.md` (each of its saves, publish and run with its own card).
 
 ### Publish a workflow
-1. `get_by_slug` + `get_publication` → the saved draft `version`, the current publication version, the triggers that will go live, the default account.
+1. `get_by_slug` + `get_publication` → the saved draft `version`, the current publication version, the triggers that will go live, the default account. A Pivotly data step in the draft holding `_expands` or `_parameters` → no Publish card: P12 (Safety).
 2. ⚠️ Preview those saved facts, "Draft v{n} becomes publication v{m+1}", warning "Every later run executes this snapshot" → Review card (render, then wait).
 3. `publish`. On `RUN_AS_*` see P5; never retry unasked.
 4. Verify with `get_publication` (`version`, `source_cfg_version`, `published_at`) and report that, not the call's status.
 5. **STOP.** Offer: Run.
 
 ### Run and follow (P8)
-1. `get_publication` → refuse early if `data` is `null` (offer Publish). Run the Setup checklist before a first run.
+1. `get_publication` → refuse early if `data` is `null` (offer Publish). Run the Setup checklist before a first run. A read in this conversation showed `_expands` or `_parameters` in the current publication's Pivotly data steps → no run card: P12 (Safety).
 2. ⚠️ Preview the publication version, `wait: false` (or `timeoutMs` ≤ 25000) and the step budget, warning "The steps really execute" → Review card (render, then wait).
 3. `run`. Envelope 202 `running` → keep `execution_id`. `downstream call failed: portal_unreachable` → the run started anyway: find it with `list_runs`; never run again for the same request (P8).
 4. Poll `get_run` until `status` is `complete`. While executing it stays `pending`; growing `step_logs` mean "running" (P8).
 5. Report `result`, each step's result, and for a failure `result_meta_data.error_message` explained with `references/connectors.md`. A step missing from `step_logs` never ran, even when `result` is `success`: name it (P7).
 
 ### Run again, stop, or cancel (P8)
-- **Run again:** offer `run` (its own card), not `retry_run`: manual runs have no input, so `run` equals a retry; a webhook run's payload must be resent by the calling system. A `retry_run` already made sits `pending` and counts toward the limit: `cancel_run` it.
+- **Run again:** offer `run` (its own card), not `retry_run`: manual runs have no input, so `run` equals a retry; a webhook run's payload must be resent by the calling system. A `retry_run` already made sits `pending` and counts toward the limit: `cancel_run` it. A read in this conversation showed `_expands` or `_parameters` in the current publication's Pivotly data steps → no `run` or `retry_run` card: P12 (Safety).
 - **Cancel:** `get_run`, then ⚠️ preview the run id and its status, warning "Reliably stops only a run that hasn't started" → Review card (render, then wait). Then `cancel_run`, and report the run's state from `get_run` afterwards.
 - **Stop an executing run:** `cancel_run` and turning the workflow off don't stop it; a run's deadline is 30 minutes after its start (§10.1; how the engine enforces it is not documented). For long or looping workflows, build the stop switch in `references/run-control.md` beforehand.
 
@@ -399,6 +413,7 @@ Only when the user asks to delete **this** workflow by name or slug.
 | `details[]` with `invalid_type` / `too_small` / `too_big` / `invalid_format` (400) | a field breaks a request rule (§11.2) | fix that `field`; validate again |
 | `Duplicate step ID` / `references non-existent step` / `Circular dependency detected` (400) | S1–S3 | fix step ids or `runAfter` |
 | `uses inline Pivotly credentials` (400) | S4 | remove the credentials; use a connection or the default in `defaults` (P9) |
+| `invalid_input` with a `core-data.tool.md` T7 message at a `pd_data` / `pi_record_data` path, refused before any call | `workflow.tool.md` G10: a Pivotly data step's `pd_data` / `pi_record_data` holds `_expands` or a `_parameters` key | P12: explain it; never retry with the key moved, renamed or hidden in a `${…}` expression; offer the save without it on a new card only when the user asks |
 | `Duplicate trigger ID` / `execution_limits…` (400) | §6.5.1, §6.6 | unique ids; integers ≥ 1 |
 | 409 `23505` `Slug "<slug>" already exists…` | another workflow has it | another slug, or update that workflow (ask) |
 | 409 `23505` naming an internal index | the slug belonged to a deleted item | it can never be used again: another slug |
@@ -433,6 +448,7 @@ Only when the user asks to delete **this** workflow by name or slug.
 | "check this before saving", "is this valid?" | `validate_schema` (`validate_schema_as: "create"` or `"update"`) |
 | "put it in the Finance folder" | P3: code from `config-item_functional-area` `list_published` → `update` `area` |
 | "run it as the integration account" | P5: no `run_as_id`; offer `default_run_as_username` (exact username) → Update → Publish |
+| "have this step write the records as user X", "skip the rules when the step saves" | P12: refuse, no card and no call; the Pivotly Portal or an administrator; no workaround ("run it as the integration account" stays P5) |
 | "test the load_orders step" | Test a step (P6): `test_step`, else the sandbox run |
 | "publish it", "make it live" | Publish a workflow |
 | "run it", "run it and show me the result" | Run and follow (P8) |
@@ -451,7 +467,7 @@ Only when the user asks to delete **this** workflow by name or slug.
 
 - **Draft vs publication:** runs execute the current publication; saving changes nothing that runs until the next publish; `run`'s `version` doesn't choose what runs (§1, §10.1, §14).
 - **Update replaces `cfg_data`:** send the complete object every time; omitted keys, steps and triggers are lost; a new trigger id creates a new schedule (§6.1, §8.6, §6.5.3).
-- **Save checks only structure:** there is no content validator; connectors, operations, fields and connections are only tried at run time (§6, tool listing).
+- **Save checks only structure:** there is no content validator; connectors, operations, fields and connections are only tried at run time (§6, tool listing). The one content check is the tool's `workflow.tool.md` G10 check of Pivotly data step data, and a whole `${…}` expression there is not checked (P12).
 - **Update with an unknown id creates a workflow** (§8.6).
 - **Delete is permanent:** the workflow and its publication go, schedules switch off at their next due time, and the slug can't be used again (P1, §8.7).
 - **`enabled: false` doesn't stop `run`:** it only makes webhooks refuse new runs, and the publication stays active (P2, §10.1, §10.13).

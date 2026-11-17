@@ -19,7 +19,7 @@ Read this for the Check phase (Phase 11) and for any simulation or diagnosis of 
 | What is missing before it can move to stage X? | `validate` with `stage: "X"` | §10.4 |
 | What will the Simulator draw? | `render` | §10.5 |
 | Who resolved it, and what did they get? | `resolve_log` (`page`, `limit`) | §10.8 |
-| Would this button run, and what would it change? | `simulate_action` with `domain`, `recordId`, `action_slug`, `dry_run: true` (and optional `caller_state`, `override_notes`, `context`; never `version_token`), then `validate` with the target stage | §10.2 |
+| Would this button run, and what would it change? | `simulate_action` with `domain`, `recordId`, `action_slug`, `dry_run: true` (and optional `caller_state` with the record's attribute values only, never `_expands` or `_parameters` (P14), `override_notes`, `context`; never `version_token`), then `validate` with the target stage | §10.2 |
 | Run the button for real | ⚠️ `manage-action` real run, its own card, `version_token` from the latest resolve on a first-write-wins domain | §10.2, §6.11 |
 | Write field values | ⚠️ `save` with `caller_state` and `version_token` → Review card (render, then wait) | §10.3 |
 
@@ -49,7 +49,7 @@ Every resolve returns the specification in `data` (`render` in `data.specificati
 ## Dry runs (§10.2, `simulate_action`)
 
 - A dry run checks the action's selection, type, claims, preconditions, data-extension and related-record gates, then returns the **simulated record** (stage change, derived writes, derived values applied). It skips the validity check, the write, tasks and the cleanup, so a dry run that passes can still fail for real with `validity_gate_blocked`: run `validate` with the target stage too (§14 #12).
-- Call: `simulate_action` with `domain`, `recordId`, `action_slug` and `dry_run: true`; optional `caller_state` (overlaid, not written), `override_notes` (acknowledges `warn` checks) and `context`. The tool refuses a missing or non-`true` `dry_run` and any `version_token` before calling (tool supplement T1).
+- Call: `simulate_action` with `domain`, `recordId`, `action_slug` and `dry_run: true`; optional `caller_state` (overlaid, not written; it holds the record's attribute values only, never `_expands` or `_parameters`, P14), `override_notes` (acknowledges `warn` checks) and `context`. The tool refuses a missing or non-`true` `dry_run` and any `version_token` before calling (tool supplement T1).
 - Dry-run refusals are **500** with the reason as `message` and in `meta.reason` (`action_no_longer_valid`, `action_type_not_executable`, `unauthorized`, `preconditions_not_met`, `dex_gates_not_met`, `related_records_not_met`); read `message` and `meta`, not the status (§14 #2). The action's own text is in `meta.preconditions[].message`. `validity_gate_blocked` comes only from a real run.
 - **Real runs are never made with this tool:** they go through `manage-action` (`config-item_action` `run`) with its own card, after the user's approval (P7). A real run returns `data: {}`: re-resolve to read the new stage (§14 #1). A real run writes without the app scope, so app-scoped data access can refuse it with `persist_failed` where a save succeeds (§14 #16).
 

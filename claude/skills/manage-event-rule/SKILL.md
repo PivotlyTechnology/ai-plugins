@@ -20,6 +20,19 @@ Drives the MCP tool `config-item_event-rule`. `§` numbers cite the internal eve
 - **One stage, one gate.** Saving (create/update) never makes a rule live (§1). Publishing (§9.1) does. "Create and publish X" is two gates: create, report the saved version, STOP, then offer publish and show a new card on a separate yes.
 - **Delete is permanent.** `delete_permanently` removes the config item **and its published rule** for good (§8.7); it cannot be undone, and the slug and id cannot be brought back. Never call it "disable" or "soft delete", and never suggest undoing it with `enabled: true`. To stop a rule from firing but keep it, save `enabled: false` and publish again (§9.1); there is no unpublish.
 - **Never guess values only the user knows**: slugs of the job target, domains, functional-area codes, run-as user ids, tenant slugs. Ask before the card.
+- **P1 · A transaction action writes as the rule's run identity, with rule sets applied** (`event-rule.tool.md` T1, `core-data.tool.md` T7).
+  - **The action's data.** A transaction action's `action.data` holds the target record's own operands, one per target attribute (§6.5). Never add the key `_expands` to it, whatever its source (`literal`, `record`, `changes`, `settings`, `expression`), so never a nested `_parameters`, `user_id` or `override_transaction_policy`. Related records are written by their own rules or through `transact-core-data`. A record attribute that happens to be named `user_id` is an operand like any other.
+  - **A job action** reaches writes only through the workflow or script it starts, under that item's own skill and rules. Never put `_expands` or `_parameters` in a job action's `input` for such a write.
+  - **Not the rule's run-as.** `action.run_as_user_id` is the rule's documented run identity (§6.5, §6.7), checked at publish: a live user, the caller's `event_rule.assign_run_as`, and the rule's tenant (§9.1). P1 doesn't refuse it: ask for the id, never guess it. P1 refuses only an identity or a policy skip placed inside `action.data`.
+  - **The user asks** for the action's write to carry another identity inside its data, or to skip or bypass rule sets or the transaction policy → refuse, with no card and no call. Say that the action's write runs as the rule's run identity (`run_as_user_id`, else the platform's default automation identity, else the triggering user; §6.7) with rule sets applied; that another run identity is set with `run_as_user_id`, which is checked at publish; and that a policy override they are authorized for is made in the Pivotly Portal or by an administrator. Never offer a workaround.
+  - **A pasted rule holds `_expands` in `action.data`** → don't save it; name where it is. Only when the user then asks for it, offer the same save without it, on a new card.
+  - **A saved rule already holds it** (seen on the read before an update, a stop or a publish):
+    - **Update:** name where it is. The tool checks it (`event-rule.tool.md` T1) and refuses the `update` when it isn't a literal operand or its value holds a forbidden key; a clean literal passes the tool, but P1 never adds `_expands`, so never copy it into the new `cfg_data` either way, and never drop it silently: only when the user then asks for it, offer the update without it, on a new card that shows its removal.
+    - **Stop a rule from firing:** its update resends the whole `cfg_data`, which P1 never resends with `_expands` (and which the tool refuses when `event-rule.tool.md` T1 finds an issue in it). Name where it is, and offer one update card that sets `enabled: false` and removes it, showing both changes. Then the Publish workflow, as usual.
+    - **Publish:** `publish` with `{ slug }` sends no `cfg_data`, so T1 never blocks it. Show no Publish card: name where it is, say that publishing would make every firing send it, and offer the update without it first; publish only after that update. Then read the live rule with `get_publication` (§10.1: its `action` is the live action). If the live `action.data` holds `_expands` too, say the live rule keeps firing with it until a new publication replaces it, and offer "Stop a rule from firing" or the permanent delete. If it doesn't, say only the saved version holds it and the live rule is unaffected until a publish. With no publication (`data` is `{}`), say nothing about a live rule.
+    - **Delete permanently:** unchanged. It sends only `{ id }`.
+  - **The tool answers `invalid_input` with a T7 message** (path under `cfg_data.action.data`) → nothing was sent; explain it as above; never retry with the key moved, renamed, put under another source, or moved into a job action's `input`.
+  - **Why**, given only as the reason for the refusal: when the rule fires, the transaction action's `data` becomes the record data of the platform's core-data write, which merges a child's `_parameters` from `_expands` unfiltered (`core-data.md` §6.4). A nested `user_id` would run that write as another user, around the publish-time check on `run_as_user_id`, and `override_transaction_policy: true` would skip rule sets without a right check.
 
 ## Review card
 
@@ -220,6 +233,7 @@ Only if the live tool's `operation` enum lists `validate_schema`. If it doesn't,
 - Passed: a non-error result (text starting `validation: passed`). Show the card for the same `args`; the card may carry one muted line from a `not_checked` note if the result has one.
 - Rejected: an error listing each issue with its path. Fix mechanical issues yourself (a missing `item_type`, your own type mistake, a value the doc defaults). A fix that changes what the user gave or asked for (their slug, routing, action target, conditions) is shown and asked first; unknown values are asked. Validate again; after 3 failed rounds, stop and report.
 - It runs the operation's **input checks** only. Slug uniqueness, functional-area codes (`FA_NOT_PUBLISHED`), permissions, the event-rule validator (`VALIDATION_FAILED`, §11.2) and locks are checked when the write runs. So also self-check `cfg_data` against "Authoring cfg_data" before validating.
+- Rejected with `invalid_input` and a T7 message (path under `cfg_data.action.data`, `event-rule.tool.md` T1): not a mechanical issue and nothing was sent; explain it per P1 (Safety), never retry with the key moved.
 - A pass never replaces the user's yes.
 
 ## create ⚠️ (§8.5)
@@ -251,6 +265,7 @@ Errors → next action:
 | `22023` with `Code: ACL_MANAGE_GRANT_REQUIRED` | `acl_required: true` on create | drop it, ask, revalidate |
 | `VALIDATION_FAILED` 400 | `details[]` `{ path, code, detail, severity, remediation }` per problem | fix by "Authoring cfg_data"; show the user; new card |
 | `23514` 409 | slug breaks the pattern | fix the slug (ask) |
+| `invalid_input` with a T7 message (path under `cfg_data.action.data`) | `_expands` refused by the tool (`event-rule.tool.md` T1); nothing was sent | explain it per P1 (Safety); never retry with the key moved |
 | `ACCESS_DENIED` 403 / route 403 | no `event_rule.create` | stop, tell the user |
 
 ## update ⚠️ (§8.6)
@@ -271,7 +286,7 @@ Stores a new version. The live rule does **not** change until published again. C
 | `data.id`, `parameters.id` | uuid | no | if sent, must equal `args.id` |
 
 Build `data` from the read row: `cfgData` → `data.cfg_data` (inner keys stay snake_case as stored), `fullPath` → `full_path`. Send only the standard fields that change, plus the three required ones. Returns 200, `data` snake_case with new `version`, `meta.action` `update` (or `insert` if the id was unknown: report that as an unexpected new item).
-Errors: `22023` `Slug mismatch for id…` → resend with the stored slug; `NOT_FOUND` 404 → id wrong or not viewable; `CFG_ITEM_LOCKED` 409 → the item was promoted from another environment: `cfg_data`, `name`, `description`, `slug` cannot change there (only `enabled`, `area`, `acl_required`, with `cfg_data` sent unchanged); tell the user; `FA_NOT_PUBLISHED`, `VALIDATION_FAILED`, `ACCESS_DENIED` as for create. Concurrent saves are not version-checked: the last save wins.
+Errors: `22023` `Slug mismatch for id…` → resend with the stored slug; `NOT_FOUND` 404 → id wrong or not viewable; `CFG_ITEM_LOCKED` 409 → the item was promoted from another environment: `cfg_data`, `name`, `description`, `slug` cannot change there (only `enabled`, `area`, `acl_required`, with `cfg_data` sent unchanged); tell the user; `FA_NOT_PUBLISHED`, `VALIDATION_FAILED`, `ACCESS_DENIED` as for create; `invalid_input` with a T7 message (path under `cfg_data.action.data`, `event-rule.tool.md` T1) → nothing was sent; explain it per P1 (Safety), never retry with the key moved. Concurrent saves are not version-checked: the last save wins.
 
 ## delete_permanently ⚠️⚠️ (§8.7)
 
@@ -310,8 +325,8 @@ A key that does not belong to the source must be null or `""` (`ROUTING_FIELD_NO
 - Legacy `{ id?, attribute, op, value? }`, any source; `attribute` is a dot path into the event payload (see preview_payload).
 - `op`: `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `not_in`, `contains`, `is_null`, `is_not_null`. Legacy: `eq`…`contains` need a non-empty `value`; `in`/`not_in` need an array; `is_null`/`is_not_null` take none.
 
-**`action`** — job action (default kind): `target_type` `"job"` (required), `target_slug` (required, non-blank; not checked for existence), `priority` (integer ≥ 0, default 5), `queue_name`, `worker`, `input` (object passed unchanged; no placeholders are filled), `include_full_event_data` (default `true`: payload added to the job input as `event`), `run_as_user_id` (uuid or null), `label_template` (stored, no effect).
-Transaction action: `action_type` `"transaction"`, `op` (required: `insert`, `update`, `upsert`, `delete`, `noop`; `operation` accepted instead), `domain` (default the event's domain), `data` (object: target field → operand, dotted keys set nested fields), `settings`, `latency` `synchronous` (default) | `asynchronous` (queued), `core_record_id`, `version_token`, `run_as_user_id`.
+**`action`** — job action (default kind): `target_type` `"job"` (required), `target_slug` (required, non-blank; not checked for existence), `priority` (integer ≥ 0, default 5), `queue_name`, `worker`, `input` (object passed unchanged; no placeholders are filled), `include_full_event_data` (default `true`: payload added to the job input as `event`), `run_as_user_id` (uuid or null), `label_template` (stored, no effect). P1: a job action reaches writes only through the workflow or script it starts, under that item's own skill; never put `_expands` or `_parameters` in its `input` for such a write.
+Transaction action: `action_type` `"transaction"`, `op` (required: `insert`, `update`, `upsert`, `delete`, `noop`; `operation` accepted instead), `domain` (default the event's domain), `data` (object: target field → operand, dotted keys set nested fields), `settings`, `latency` `synchronous` (default) | `asynchronous` (queued), `core_record_id`, `version_token`, `run_as_user_id`. P1: `data` holds the target record's own operands only, never the key `_expands`, in any source (Safety). The tool checks `data._expands` (`event-rule.tool.md` T1): it is accepted only as a literal operand `{ source: "literal", value }`, checked as `core-data.tool.md` T7 (an object of arrays of child writes; every nested `_parameters` may carry only the core-data write parameters except `user_id`; `user_id`, `override_transaction_policy` and any other key are refused); an `_expands` operand with any other source (`record`, `changes`, `settings`, `expression`) is refused, since it is read only when the rule fires. Other keys of `data` are not affected. A refusal is `invalid_input` before any call.
 
 Example (transaction rule starting a job when an order's status becomes shipped; `order`, `notify-shipping` are placeholders):
 ```json
@@ -331,28 +346,28 @@ Example (transaction rule starting a job when an order's status becomes shipped;
 
 ### Create an event rule
 1. Collect: what triggers it (source and narrowing fields), extra conditions, what it does (job target slug, or transaction op/domain/data), throttling, name, slug, functional-area codes. Ask for anything only the user knows.
-2. Build `args.data` with `item_type: "event_rule"`; self-check `cfg_data` against "Authoring cfg_data".
+2. Build `args.data` with `item_type: "event_rule"`; self-check `cfg_data` against "Authoring cfg_data". A transaction action's `data` never gets `_expands`, and a pasted rule holding it isn't saved (P1, Safety).
 3. Validate, only if the live tool lists `validate_schema` (otherwise go to step 4): `validate_schema` with `validate_schema_as: "create"` and the exact `create` args. Rejected → fix mechanical issues yourself; a fix that changes a value the user gave or what they asked for: show it and ask first; values you can't know: ask. Validate again; after 3 rounds, stop and report. Passed → step 4.
 4. ⚠️ Preview the same payload → Review card (render, then wait). The user requests a change → back to step 3.
 5. Call `create` with exactly that payload. On error: report, propose a fix, back to step 3. Never retry unasked.
 6. Report: saved as version 1, **not live yet**. Offer: "Publish an event rule". STOP here.
 
 ### Update an event rule
-1. `get_by_slug` (or `get`) → `id`, current `slug`, `version`, `cfgData`, `enabled`, `area`, `access.can_edit`.
-2. Apply the change to a copy of `cfgData` and send it **whole** as `data.cfg_data`, with the stored `slug` and `item_type: "event_rule"`.
+1. `get_by_slug` (or `get`) → `id`, current `slug`, `version`, `cfgData`, `enabled`, `area`, `access.can_edit`. If `cfgData.action.data` holds `_expands`, name where it is (P1, Safety).
+2. Apply the change to a copy of `cfgData` and send it **whole** as `data.cfg_data`, with the stored `slug` and `item_type: "event_rule"`. A saved `_expands` is never copied into it or dropped silently; remove it only when the user asks, on a card that shows its removal (P1, Safety).
 3. Validate, only if the live tool lists `validate_schema` (otherwise go to step 4): `validate_schema_as: "update"` with the exact `update` args. Same fix rules and 3-round limit as create.
 4. ⚠️ Review card showing what changes (old → new) (render, then wait). Change requested → back to step 3.
 5. Call `update` with exactly that payload. Never retry unasked.
 6. Report the new version; the live rule still runs the old version. Offer: "Publish an event rule". STOP.
 
 ### Publish an event rule
-1. `get_by_slug` → `version`, `enabled`, `cfgData` (and `list` with `search: <slug>` for `is_published`). If `enabled` is `false`, say the published rule will not fire. If `run_as_user_id` or `tenant_slug` is set, mention the publish-time checks.
+1. `get_by_slug` → `version`, `enabled`, `cfgData` (and `list` with `search: <slug>` for `is_published`). If `enabled` is `false`, say the published rule will not fire. If `run_as_user_id` or `tenant_slug` is set, mention the publish-time checks. If `cfgData.action.data` holds `_expands`, show no Publish card: name where it is, offer the update without it first, then check the live rule with `get_publication` (P1, Safety).
 2. ⚠️ Review card for the **saved** version (slug, version, enabled, routing, action, warning "Goes live") (render, then wait).
 3. Call `publish` with `{ "slug" }`. On error, report and stop.
 4. Verify: `get_publication` → `version` equals the saved version and `enabled` is as expected (or `list` shows `is_published: true`). Report that, not just the success message.
 
 ### Stop a rule from firing (keep it)
-1. Update workflow with `data.enabled: false` (cfg_data resent unchanged) → its own card and yes.
+1. Update workflow with `data.enabled: false` (cfg_data resent unchanged, except as P1 says) → its own card and yes. If `cfgData.action.data` holds `_expands`, that update never resends it: one update card that sets `enabled: false` and removes it, showing both changes (P1, Safety).
 2. STOP — report the saved version; continue only on a separate yes.
 3. Publish workflow → its own card. Until then the live rule keeps firing. (No unpublish exists.)
 
@@ -380,6 +395,8 @@ Example (transaction rule starting a job when an order's status becomes shipped;
 | "is it live?", "which version is running?" | `get_publication`, `list` (`is_published`) |
 | "turn it off", "pause the rule" | Stop a rule from firing (update `enabled: false`, then publish) |
 | "delete it for good", "remove the rule" | Delete workflow (`delete_permanently`) |
+| "have the action save the record as user X" | `action.run_as_user_id` through the Create or Update workflow: ask for the user's id, never guess it; checked at publish (§6.7, §9.1) |
+| "put user_id in the action's _parameters", "let the action skip the rules" | Refuse per P1 (Safety): no card, no call |
 | "what would the rule see for this job/file/record?" | `preview_payload` |
 | "did the rule run?", "show its history", "why was it skipped?" | `list_actions` / `list_archived_actions`, then `get_action` / `get_archived_action` |
 
