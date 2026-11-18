@@ -127,8 +127,8 @@ In Claude Code, run this, then restart:
 
 ## What's included
 
-`admin-data-access-control` · `admin-roles-permissions` · `build-native-app` · `build-process-engine` · `check-version` · `hello-world` · `manage-action` · `manage-app` · `manage-app-page` · `manage-connection` · `manage-data-extension` · `manage-data-model` · `manage-data-view` · `manage-domain` · `manage-event-rule` · `manage-files` · `manage-form` · `manage-functional-area` · `manage-picklist` · `manage-process` · `manage-prompt` · `manage-report` · `manage-rule-set` · `manage-script` · `manage-system` · `manage-template` · `manage-variables-secrets` · `manage-workflow` · `transact-core-data` · `write-script`
+`admin-data-access-control` · `admin-roles-permissions` · `build-native-app` · `build-process-engine` · `build-workflow` · `check-version` · `hello-world` · `manage-action` · `manage-app` · `manage-app-page` · `manage-connection` · `manage-data-extension` · `manage-data-model` · `manage-data-view` · `manage-domain` · `manage-event-rule` · `manage-files` · `manage-form` · `manage-functional-area` · `manage-picklist` · `manage-process` · `manage-prompt` · `manage-report` · `manage-rule-set` · `manage-script` · `manage-system` · `manage-template` · `manage-variables-secrets` · `manage-workflow` · `transact-core-data` · `write-script`
 
 ---
 
-@pivotly/plugin 0.1.58
+@pivotly/plugin 0.1.59

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{workflow name} - run view</title>
+</head>
+<body style="margin:16px;font-family:system-ui,sans-serif;background:var(--background-primary,#ffffff);color:var(--text-primary,#1f2328)">
+<!-- preview:start. After a get_run, copy from here to preview:end into the run view. -->
+<style>
+.rv{--rv-b:var(--border,#d0d7de);--rv-m:var(--text-muted,#6e7781);--rv-s:var(--text-secondary,#57606a);--rv-bg:var(--surface-1,#f6f8fa);--rv-ok:var(--text-success,#1a7f37);--rv-bad:var(--text-danger,#cf222e);--rv-warn:var(--text-warning,#9a6700);--rv-acc:var(--text-accent,#0969da);--rv-mono:var(--font-mono,ui-monospace,Consolas,monospace);max-width:820px;font-size:13px;line-height:1.45}
+.rv-top{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.rv-title{font-weight:500;font-size:14px}
+.rv-chip{font-size:11px;line-height:18px;padding:0 8px;border:1px solid var(--rv-b);border-radius:9px;color:var(--rv-s);white-space:nowrap}
+.rv-chip.ok{border-color:var(--rv-ok);color:var(--rv-ok)}
+.rv-chip.bad{border-color:var(--rv-bad);color:var(--rv-bad)}
+.rv-chip.warn{border-color:var(--rv-warn);color:var(--rv-warn)}
+.rv-meta{margin:4px 0 10px;font-size:11px;color:var(--rv-m)}
+.rv-alert{border:1px solid var(--rv-warn);border-radius:6px;padding:6px 10px;margin-bottom:10px;font-size:12px;color:var(--rv-warn)}
+.rv-t{width:100%;border-collapse:collapse;font-size:12px}
+.rv-t th{text-align:left;font-weight:500;font-size:11px;color:var(--rv-m);border-bottom:1px solid var(--rv-b);padding:4px 6px}
+.rv-t td{border-bottom:1px solid var(--rv-b);padding:5px 6px;vertical-align:top}
+.rv-ic{width:16px;text-align:center;font-weight:500}
+.ok{color:var(--rv-ok)}.bad{color:var(--rv-bad)}.warn{color:var(--rv-warn)}.skip{color:var(--rv-m)}.run{color:var(--rv-acc)}
+.rv-id{font:500 12px var(--rv-mono)}
+.rv-nest .rv-step{padding-left:20px}
+.rv-sub{font-size:11px;color:var(--rv-m)}
+.rv-err{margin-top:3px;font:11px var(--rv-mono);color:var(--rv-bad);word-break:break-word}
+.rv-bar{position:relative;height:8px;min-width:120px;margin-top:5px;border-radius:4px;background:var(--rv-bg)}
+.rv-bar i{position:absolute;top:0;height:8px;min-width:2px;border-radius:4px;background:var(--rv-acc)}
+.rv-bar i.bad{background:var(--rv-bad)}
+.rv-num{white-space:nowrap;font-variant-numeric:tabular-nums}
+.rv-count{margin:10px 0 0;font-size:12px;color:var(--rv-s)}
+</style>
+<div class="rv">
+  <div class="rv-top"><span class="rv-title">{workflow name}</span><span class="rv-chip">run {first 8 characters}</span><span class="rv-chip">publication v{n}</span><span class="rv-chip {ok | bad | warn}">{status} · {result}</span></div>
+  <p class="rv-meta">started {hh:mm:ss} · {ended hh:mm:ss | still running} · {duration} · runs as {account | the caller}</p>
+  <!-- ALERT, only when it applies: a success with failed steps; a cancel (the work may continue, P8); a still-pending run. -->
+  <div class="rv-alert">{Success with {n} failed step(s): the run's result doesn't show them. Read each step below.}</div>
+  <table class="rv-t"><thead><tr><th></th><th>Step</th><th>Result</th><th>Start</th><th>Took</th></tr></thead><tbody>
+  <!-- ROW: one per step_logs entry, in step_order, then one per snapshot step missing from step_logs; class "rv-nest"
+       for a nested step. Result → icon, class, word: success ✓ ok "ok"; warning ! warn "warning"; error ✗ bad "failed";
+       skipped / canceled / missing – skip "skipped" / "canceled" / "never ran"; still running ⟳ run "running".
+       Bar: left = start offset as % of the run, width = duration %; no bar on skip rows.
+       Sub line, only what applies: "on error: retry ×N: only the last attempt is recorded"; "{n} iterations, {k} failed";
+       "branch taken: {x}"; "skipped: runs only after {a} {succeeds | fails}"; "never ran (not in step_logs)";
+       "on error: {continue | stop}" on a failed step; "after {a} fails" or "after {a}, either way" on such an edge.
+       Start and Took are "–" on skip rows (skipped steps log negative durations).
+       Error: result_meta_data.error_message, first 160 characters, < and & escaped. -->
+  <tr class="{rv-nest}"><td class="rv-ic {ok | warn | bad | skip | run}">{✓ | ! | ✗ | – | ⟳}</td><td class="rv-step"><span class="rv-id">{step id}</span> <span class="rv-sub">{connector} · {operation}</span><div class="rv-sub">{sub line}</div><div class="rv-err">{error text}</div><div class="rv-bar"><i class="{bad}" style="left:{p}%;width:{w}%"></i></div></td><td class="{same class}">{word}</td><td class="rv-num">+{s} s</td><td class="rv-num">{d} s</td></tr>
+  </tbody></table>
+  <!-- COUNTS: add "· {n} warning" and "· {n} canceled" only when not zero. -->
+  <p class="rv-count">{n} ok · {n} failed · {n} skipped · {n} never ran</p>
+</div>
+<!-- preview:end -->
+</body>
+</html>

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{workflow name} - workflow preview</title>
+</head>
+<body style="margin:16px;font-family:system-ui,sans-serif;background:var(--background-primary,#ffffff);color:var(--text-primary,#1f2328)">
+<!-- preview:start. In the Review card, copy from here to preview:end into the Workflow preview panel. -->
+<style>
+.wp{--wp-b:var(--border,#d0d7de);--wp-m:var(--text-muted,#6e7781);--wp-s:var(--text-secondary,#57606a);--wp-bg:var(--surface-1,#f6f8fa);--wp-ok:var(--text-success,#1a7f37);--wp-bad:var(--text-danger,#cf222e);--wp-warn:var(--text-warning,#9a6700);--wp-mono:var(--font-mono,ui-monospace,Consolas,monospace);max-width:760px;font-size:13px;line-height:1.45}
+.wp-note{margin:0 0 10px;font-size:11px;color:var(--wp-m)}
+.wp-trig{border:1px solid var(--wp-b);border-radius:8px;padding:8px 12px;background:var(--wp-bg)}
+.wp-k{font-size:10px;letter-spacing:.5px;text-transform:uppercase;color:var(--wp-m);margin-right:8px}
+.wp-edge{margin-left:22px;border-left:2px solid var(--wp-b);padding:5px 0 5px 14px;font-size:11px;color:var(--wp-m)}
+.wp-edge.fail{border-left:2px dashed var(--wp-bad);color:var(--wp-bad)}
+.wp-edge.always{border-left:2px dotted var(--wp-warn);color:var(--wp-warn)}
+.wp-edge.branch{margin-left:58px}
+.wp-step{border:1px solid var(--wp-b);border-radius:8px;padding:8px 12px}
+.wp-step.branch{margin-left:36px;border-left:3px solid var(--wp-bad)}
+.wp-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.wp-n{font-weight:500;min-width:18px;color:var(--wp-m)}
+.wp-id{font:500 12px var(--wp-mono)}
+.wp-op{color:var(--wp-s)}
+.wp-chip{font-size:10px;line-height:16px;padding:0 7px;border:1px solid var(--wp-b);border-radius:8px;color:var(--wp-s);white-space:nowrap}
+.wp-chip.err{border-color:var(--wp-warn);color:var(--wp-warn)}
+.wp-chip.off{border-style:dashed}
+.wp-in{margin:6px 0 0 24px;padding:0;list-style:none;font-size:12px}
+.wp-in li{margin:2px 0}
+.wp-in code,.wp-flow code{font:11px var(--wp-mono)}
+.wp-from{font-size:10px;color:var(--wp-ok);margin-left:6px}
+.wp-body{margin:8px 0 0 12px;padding-left:12px;border-left:2px solid var(--wp-b);display:flex;flex-direction:column;gap:6px}
+.wp-cases{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:8px}
+.wp-case{border:1px dashed var(--wp-b);border-radius:6px;padding:6px 8px;font-size:12px;display:flex;flex-direction:column;gap:6px}
+.wp-warn{margin-top:6px;font-size:11px;color:var(--wp-warn)}
+.wp-foot{margin:14px 0 0;font-size:11px;color:var(--wp-m)}
+.wp-flow{width:100%;border-collapse:collapse;margin-top:6px;font-size:11px;color:var(--text-primary,#1f2328)}
+.wp-flow td,.wp-flow th{border:1px solid var(--wp-b);padding:3px 6px;text-align:left;vertical-align:top}
+.wp-flow th{background:var(--wp-bg);font-weight:500}
+</style>
+<div class="wp">
+  <p class="wp-note">{Draft v{n}, or Published version n} · {N} steps · step budget {n}</p>
+  <!-- TRIGGER: one per trigger, in order. Add <span class="wp-chip off">Off</span> when enabled is false. -->
+  <div class="wp-trig"><span class="wp-k">Trigger</span><b>{Manual start | Webhook · POST | Schedule · every 15 minutes · UTC}</b> <span class="wp-chip">{verified by {provider} | client credentials or a signed-in user}</span></div>
+  <!-- ORDER: top-level steps in runAfter order. A step on an "on failure" edge goes right after its upstream step, with
+       class "branch" on both its edge and its card. Nested steps go in their parent's body, numbered n.1, n.2... -->
+  <!-- EDGE before each top-level step. Class: none = on success, "fail" = on failure, "always" = either way. -->
+  <div class="wp-edge {fail|always} {branch}">{starts | after {a} succeeds | after {a} fails | after {a}, either way}</div>
+  <!-- STEP. Chips: the catalog's HTTP method (http · request: its config method), else "may write"; the connection
+       slug; on error (leave out for compose,
+       variable and logic steps, which don't use it). On an update card, add a "new" or "changed" chip, and name the
+       removed steps in the note at the top. -->
+  <div class="wp-step {branch}">
+    <div class="wp-head"><span class="wp-n">{n}</span><span class="wp-id">{step id}</span><span class="wp-op">{connector} · {operation}</span><span class="wp-chip">{GET | POST | ... | may write}</span><span class="wp-chip">{connection slug}</span><span class="wp-chip err">on error: {stop | continue | retry ×N}</span></div>
+    <!-- INPUTS: one li per config key holding a ${...} or a value the user set. "from" names the source: a step id,
+         trigger data, a variable, or the loop item. Long values are cut at 80 characters with "...". -->
+    <ul class="wp-in"><li><code>{config key}</code> ← <code>{${...} or value}</code><span class="wp-from">from {source}</span></li></ul>
+    <!-- LOOP (foreach, do_while): its nested steps, each a STEP block without an edge. -->
+    <div class="wp-body">{nested STEP blocks}</div>
+    <!-- CONDITION: two cases, "yes" and "no". SWITCH: one case per value, then "default", then the warning.
+         Each case holds its nested STEP blocks (no edge), numbered n.1, n.2... across the cases. -->
+    <div class="wp-cases"><div class="wp-case"><b>{yes | no | case value | default}</b>{nested STEP blocks, or <span class="wp-op">nothing</span>}</div></div>
+    <div class="wp-warn">Switch steps don't route on dev today (P7): use a chain of conditions.</div>
+  </div>
+  <!-- DATA FLOW: one row per ${...} reference. Then one settings line. -->
+  <div class="wp-foot">Data flow<table class="wp-flow"><tr><th>Value</th><th>From</th><th>Into</th></tr><tr><td><code>{path}</code></td><td>{source}</td><td><code>{step id}.{config key}</code></td></tr></table></div>
+  <p class="wp-foot">{Runs as {account} · Folder {codes} · Step budget {n} · Draft v{n}, publication v{n} or not published}</p>
+</div>
+<!-- preview:end -->
+</body>
+</html>

@@ -1,0 +1,70 @@
+RUN VIEW - TEXT FALLBACK
+Where there is no widget (after a followed run, and "show me that run"), write the run view as
+one fenced `text` block: ASCII only, at most 60 lines of at most 100 characters. Fill the line
+shapes below from get_run, then end with the legend line.
+
+LINE SHAPES ({...} = fill in)
+header   {NAME} - run {first 8 characters} - publication v{n} - {pending: still running | complete:
+         {result}{, {n} step(s) failed}}, on one line
+meta     started {hh:mm:ss} - {ended {hh:mm:ss} | still running} - {duration}
+         - runs as {account | the caller}, on one line
+alert    WARNING: {text}, only when it applies:
+         - success with {n} failed step(s): the run's result doesn't show them.
+         - the run was canceled, but its work may continue.
+         - the run is still pending: these are the steps logged so far.
+columns         Step       Operation                    Start    Took    Timeline ({duration})
+row      {mark} {id}  {connector}.{operation}  +{s} s  {d} s  {bar}, aligned to the columns
+sub      9 spaces, then only what applies:
+         - on error: retry xN: only the last attempt is recorded
+         - {n} iterations, {k} failed
+         - branch taken: {label}
+         - skipped: runs only after {a} {succeeds | fails}
+         - never ran (not in step_logs)
+         - on error: {continue | stop}, on a failed step
+         - after {a} fails / after {a}, either way, for a step on such an edge
+error   9 spaces, "error: ", then result_meta_data.error_message: its first 160 characters, wrapped
+         at 90 under the same 9 spaces
+counts   {n} ok - {n} failed - {n} skipped - {n} never ran, adding "- {n} warning" and
+         "- {n} canceled" only when not 0
+
+MARKS, TIMES AND BARS
+- [ok] success; [warn] warning; [FAIL] error; [skip] skipped, canceled or never ran; [..] running.
+- Rows follow step_order; a nested step's id is indented 2 more per level; then one [skip] row per
+  snapshot step missing from step_logs, with "never ran (not in step_logs)".
+- Start is the offset from the run's start. Start and Took are "-" on [skip] rows: skipped steps log
+  negative durations.
+- Bar: 20 characters stand for the whole run, "." outside the step and "#" while it ran.
+  It starts at floor(offset / run x 20) and is max(1, round(duration / run x 20)) characters long.
+  No bar on [skip] rows.
+
+WHEN IT DOESN'T FIT
+- Over 60 lines: only the rows that aren't [ok], then "{n} ok steps not shown".
+
+LEGEND
+Legend: [ok] [warn] [FAIL] [skip] (skipped, canceled or never ran) [..] running
+        # when the step ran; the 20 characters are the whole run
+
+EXAMPLE
+ORDER INTAKE - run 0f1e2d3c - publication v3 - complete: success, 1 step failed
+started 07:31:04 - ended 07:31:12 - 8.42 s - runs as svc-orders
+WARNING: success with 1 failed step: the run's result doesn't show it.
+
+       Step       Operation                    Start    Took    Timeline (8.42 s)
+[ok]   fetch      http.request                 +4.21 s  0.62 s  ..........#.........
+         on error: retry x2: only the last attempt is recorded
+[skip] alert      email.send                   -        -
+         skipped: runs only after fetch fails
+[ok]   lines      logic.foreach                +4.87 s  1.94 s  ...........#####....
+         3 iterations, 0 failed
+[ok]     save     pivotly_data.upsert          +4.90 s  1.88 s  ...........####.....
+         ok in 3 of 3 iterations
+[FAIL] confirm    hubspot.update_deal          +6.83 s  0.41 s  ................#...
+         on error: continue
+         error: hubspot.update_deal returned HTTP 404 {"status":"error","message":"resource
+         not found","category":"OBJECT_NOT_FOUND"}
+[ok]   notify     teams.send_channel_message   +7.26 s  1.08 s  .................###
+         after confirm, either way
+
+4 ok - 1 failed - 1 skipped - 0 never ran
+Legend: [ok] [warn] [FAIL] [skip] (skipped, canceled or never ran) [..] running
+        # when the step ran; the 20 characters are the whole run

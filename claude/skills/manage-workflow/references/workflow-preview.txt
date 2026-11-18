@@ -1,0 +1,99 @@
+WORKFLOW PREVIEW - TEXT FALLBACK
+Where there is no widget (the Markdown fallback of a create, update or publish card, and
+"show me the workflow"), write the preview as one fenced `text` block: ASCII only, at most 60
+lines of at most 100 characters. Fill the line shapes below in flow order, then end with the
+legend line.
+
+LINE SHAPES ({...} = fill in)
+header   {NAME} - {Draft v{n} (published v{n}) | Draft v{n} (not published) | Published v{n}}
+         - {N} steps - step budget {n}, on one line
+removed  Removed: {step ids}                     (update cards only, under the header)
+trigger  TRIGGER  {Manual start | Webhook {METHODS} | Schedule {cadence in words} {time zone}}
+         ({verified by {provider} | client credentials or a signed-in user}), then (off) when off
+edge     | after {a} succeeds        (a line before the step; the first step gets a bare "|")
+step     {n} {id}  {connector}.{operation}  [{METHOD} | may write]  conn {slug}  on error: {...}
+input    |   {key} <- {value}  ({source})
+loop     {n} {id}  logic.foreach  max {n}, its items as an input, then its nested steps
+nested   |   +- {n.m} {id}  {connector}.{operation}  [...]  conn {slug}  on error: {...}
+         with its inputs indented under it
+case     |   {case {value}: | case {value}: nothing | default: | yes: | no:}, then its nested steps
+warning  |   WARNING: switch steps don't route on dev today (P7): use a chain of conditions.
+footer   Runs as {account | the caller} - Folder {codes | none} - {Draft v{n}, publication v{n} |
+         Draft v{n}, not published}
+
+THE GUTTER
+|   on success: the main line
+!   on failure: the step sits right after its upstream step, indented 3, opened by "!" lines:
+    "|  !" then "|  ! after {a} fails", and its own lines start with "|  "
+:   either way: ":" then ": after {a}, either way" before the step
+
+BADGES AND VALUES
+- [METHOD]: the catalog's HTTP method; for http.request, the step's config method; else [may write].
+- "on error": stop, continue or retry xN. Leave it out for compose, variable and logic steps.
+- On an update card, add (new) or (changed) after the step id.
+- Values: cut at 60 characters with "..".
+- ({source}): a step id, trigger data, a variable, or loop item.
+- Leave out the HTML preview's data-flow table: each input already names its source.
+
+WHEN IT DOESN'T FIT
+- Over 60 lines: drop the inputs that hold plain values first (keep every ${...}).
+- Over 40 steps, or nested deeper than 4 levels: one line per step, no inputs:
+  {n}  {id}  {connector}.{operation}  [{METHOD}]  {after {a} | after {a} fails | in {parent}}
+  on error: {...}, on one line
+
+LEGEND (keep only the markers used)
+Legend: | on success  ! on failure  : either way  +- nested step  [GET] [POST] ... HTTP method
+        [may write] no method to judge by  <- value (where it comes from)
+
+EXAMPLE
+ORDER INTAKE - Draft v4 (published v3) - 5 steps - step budget 200
+TRIGGER  Webhook POST  (client credentials or a signed-in user)
+|
+1 fetch      http.request                 [GET]  on error: retry x2
+|   url <- ${'https://erp.example.com/orders/' + str(trigger_dat..  (trigger data)
+|   method <- GET
+|  !
+|  ! after fetch fails
+|  2 alert    email.send                   [may write]  conn smtp-orders  on error: stop
+|        to <- [{ "email": "orders-team@example.com" }]
+|        subject <- ${'Order ' + str(trigger_data.body.order_id) + ..  (trigger data)
+|
+| after fetch succeeds
+3 lines      logic.foreach                max 500
+|   items <- ${fetch.lines}  (fetch)
+|   +- 3.1 save   pivotly_data.upsert     [POST]  conn pivotly-main  on error: stop
+|            domain <- order_line   system <- erp
+|            data <- ${item}  (loop item)
+|            source_record_ref <- ${item.line_id}  (loop item)
+|
+| after lines succeeds
+4 confirm    hubspot.update_deal          [PATCH]  conn hubspot-sales  on error: continue
+|   path.dealId <- ${trigger_data.body.deal_id}  (trigger data)
+|   body <- { "dealstage": "closedwon" }
+:
+: after confirm, either way
+5 notify     teams.send_channel_message   [POST]  conn teams-ops  on error: stop
+    path.teamId <- Orders   path.channelId <- Intake
+    body <- ${ {'body': {'content': 'Order ' + str(trigger_data..  (trigger data, fetch)
+
+Runs as svc-orders - Folder SALES - Draft v4, publication v3
+Legend: | on success  ! on failure  : either way  +- nested step  [GET] [POST] ... HTTP method
+        [may write] no method to judge by  <- value (where it comes from)
+
+EXAMPLE: A SWITCH, AND THE CHAIN OF CONDITIONS THAT REPLACES IT
+1 route      logic.switch
+|   expression <- ${trigger_data.priority}  (trigger data)
+|   case high:
+|     +- 1.1 page        http.request          [POST]  on error: retry x2
+|   case low: nothing
+|   default:
+|     +- 1.2 log         pivotly_data.upsert   [POST]  on error: stop
+|   WARNING: switch steps don't route on dev today (P7): use a chain of conditions.
+|
+| after route succeeds
+2 is-urgent  logic.condition
+    expression <- ${trigger_data.priority == 'high'}  (trigger data)
+    yes:
+      +- 2.1 page-oncall  http.request         [POST]  on error: retry x2
+    no:
+      +- 2.2 log-ticket   pivotly_data.upsert  [POST]  on error: stop
