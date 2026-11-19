@@ -16,6 +16,7 @@ category: core
 
 - **Writes take effect at once.** A template has no publish step (§1, §9): a saved template is live immediately, and processes that resolve it by slug read the stored item, unless a process carries its own copy from its own publish (§1). Never promise a review or publish step after a save.
 - **One confirmation per call.** `create`, `update` and `delete_permanently` each need the user's explicit yes on a Review card showing exactly what will be sent. A yes covers that one call, never a chain. If the user asks for a change, rebuild, validate again and show a new card.
+- **Irreversible calls carry `confirm_irreversible: true` (server rule).** The server refuses `delete_permanently` unless the call has `confirm_irreversible: true` next to `operation` (never inside `args`). Add it only to the one call the user has just approved on its card; never to any other call, where the server refuses it too. A refusal that names `confirm_irreversible` means nothing was sent: show the card and wait for a yes. Never add the flag just to get past the refusal.
 - **Validate before every create and update.** Run `validate_schema` on the exact `args` first and fix what it reports (only if the live tool lists it; see "validate_schema").
 - **Every ⚠️ step renders the Review card with `show_widget`; Markdown only when that tool is unavailable or the call fails.**
 - ⚠️⚠️ **`delete_permanently` is permanent.** The template is removed for good; there is no undo, no restore and no soft-delete (§8.7). Say so plainly on the card and in chat. Never call it "disable", "turn off" or "archive", and never offer `enabled: false` as an alternative or undo: `enabled` is stored only, nothing acts on it, and template resolution does not check it (§6.1).
@@ -332,7 +333,7 @@ Slug failures: `VALUE` (pattern or > 128 characters) and `RESERVED_PREFIX_SYS` a
 1. Read it by id or slug; confirm `itemType` is `template`; note `access.can_delete`.
 2. Tell the user plainly: this removes the template for good, with no undo, and processes that resolve its slug will get no text.
 3. ⚠️⚠️ Preview → Review card with "Delete permanently ↗" and the warning line (render, then wait).
-4. Call `delete_permanently` with `{ "id": "<id>" }`.
+4. Call `delete_permanently` with `{ "id": "<id>" }` and `confirm_irreversible: true`.
 5. Verify with `get` on the same id: 404 `NOT_FOUND` confirms it is gone. Report that, and that the slug is free again.
 
 ## User phrasing → call

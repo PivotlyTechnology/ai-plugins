@@ -31,6 +31,7 @@ Author, check, publish, run and inspect Pivotly workflows with the MCP tool `con
 - **Validate before every `create` / `update` card**, only if the live tool lists `validate_schema` (section below).
 - **Running is optional (P17).** The default is to build and check without running. `test_step`, `publish` + `run`, `retry_run` and `execute_operation` are offered as options after the checks, one card per call. Never batch step tests on one card, never chain runs, never run because a check passed.
 - **Delete is permanent (P1, §8.7)**: only on the user's own request for that workflow; never as clean-up (test and sandbox workflows included), in bulk, inside another request or on an inferred match. Read first, ⚠️⚠️ card, then a second confirmation naming the slug.
+- **Irreversible calls carry `confirm_irreversible: true` (server rule).** The server refuses `delete` unless the call has `confirm_irreversible: true` next to `operation` (never inside `args`). Add it only to the one call the user has just approved on its card; never to any other call, where the server refuses it too. A refusal that names `confirm_irreversible` means nothing was sent: show the card and wait for a yes. Never add the flag just to get past the refusal.
 - **Turning off is an `update` with `enabled: false`, never the delete (P2).** Never call the delete "disable".
 - **No credentials (P9, P15, P16):** no tokens, client ids or secrets in `config`, `input`, `payload` or chat; use a connection or `${secret:<slug>}`. Never ask for, take or show a webhook caller's credentials.
 - **Run As (P5):** never guess a username for `default_run_as_username`; never send `run_as_id` (the tool refuses it). "Run it as me" means blank: runs act as whoever starts them (§10.1); never the user's own username, which the save refuses with `RUN_AS_USERNAME_NOT_FOUND` (it must name one live service account, §6.3). A default named on a card gets P5's warning line before the card; when the user hasn't said the name is a service account, ask before the card and offer blank.
@@ -370,7 +371,7 @@ Read-only, writes nothing, crosses no stage, needs no confirmation. **Only if th
 1. Read: `get_by_slug` (or `get`) and `get_publication`. Say what goes: the slug, the saved version, the active publication, its schedule and webhook triggers. If the user only wants it to stop, offer Turn off (P2) first.
 2. ⚠️⚠️ First confirmation: the `delete` card, button "Delete permanently ↗" → Review card (render, then wait).
 3. Second confirmation, in chat after the click: "Reply with the slug `<slug>` to delete it permanently." Only that exact slug goes on; anything else cancels.
-4. `delete` with `args.id` only. Report `data.slug` and that the slug can't be used again; schedules are disabled by the scheduler at their next due time (§6.5.3).
+4. `delete` with `args.id` only, plus `confirm_irreversible: true`. Report `data.slug` and that the slug can't be used again; schedules are disabled by the scheduler at their next due time (§6.5.3).
 
 ## Errors
 

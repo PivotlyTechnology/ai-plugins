@@ -16,6 +16,7 @@ category: core
 
 - **Reads run freely:** `filter`, `get_by_slug`, `get`, `list`, `list_publications`, `resolve`, `list_published_values`, `validate_schema`. None writes anything.
 - **Writes need the user's explicit yes, one call per yes:** `create`, `update` ⚠️, `publish` ⚠️, `delete_permanently` ⚠️⚠️. Every ⚠️ step renders the Review card with `show_widget` and waits; Markdown only when that tool is unavailable or the call fails.
+- **Irreversible calls carry `confirm_irreversible: true` (server rule).** The server refuses `delete_permanently` unless the call has `confirm_irreversible: true` next to `operation` (never inside `args`). Add it only to the one call the user has just approved on its card; never to any other call, where the server refuses it too. A refusal that names `confirm_irreversible` means nothing was sent: show the card and wait for a yes. Never add the flag just to get past the refusal.
 - **Validate before every create or update card**, only if the live tool lists `validate_schema` (see "validate_schema").
 - **One stage, one gate. Never advance a stage unasked.** Saving (`create`, `update`) never publishes. "Create X" ends at create: report the saved result, then *offer* to publish. "Create and publish X" is still two gates: the publish card is shown only after the save result is on screen, and needs its own yes.
 - **`delete_permanently` is permanent** (§8.7): the item and its published values are removed from storage and cannot be restored. Never call it "disable", "turn off", "archive" or reversible. Its button reads "Delete permanently ↗".
@@ -166,7 +167,7 @@ Example calls:
 { "operation": "create", "args": { "data": { "slug": "pkl-order-status", "item_type": "picklist", "name": "Order status", "cfg_data": { "source": { "type": "static", "values": [ { "value": "open", "label": "Open" }, { "value": "closed", "label": "Closed" } ] } } } } }
 { "operation": "publish", "args": { "slug": "pkl-order-status" } }   → meta { "source_type": "static", "value_count": 2, "pub_id": "…" }
 { "operation": "resolve", "args": { "slug": "pkl-technician", "record_context": { "region": "north" } } }
-{ "operation": "delete_permanently", "args": { "id": "3f2b8c1a-6d4e-4f7a-9b2c-1e5d7a9c0b84" } }
+{ "operation": "delete_permanently", "args": { "id": "3f2b8c1a-6d4e-4f7a-9b2c-1e5d7a9c0b84" }, "confirm_irreversible": true }
 ```
 
 ### `args` (exactly the schema's properties)

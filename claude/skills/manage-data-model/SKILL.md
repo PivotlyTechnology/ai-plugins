@@ -16,6 +16,7 @@ category: core
 
 - **Read-only toward domains (P9, P10).** Never add, change or remove a domain, an attribute or a relationship from this skill, and never publish a domain. Hand off: `manage-domain` (attributes, relationships, publish), `manage-data-view` (queries along a relationship path), `manage-functional-area` (area codes).
 - **Every write is one call with one yes.** `create`, `update` (including disable and enable) and `delete_permanently` each need their own ⚠️ confirmation on a Review card showing the exact payload. A yes covers that one call, never a chain. "Create it and then disable the old one" is two cards.
+- **Irreversible calls carry `confirm_irreversible: true` (server rule).** The server refuses `delete_permanently` unless the call has `confirm_irreversible: true` next to `operation` (never inside `args`). Add it only to the one call the user has just approved on its card; never to any other call, where the server refuses it too. A refusal that names `confirm_irreversible` means nothing was sent: show the card and wait for a yes. Never add the flag just to get past the refusal.
 - **Validate before the card** (only if the live tool lists `validate_schema`): every `create` and `update` payload goes through `validate_schema` first (P8).
 - **No publish stage.** A data model has no publish step (§1, §9): a successful `create` or `update` is saved and immediately what everyone sees on the Data modeling page. Never promise a review or publish step that doesn't exist.
 - **Delete is permanent (§8.7, P8).** Offer disable (`enabled: false`) first. Before the delete card, read the item by id and check its type is `data_model`; refuse otherwise. A deleted model's slug can never be used again.
@@ -338,7 +339,7 @@ The first time the user asks to see a model, an ERD or part of the domain model,
 1. Offer disable first (Workflow E): it keeps the model and its slug.
 2. If the user still wants delete: `get` by id. Its `itemType` must be `data_model`; otherwise refuse (the delete removes any item type at that id). Not found → stop.
 3. ⚠️⚠️ Review card: name, slug, id, version, button "Delete permanently ↗", warning "Permanent · cannot be restored · the slug can never be used again" (render, then wait).
-4. Call `delete_permanently` with `args.id` only. Report the returned `data` (`id`, `item_type`, `slug`, `version`). Never retry unasked.
+4. Call `delete_permanently` with `args.id` only, plus `confirm_irreversible: true`. Report the returned `data` (`id`, `item_type`, `slug`, `version`). Never retry unasked.
 
 ## User phrasing → call
 

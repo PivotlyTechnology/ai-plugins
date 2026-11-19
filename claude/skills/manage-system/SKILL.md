@@ -15,6 +15,7 @@ category: core
 ## Safety / confirmation policy
 
 - **Never write without a yes on the exact payload.** `create`, `update` (including disable and re-enable) and `delete_permanently` each need their own confirmation, given after the user has seen the exact `operation` and `args` in the Review card. A yes covers one call, never a chain.
+- **Irreversible calls carry `confirm_irreversible: true` (server rule).** The server refuses `delete_permanently` unless the call has `confirm_irreversible: true` next to `operation` (never inside `args`). Add it only to the one call the user has just approved on its card; never to any other call, where the server refuses it too. A refusal that names `confirm_irreversible` means nothing was sent: show the card and wait for a yes. Never add the flag just to get past the refusal.
 - **Every ⚠️ step renders the Review card with `show_widget`; Markdown only when that tool is unavailable or the call fails.** Then stop and wait.
 - **Writes take effect immediately.** A system has no draft or publish step (§1, §9): what is saved is what other configuration sees. Say so before the first write; never promise a review step after saving.
 - **One request, one write per gate.** "Disable it and then delete it" is two gates: disable, report, then a separate delete card.
@@ -286,7 +287,7 @@ For `delete_permanently`, `data` and `parameters` are optional, validated, then 
 1. Get the id (from the user, or `get_by_slug`). **Safe-use step:** call `get` with that id and confirm `data.itemType` is `system`. If `get` answers `Config item type mismatch` or any error, stop and tell the user; never delete an id you could not confirm as a system.
 2. Show the user the `slug` and `name` from that read. Offer disabling as the reversible alternative.
 3. ⚠️⚠️ Delete card: header = the system's name, subtitle "Delete permanently · cannot be undone", rows Name, Slug, Id, Is Active, Area; warning "Permanent. This cannot be undone. Anything that refers to slug {slug} is not checked or changed."; button "Delete permanently ↗". This is its own confirmation: an earlier yes does not count. Render, then wait.
-4. On yes, call `delete_permanently` with `{ "id": "<id>" }` only. Confirm the result's `data.item_type` is `system` and `data.slug` matches, then report it deleted. History snapshots and access grants on the item are not removed (§8.7).
+4. On yes, call `delete_permanently` with `{ "id": "<id>" }` only, plus `confirm_irreversible: true`. Confirm the result's `data.item_type` is `system` and `data.slug` matches, then report it deleted. History snapshots and access grants on the item are not removed (§8.7).
 
 ## User phrasing → call
 

@@ -18,6 +18,7 @@ category: core
 - **⚠️ Writes and runs need a yes on the exact payload.** `create`, `update`, `delete_permanently`, `invoke` and `test_run` each get their own Review card showing the exact `operation` and `args`; call only after the user approves that card. One yes covers one call, never a chain. Every ⚠️ step renders the Review card with `show_widget`; Markdown only when that tool is unavailable or fails.
 - **⚠️ `invoke` and `test_run` each queue a new paid run** (AI provider cost, §10). Say so on the card. Never repeat one after a `202` or a `500`: the first run keeps going, so poll it with `get_run` (§14 note 10).
 - **⚠️⚠️ `delete_permanently` is permanent and cannot be undone** (§8.7). Its card carries that warning, and after the click ask once more in chat for the user to type the slug. Offer disabling first (`update` with `enabled: false`, the Portal's "Is Active").
+- **Irreversible calls carry `confirm_irreversible: true` (server rule).** The server refuses `delete_permanently` unless the call has `confirm_irreversible: true` next to `operation` (never inside `args`). Add it only to the one call the user has just approved on its card; never to any other call, where the server refuses it too. A refusal that names `confirm_irreversible` means nothing was sent: show the card and wait for a yes. Never add the flag just to get past the refusal.
 - **No publish step (§1, §9): a save is live at once.** The next `invoke` uses the definition as saved now. So saving and running are two gates: "create it and run it" is a create card, the saved result, then a separate run card. Never advance unasked: "create X" ends at create; *offer* a test run or a run.
 - **Data kept with runs.** A run record keeps the variables and file contents sent, and `get_run` returns them (§10, §10.1 step 4). Tell users not to put secrets in variables or files they don't want kept.
 - On any error: report it in plain words with the fix from this file; never retry a write or a run unasked.
@@ -341,7 +342,7 @@ Variable checks before queueing, all joined with `; ` into one `400`: `Required 
 1. `get` / `get_by_slug`; confirm `itemType` is `prompt`; show name, slug, id, version. Suggest disabling instead.
 2. ⚠️⚠️ Review card with the permanent warning, button "Delete permanently ↗" → Review card (render, then wait).
 3. After the click, ask the user to type the slug; continue only on an exact match.
-4. Call `delete_permanently` with that `id`. Report the returned `data`.
+4. Call `delete_permanently` with that `id` and `confirm_irreversible: true`. Report the returned `data`.
 
 **Test-run a draft** (before saving, or to run a stored test case).
 1. Needs a saved prompt for `promptSlug` / `promptId` (`get_by_slug`). Build `cfgData` (the draft, or the saved `cfgData` with the user's edits); take `variables` from the user or from `cfgData.testCases[].variables`.

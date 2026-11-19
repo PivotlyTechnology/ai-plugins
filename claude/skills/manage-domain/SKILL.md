@@ -16,6 +16,7 @@ category: core
 
 - **Reads run freely**: `get_by_slug`, `get`, `list`, `list_publications`, `list_successful_publications`, `get_publication`, `list_domain_publications`, `get_published_info`, `list_published`, and `validate_schema` (writes nothing).
 - **Writes need an explicit yes for that exact call**: `create`, `update`, `publish` (⚠️); `soft_delete`, `delete_permanently` (⚠️⚠️, irreversible). One yes covers one call with the payload shown, never a chain. Never retry a failed write unasked.
+- **Irreversible calls carry `confirm_irreversible: true` (server rule).** The server refuses `soft_delete` and `delete_permanently` unless the call has `confirm_irreversible: true` next to `operation` (never inside `args`). Add it only to the one call the user has just approved on its card; never to any other call, where the server refuses it too. A refusal that names `confirm_irreversible` means nothing was sent: show the card and wait for a yes. Never add the flag just to get past the refusal.
 - **One stage, one gate. Never advance a stage unasked.** The stages are save (`create` / `update`) → `publish` → delete. "Create X" ends at create: report the saved item, then *offer* publish. "Create and publish X" said in one breath is still two gates: the publish card is shown only after the saved result is on screen.
 - **Every create/update is checked with `validate_schema` first** (only if the live tool lists it), then shown as a Review card.
 - **Every ⚠️ step renders the Review card with `show_widget`** (render, then wait). Markdown only when that tool is unavailable or the call fails.
@@ -315,12 +316,12 @@ Read-only, writes nothing, no confirmation, crosses no stage. Runs the input che
 **E1. Delete the config item only (`soft_delete`, §8.6).**
 1. `get` / `get_by_slug` → `id`, `slug`, `version`; check if published (`list_domain_publications` with `domain` = slug).
 2. ⚠️⚠️ Review card: "Deletes the config item permanently. The published domain, its records, history and publication records stay; a new item with this slug is validated against the published configuration. To remove everything, use delete_permanently." (render, then wait). Then ask the user to type the slug.
-3. Call `soft_delete` with `args.id`. Report `data`. A repeat answers 404.
+3. Call `soft_delete` with `args.id` and `confirm_irreversible: true`. Report `data`. A repeat answers 404.
 
 **E2. Permanently delete the domain and its data (`delete_permanently`, §10.3).**
 1. Read state: `get_by_slug` (may 404 after E1), `list_published` / `get_published_info` (version, columns), `list_domain_publications` (any `pending` / `processing` → it will be refused).
 2. ⚠️⚠️ Review card: what is removed (record store, history store and read views, cross-reference partitions, published information, per-system information, relationship information, every publication record, the config item), "cannot be undone, every record is lost" (render, then wait). Then ask the user to type the domain name.
-3. Call `delete_permanently` with `args.domain`. Report `meta.deletion_mode` (`unpublished_config_only` or `published_domain`) and `data` (`tables_dropped`, `views_dropped`, `partitions_dropped`, counts).
+3. Call `delete_permanently` with `args.domain` and `confirm_irreversible: true`. Report `meta.deletion_mode` (`unpublished_config_only` or `published_domain`) and `data` (`tables_dropped`, `views_dropped`, `partitions_dropped`, counts).
 4. `FK_DEPENDENCY_EXISTS` → list `meta.dependent_domains`; those must stop referencing it first. `PUBLISH_IN_FLIGHT` → a publication is `pending` / `processing` (possibly a failed publish stuck at `pending`); this tool cannot clear it, report it. `CFG_ITEM_LOCKED` → stop.
 
 ## User phrasing → call

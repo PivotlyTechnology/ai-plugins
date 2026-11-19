@@ -19,6 +19,7 @@ category: core
 - **One stage, one gate.** Author (save) → publish → use. "Create X" ends at `create`: report the saved result and *offer* publishing. "Create and publish X" is still two gates: the publish card shows the saved item, asked after the save result is on screen. Never advance a stage unasked.
 - **Validate before the card.** Every `create` / `update` payload goes through `validate_schema` first (when the live tool lists it).
 - **`soft_delete` is a PERMANENT delete** (⚠️⚠️), despite its name: it removes the item and tears down its current publication (§8.6). Never call it "disable". It needs the card plus the typed slug (skill rule).
+- **Irreversible calls carry `confirm_irreversible: true` (server rule).** The server refuses `soft_delete` unless the call has `confirm_irreversible: true` next to `operation` (never inside `args`). Add it only to the one call the user has just approved on its card; never to any other call, where the server refuses it too. A refusal that names `confirm_irreversible` means nothing was sent: show the card and wait for a yes. Never add the flag just to get past the refusal.
 - **Reads need no confirmation:** `get_by_slug`, `get`, `list`, `list_published`, `list_publications`, `get_definition`, `validate_schema`. `execute` is read-only (§10) and runs when the user asks to run the view; show the parameters you will pass in the reply.
 - **Never retry a failed write unasked.** Report the error, propose a fix, re-validate, new card.
 
@@ -296,7 +297,7 @@ The config item is unchanged. After-publish rules keep applying while any record
 ### Delete a data view permanently
 1. `get_by_slug` or `get`; confirm `itemType` is `data_view` (the delete acts on any item id, whatever its type). `list_publications` to show whether it is published and how many records exist.
 2. ⚠️⚠️ Review card for `soft_delete` (render, then wait): "Delete permanently", warning that the item and its live function are removed and cannot be restored. After the click, ask the user to type the slug.
-3. Only when the typed slug matches: call `soft_delete` with `id`. On `CFG_ITEM_LOCKED` or `P0001`, nothing was removed; report.
+3. Only when the typed slug matches: call `soft_delete` with `id` and `confirm_irreversible: true`. On `CFG_ITEM_LOCKED` or `P0001`, nothing was removed; report.
 4. Report. If the view had been published more than once, older publication records remain (the slug stays in `list_published`, `get_definition` answers, `execute` fails). Offer: Unpublish a data view, one confirmed call per record.
 
 ## User phrasing → call

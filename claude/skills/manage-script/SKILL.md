@@ -20,6 +20,7 @@ Drives the MCP tool `config-item_script`. `§` numbers cite the internal script 
 - **Python is out of scope.** Never write, edit, fix or explain the Python here. That is the `write-script` skill. It hands over three things: the finished code, the `param_inputs` payload it expects, and a list of side-effect calls (what the code writes, deletes, sends or starts). Put the code into `cfg_data.script` (or `script_content`) **byte for byte unchanged**, show the side-effect list on the card before any save, `test_run` or `run`, then make the call. If the user wants the code changed, hand back to `write-script`.
 - **Code without a side-effect list** (pasted by the user): the card says "Side effects not reviewed" and offers to let `write-script` list them first. Don't analyse the code yourself.
 - **Delete is permanent** (⚠️⚠️, §8.7). `delete_permanently` removes the script and its publication for good; it cannot be undone. To turn a script off without deleting it, `update` with `enabled: false`. Never call a delete "disable".
+- **Irreversible calls carry `confirm_irreversible: true` (server rule).** The server refuses `delete_permanently`, `test_run` and `run` unless the call has `confirm_irreversible: true` next to `operation` (never inside `args`). Add it only to the one call the user has just approved on its card; never to any other call, where the server refuses it too. A refusal that names `confirm_irreversible` means nothing was sent: show the card and wait for a yes. Never add the flag just to get past the refusal.
 - Read-only operations (and `validate_schema`) need no confirmation.
 
 ## Review card
@@ -321,13 +322,13 @@ Fires run the **published** script as the §3.4 Run As account. Disabled script 
 1. The script must exist (or be published): else save it first (Create workflow).
 2. `script_content` = the code unchanged, `script_slug`, `parameters: { "param_inputs": [ … ] }` from write-script with the user's values.
 3. ⚠️ Card: code source, inputs, side-effect list, warning "This really runs the code" → Review card (render, then wait).
-4. `test_run`. `kind: "skipped"` → report the reason and `existingJobId`.
+4. `test_run` with `confirm_irreversible: true`. `kind: "skipped"` → report the reason and `existingJobId`.
 5. Follow the job (below). Failure in the code → hand the job's `message` / `resultData` to `write-script`.
 
 **Run the published script.**
 1. `get` (`enabled`, `is_published`, `is_stale`; warn when stale: the run uses the published version).
 2. ⚠️ Card: published version, inputs, mode, Run As, side-effect list if known → Review card (render, then wait).
-3. `run`. 202 → `get_job_status`; never assume success.
+3. `run` with `confirm_irreversible: true`. 202 → `get_job_status`; never assume success.
 
 **Follow or stop a job.** `get_job_status` (quick), `wait_for_job` (blocks up to `timeout`), `get_job` (full record). Stop: ⚠️ card with job id and status → Review card (render, then wait) → `terminate` → `get_job_status` until `complete`/`canceled`.
 
@@ -341,7 +342,7 @@ Fires run the **published** script as the §3.4 Run As account. Disabled script 
 1. `get` to confirm id, slug, type and publication; `list_script_schedules` to show schedules that will turn off.
 2. Offer `update` with `enabled: false` if they only want it off.
 3. ⚠️⚠️ Card "Delete permanently ↗", warning "Permanent, cannot be undone" → Review card (render, then wait).
-4. `delete_permanently`, then `get_by_slug` → expect 404; report.
+4. `delete_permanently` with `confirm_irreversible: true`, then `get_by_slug` → expect 404; report.
 
 ## User phrasing → call
 

@@ -20,6 +20,7 @@ category: core
 - **One stage, one gate. Never advance a stage unasked.** The stages are draft (create, update) → publish → execute. "Create X" ends at create: report the saved item and *offer* publishing. "Create and publish X", said in one breath, is still two gates: the publish card is shown only after the create result is on screen and shows what was saved. The same holds between publish and execute.
 - **Every ⚠️ step renders the Review card with `show_widget`; Markdown only when that tool is unavailable or the call fails.** Then stop and wait.
 - **`soft_delete` is a PERMANENT delete despite its name** (§8.7): it removes the report and its current publication, cannot be undone, and the slug can never be used again. Besides the card, ask the user to type the report's slug in chat; call only on an exact match.
+- **Irreversible calls carry `confirm_irreversible: true` (server rule).** The server refuses `soft_delete` unless the call has `confirm_irreversible: true` next to `operation` (never inside `args`). Add it only to the one call the user has just approved on its card; never to any other call, where the server refuses it too. A refusal that names `confirm_irreversible` means nothing was sent: show the card and wait for a yes. Never add the flag just to get past the refusal.
 - **Never retry a failed write on your own.** Report the error, propose a fix, re-validate, ask again.
 - **Unknown values are asked before the card**, never shown as `<placeholders>` on it.
 
@@ -328,7 +329,7 @@ PDF, CSV and XLSX bytes never come back through `config-item_report`. Not expose
 1. `get_by_slug` → `id`, name, type, version, publish status. Use only this `id`.
 2. ⚠️⚠️ Review card with the permanent warning → Review card (render, then wait).
 3. After the click, ask the user to type the slug. Exact match → continue; anything else → stop, nothing deleted.
-4. `soft_delete` with `{ id }`. Report that the report and its publication are gone and the slug is retired for good.
+4. `soft_delete` with `{ id }` and `confirm_irreversible: true`. Report that the report and its publication are gone and the slug is retired for good.
 
 ## User phrasing → call
 

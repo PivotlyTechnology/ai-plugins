@@ -25,6 +25,7 @@ Everything here is drawn from the internal Core Data API reference (`doc_revisio
 - **Never advance unasked.** After a write, report the outcome and offer the next step (read back, attach, poll); don't run another write.
 - **Resolve every value before the card.** `domain`, `system`, `tenant_id` (multi-tenant domains), the target id or unique key, and attribute values are asked for first; the card shows the exact payload that will be sent, never a placeholder.
 - **⚠️⚠️ irreversible or wide-reaching:** `purge` (or `delete` + `hard_delete: true`); `delete` with `core_record_id` (removes the record's attachments first, kept even if the delete fails); `delete_attachment` (can detach the file from every other record). Their cards carry a warning line and a risk-naming button.
+- **Irreversible calls carry `confirm_irreversible: true` (server rule).** The server refuses a `write` that purges or sets `hard_delete: true`, in `parameters` or in any bundle element's or `_expands` item's `_parameters`, unless the call has `confirm_irreversible: true` next to `operation` (never inside `args`). Add it only to the one call the user has just approved on its card; never to any other call, where the server refuses it too. A refusal that names `confirm_irreversible` means nothing was sent: show the card and wait for a yes. Never add the flag just to get past the refusal.
 - Don't choose `staged` or `seeded` latency, `suppress_events`, `force_fww_override` or `enforce_not_null: false` unless the user asks for that exact thing; when they do, put it on the card's warning line.
 - **Writes always run as the signed-in user, with rule sets applied (strict, P14).** A bundle element's or `_expands` item's `_parameters` holds only keys of the `write` `parameters` table (§10.1); the tool refuses every other key there, at every depth (`core-data.tool.md` T7). So:
   - **Never add** `user_id`, `override_transaction_policy` or any key §10.1 doesn't list to a nested `_parameters`.
@@ -390,7 +391,7 @@ Checks the claim `attachment` / `create` (T3) and reads no record (T5); moves no
 **Purge a record (permanent).** Never chained after a soft delete in one yes.
 1. `read` (with `include_deleted_records: true`) to show exactly which record.
 2. ⚠️⚠️ Review card: "Delete permanently", warning "cannot be undone; if hard delete is disabled for the domain the record is left soft-deleted"; button "Delete permanently ↗" → Review card (render, then wait). Use `operation` `purge` (authoring default over `delete` + `hard_delete`).
-3. `write` → `Purged base row …` = gone; `HARD_DELETE_NOT_ALLOWED…` = only soft-deleted; report which.
+3. `write` with `confirm_irreversible: true` → `Purged base row …` = gone; `HARD_DELETE_NOT_ALLOWED…` = only soft-deleted; report which.
 
 **Link a source reference.** Needs `core_record_id` + `source_record_ref` (not `""`, `"0"`, `null`), versioned domain → ⚠️ Review card → Review card (render, then wait) → `write` `operation` `link` → `link created` or `no operation same`.
 

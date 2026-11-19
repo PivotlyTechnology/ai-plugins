@@ -19,6 +19,7 @@ category: core
 - **Every ⚠️ step renders the Review card with `show_widget`**; Markdown only when that tool is unavailable or the call fails.
 - **There is no publish step** (§9). A saved data extension is the saved state at once. Processes take a copy of it when the process itself is published, so a change reaches a process only the next time that process is published (§1). Don't promise a review stage that doesn't exist, and never publish anything from this skill.
 - **`delete_permanently` is irreversible (⚠️⚠️).** Before it: read the item first (`get` or `get_by_slug`), then get an explicit confirmation that names the slug and says the delete is permanent and frees the slug. One item per confirmation. **Never delete in bulk** (no loops, no "delete all matching"), and **never delete on an inferred match**: the target must be an exact slug or id the user stated or confirmed from a read.
+- **Irreversible calls carry `confirm_irreversible: true` (server rule).** The server refuses `delete_permanently` unless the call has `confirm_irreversible: true` next to `operation` (never inside `args`). Add it only to the one call the user has just approved on its card; never to any other call, where the server refuses it too. A refusal that names `confirm_irreversible` means nothing was sent: show the card and wait for a yes. Never add the flag just to get past the refusal.
 - **Never advance unasked.** "Create X" ends at create: report the saved result and offer next steps (add areas, restrict it). "Create it and restrict it" is two writes and two gates.
 - **Never retry a failed write automatically.** Report it, propose a fix, validate again, show a new card.
 - **Never send** request headers, tokens or tenant ids as tool inputs; the tenant comes from the MCP connection.
@@ -329,7 +330,7 @@ Same as "Update a data extension", with the change in `data.area` (the full new 
 2. Read it: `get_by_slug` (or `get`). 404 → report "not found or not viewable" and stop. Check `access.can_delete`; if false, say the delete will be refused.
 3. ⚠️⚠️ Review card (render, then wait) with the read values: name, slug, version, `target_domain`.`target_attribute`.`section_key`, field count, areas, restricted or not. Warning: the delete is **permanent** (cannot be restored through this API), it **frees the slug** for reuse, and processes or rule sets that use this slug are **not checked or updated** and keep referring to a slug that no longer exists (§8.7). Values already stored in host records are not mentioned by the doc; don't promise anything about them.
 4. Proceed only on an explicit confirmation that names the slug and accepts the permanent delete (the card button's text, or a reply like `delete dex-customer-loyalty permanently`). A plain "yes", "ok", or a confirmation naming another slug is not enough: ask again.
-5. Call `delete_permanently` with `{ "args": { "id": "<read id>" } }` only. Never retry unasked.
+5. Call `delete_permanently` with `{ "args": { "id": "<read id>" }, "confirm_irreversible": true }` only. Never retry unasked.
 6. Verify: `get` by the same id → expect 404 `NOT_FOUND`. Report the deleted `slug`, its last `version`, and that the slug is now free.
 
 ## User phrasing → call

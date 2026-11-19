@@ -19,6 +19,7 @@ Drives the MCP tool `config-item_app-page` (clients see it under exactly this na
 - **Every ⚠️ step renders the Review card with `show_widget`; Markdown only when that tool is unavailable or the call fails.**
 - **One stage, one gate. Never advance a stage unasked.** Saving never publishes (§1). "Create X" ends at the saved draft: report it, then *offer* to publish. Even "create and publish the page" in one breath is two gates, because the user has not yet seen what they would publish. The publish card shows the saved draft (slug, version), not the earlier create payload.
 - **`delete` is ⚠️⚠️, permanent, with no undo (§8.7).** It removes the draft and its published copy, so the page stops working in the app at once. The page's id and slug can never be used again, not even for a new page. Say all of this on the card and in plain words before the yes.
+- **Irreversible calls carry `confirm_irreversible: true` (server rule).** The server refuses `delete` unless the call has `confirm_irreversible: true` next to `operation` (never inside `args`). Add it only to the one call the user has just approved on its card; never to any other call, where the server refuses it too. A refusal that names `confirm_irreversible` means nothing was sent: show the card and wait for a yes. Never add the flag just to get past the refusal.
 - **Validate before every save card.** Run `validate_schema` on the exact `create` / `update` args first, when the live tool lists it (see "validate_schema").
 - **Form App pages always get the `apg-form-app-` prefix and a `render` layout, checked by the skill before `validate_schema`** (F2, F4, F6). The platform does not check either.
 - **Never retry a failed write unasked.** Report the error, propose a fix, and show a new card.
@@ -383,7 +384,7 @@ Example `create` args, a `table_form` page on a domain with Add and Edit on (F5)
 ### Delete a page permanently
 1. Read the page by slug (`get_by_slug`); confirm with the user it is the right one (name, `slug`, `id`, `version`).
 2. ⚠️⚠️ Review card with the button "Delete permanently ↗" and the warning: no undo; the published copy is removed and the page stops working in apps at once; this id and slug can never be used again, not even for a new page (render, then wait).
-3. On an explicit yes, call `delete` with `{ "id": … }` only. Report the returned `slug` and `version`. Never retry unasked.
+3. On an explicit yes, call `delete` with `{ "id": … }` only, plus `confirm_irreversible: true`. Report the returned `slug` and `version`. Never retry unasked.
 
 ### Publish a page
 1. Form App page → F9 first: recommend publishing the app with the `manage-app` skill. Continue only if the user wants this page alone.

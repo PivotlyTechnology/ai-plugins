@@ -15,6 +15,7 @@ Drives the MCP tool `config-item_event-rule`. `§` numbers cite the internal eve
 ## Safety / confirmation policy
 
 - **Confirm every write, one call per yes.** `create`, `update`, `delete_permanently` and `publish` each need their own explicit yes, given on the Review card for exactly that payload. Never call them unasked, never chain them on one yes.
+- **Irreversible calls carry `confirm_irreversible: true` (server rule).** The server refuses `delete_permanently` unless the call has `confirm_irreversible: true` next to `operation` (never inside `args`). Add it only to the one call the user has just approved on its card; never to any other call, where the server refuses it too. A refusal that names `confirm_irreversible` means nothing was sent: show the card and wait for a yes. Never add the flag just to get past the refusal.
 - **Every ⚠️ step renders the Review card with `show_widget`; Markdown only when that tool is unavailable or the call fails.** Then end the turn and wait.
 - **Validate before every create/update card** with `validate_schema` (only if the live tool lists it, see its section).
 - **One stage, one gate.** Saving (create/update) never makes a rule live (§1). Publishing (§9.1) does. "Create and publish X" is two gates: create, report the saved version, STOP, then offer publish and show a new card on a separate yes.
@@ -374,7 +375,7 @@ Example (transaction rule starting a job when an order's status becomes shipped;
 ### Delete an event rule permanently
 1. `get_by_slug` → `id`, `version`, `access.can_delete`. Check whether the user only wants it to stop firing; if so, use the workflow above.
 2. ⚠️⚠️ Review card: "Delete permanently ↗", warning "Permanent: removes the rule and its published copy; cannot be undone" (render, then wait).
-3. Call `delete_permanently` with `{ "id" }`. Verify with `get_by_slug` → `NOT_FOUND`. Report it as permanently deleted.
+3. Call `delete_permanently` with `{ "id" }` and `confirm_irreversible: true`. Verify with `get_by_slug` → `NOT_FOUND`. Report it as permanently deleted.
 
 ### Why didn't my rule fire / what did it do
 1. `get_publication` → `{}` means never published; compare `version` with the item's `version` (unpublished changes) and check `enabled`.
