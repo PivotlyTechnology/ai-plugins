@@ -32,7 +32,8 @@ the connector gives the tools only.
 4. Find **pivotly** in your plugins list and click **Install**.
 
 A plugin added in Claude Desktop also shows up in Claude chat, Cowork and Claude Code
-on the same account.
+on the same account. In Claude Desktop, chat and Cowork the plugin brings the Pivotly
+skills; the tools come from your organization's Pivotly connector (see **Connector only**).
 
 </details>
 
@@ -43,13 +44,15 @@ on the same account.
 
 1. Open **Settings** and choose **Connectors** under **Customize**.
 2. Click **Add custom connector**.
-3. Enter the name **Pivotly** and the URL `https://dev.mcp.pivotly.com/mcp`, then click **Add**.
+3. Enter the name **Pivotly** and your company's Pivotly MCP server URL (your Pivotly
+   administrator has it, e.g. `https://<company>.mcp.pivotly.com/mcp`), then click **Add**.
 4. Click **Connect** and sign in with your Pivotly account.
 
 **On a Team or Enterprise plan,** an owner adds the connector once for everyone:
 
 1. Open **Organization settings → Connectors**, click **Add**, then **Custom → Web**.
-2. Enter the name **Pivotly** and the URL `https://dev.mcp.pivotly.com/mcp`.
+2. Enter the name **Pivotly** and your company's Pivotly MCP server URL, e.g.
+   `https://<company>.mcp.pivotly.com/mcp`.
 3. For sign-in, choose **Sign in when needed** and leave **Request headers** empty, so
    each person signs in as themselves. Then click **Add**.
 
@@ -73,13 +76,17 @@ clicks **Connect**.
    /plugin install pivotly@pivotly
    ```
 
-4. Restart Claude Code so the plugin loads.
+4. When Claude Code asks, enter your company's Pivotly MCP server URL (your Pivotly
+   administrator has it, e.g. `https://<company>.mcp.pivotly.com/mcp`) and, optionally, an environment
+   name such as `Acme - Production`. Change them later with
+   `/plugin configure pivotly@pivotly`.
+5. Restart Claude Code so the plugin loads.
 
-Prefer the terminal? The same two steps:
+Prefer the terminal? The same steps, with the URL given up front:
 
 ```bash
 claude plugin marketplace add PivotlyTechnology/ai-plugins
-claude plugin install pivotly@pivotly
+claude plugin install pivotly@pivotly --config mcp_url=https://<company>.mcp.pivotly.com/mcp
 ```
 
 Prefer clicking? In the Claude Code extension for VS Code, type `/plugins`, open the
@@ -127,8 +134,8 @@ In Claude Code, run this, then restart:
 
 ## What's included
 
-`admin-data-access-control` · `admin-roles-permissions` · `build-native-app` · `build-process-engine` · `build-workflow` · `check-version` · `hello-world` · `manage-action` · `manage-app` · `manage-app-page` · `manage-connection` · `manage-data-extension` · `manage-data-model` · `manage-data-view` · `manage-domain` · `manage-event-rule` · `manage-files` · `manage-form` · `manage-functional-area` · `manage-picklist` · `manage-process` · `manage-prompt` · `manage-report` · `manage-rule-set` · `manage-script` · `manage-system` · `manage-template` · `manage-variables-secrets` · `manage-workflow` · `transact-core-data` · `write-script`
+`admin-data-access-control` · `admin-roles-permissions` · `build-native-app` · `build-process-engine` · `build-workflow` · `check-environment` · `check-version` · `hello-world` · `manage-action` · `manage-app` · `manage-app-page` · `manage-connection` · `manage-data-extension` · `manage-data-model` · `manage-data-view` · `manage-domain` · `manage-event-rule` · `manage-files` · `manage-form` · `manage-functional-area` · `manage-picklist` · `manage-process` · `manage-prompt` · `manage-report` · `manage-rule-set` · `manage-script` · `manage-system` · `manage-template` · `manage-variables-secrets` · `manage-workflow` · `transact-core-data` · `write-script`
 
 ---
 
-@pivotly/plugin 0.1.61
+@pivotly/plugin 0.1.62

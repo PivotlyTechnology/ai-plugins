@@ -1,5 +1,5 @@
 {
-  "description": "Pivotly: checks this plugin and the Pivotly MCP server are compatible (warn only).",
+  "description": "Pivotly: checks the configured Pivotly server URL, and that this plugin and the server are compatible (warn only).",
   "hooks": {
     "SessionStart": [
       {
@@ -8,6 +8,30 @@
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/check-version.sh\"",
             "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/guard-environment.sh\" pre",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/guard-environment.sh\" post",
+            "timeout": 10
           }
         ]
       }

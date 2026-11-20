@@ -1,5 +1,34 @@
 {
-  "plugin_version": "0.1.61",
+  "plugin_version": "0.1.62",
   "plugin_id": "pivotly@pivotly",
-  "health_url": "https://dev.mcp.pivotly.com/healthz"
+  "allowed_urls": [],
+  "pivotly_tools": [
+    "admin_data-access-control",
+    "admin_roles-permissions",
+    "config-item_action",
+    "config-item_app",
+    "config-item_app-page",
+    "config-item_connection",
+    "config-item_data-extension",
+    "config-item_data-model",
+    "config-item_data-view",
+    "config-item_domain",
+    "config-item_event-rule",
+    "config-item_form",
+    "config-item_functional-area",
+    "config-item_picklist",
+    "config-item_process",
+    "config-item_report",
+    "config-item_rule-set",
+    "config-item_script",
+    "config-item_system",
+    "config-item_template",
+    "config-item_workflow",
+    "operation_core-data",
+    "operation_files",
+    "operation_process-engine",
+    "operation_prompt",
+    "pivotly_ping",
+    "pivotly_server_info"
+  ]
 }

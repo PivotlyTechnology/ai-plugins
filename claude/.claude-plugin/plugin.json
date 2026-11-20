@@ -1,9 +1,24 @@
 {
   "name": "pivotly",
   "description": "Pivotly skills and MCP server: the Pivotly skill library, plus the tools the Pivotly MCP server exposes.",
-  "version": "0.1.61",
+  "version": "0.1.62",
   "author": {
     "name": "Pivotly"
   },
-  "license": "UNLICENSED"
+  "license": "UNLICENSED",
+  "userConfig": {
+    "mcp_url": {
+      "type": "string",
+      "title": "Pivotly MCP server URL",
+      "description": "Your company's Pivotly MCP server, ending in /mcp, e.g. https://<company>.mcp.pivotly.com/mcp. Your Pivotly administrator has it. Change it later with /plugin configure.",
+      "required": true
+    },
+    "environment_name": {
+      "type": "string",
+      "title": "Environment name (optional)",
+      "description": "A label for this server, e.g. \"Acme DEV\" or \"Acme PROD\". Claude starts every Pivotly reply with it. Empty: read off the server name (dev, test, prod) or the server name itself.",
+      "required": false,
+      "default": ""
+    }
+  }
 }

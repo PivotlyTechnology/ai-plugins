@@ -2,7 +2,7 @@
   "mcpServers": {
     "Pivotly": {
       "type": "http",
-      "url": "https://dev.mcp.pivotly.com/mcp"
+      "url": "${user_config.mcp_url}"
     }
   }
 }
