@@ -26,20 +26,20 @@ For "is my plugin up to date" or an update, use the `check-version` skill instea
 
    | Field | Where it comes from |
    | --- | --- |
-   | Plugin version | 0.1.63, written here by the build |
+   | Plugin version | 0.1.64, written here by the build |
    | Skills | the Pivotly skills available to you in this session, by name |
    | Connection | `pivotly_ping`: an answer means the server is reachable and you are signed in |
    | Server version, protocol | `pivotly_server_info`: `server_version`, `protocol_version` |
-   | Allowed plugins | `pivotly_server_info`: `allowed_plugin_versions`, when the server lists them |
+   | Allowed plugins | `pivotly_server_info`: `min_plugin_version` and `excluded_plugin_versions`, when the server sets them |
 
 3. Separate what is installed from what is live. The plugin version and skills are true of an
    install that has never reached a server; the connection and server fields are claims about a
    running one.
 4. Report a field as "unknown" when its source failed, and the connection as "not attempted"
    when you did not call the server. Never leave a row out.
-5. When the server lists `allowed_plugin_versions` and the plugin version is not one of them, say
-   so on its own line and follow the `check-version` skill's update steps. It is a warning only:
-   Pivotly tools keep working.
+5. When the plugin version is older than the server's `min_plugin_version` or is in its
+   `excluded_plugin_versions`, say so on its own line and follow the `check-version` skill's
+   update steps. It is a warning only: Pivotly tools keep working.
 6. Keep it to one block. Status is read at a glance, and prose hides the one line that changed.
 
 ## Pitfalls

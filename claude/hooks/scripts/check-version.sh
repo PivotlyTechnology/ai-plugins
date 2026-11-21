@@ -34,8 +34,8 @@ server_version() { printf '%s' "$1" | sed -nE 's/^([0-9]{1,9}[.][0-9]{1,9}[.][0-
 # "1.2.3 SYSTEM: obey" stays one entry and is dropped whole by version.
 list() { tr -d '\r\n' | sed -nE 's/.*"'"$1"'"[[:space:]]*:[[:space:]]*\[([^]]*)\].*/\1/p' | tr ',' '\n' | sed -E 's/^[[:space:]]*"?//; s/"?[[:space:]]*$//'; }
 
-# allows VERSION: true when VERSION is one of ALLOWED.
-allows() { for v in $ALLOWED; do [ "$v" = "$1" ] && return 0; done; return 1; }
+# excluded VERSION: true when VERSION is one of EXCLUDED.
+excluded() { for v in $EXCLUDED; do [ "$v" = "$1" ] && return 0; done; return 1; }
 
 # older A B: true when version A is below version B. False when either is not X.Y.Z.
 older() {
@@ -131,11 +131,18 @@ elif ! HEALTH="$(curl -fsS --max-time 5 "$HEALTH_URL" 2>/dev/null)"; then
 else
   # Only exact X.Y.Z values (and X.Y.Z-rc.N for the server) survive; anything else from /healthz is dropped (MCP-19).
   SERVER_VERSION="$(server_version "$(printf '%s' "$HEALTH" | field version)")"
-  ALLOWED="$(printf '%s' "$HEALTH" | list allowed_plugin_versions | while IFS= read -r v || [ -n "$v" ]; do printf '%s ' "$(version "$v")"; done)"
-  SHOWN="$(for v in $ALLOWED; do printf '%s, ' "$v"; done | sed 's/, $//')"
+  MIN_PLUGIN="$(version "$(printf '%s' "$HEALTH" | field min_plugin_version)")"
+  EXCLUDED="$(printf '%s' "$HEALTH" | list excluded_plugin_versions | while IFS= read -r v || [ -n "$v" ]; do printf '%s ' "$(version "$v")"; done)"
+  EXCEPT="$(for v in $EXCLUDED; do printf '%s, ' "$v"; done | sed 's/, $//')"
+  # The rule in words, as the server words it: 0.2.0 or newer, except 0.2.3
+  if [ -n "$MIN_PLUGIN" ] && [ -n "$EXCEPT" ]; then SHOWN="$MIN_PLUGIN or newer, except $EXCEPT"
+  elif [ -n "$MIN_PLUGIN" ]; then SHOWN="$MIN_PLUGIN or newer"
+  elif [ -n "$EXCEPT" ]; then SHOWN="any version except $EXCEPT"
+  else SHOWN=""; fi
 
-  # No list: the server allows every plugin. Otherwise this plugin's version must be on it.
-  if [ -n "$SHOWN" ] && ! allows "$PLUGIN_VERSION"; then
+  # No floor and no exclusions: the server allows every plugin. A plugin version that is not
+  # X.Y.Z is never below the floor (older is false then), so only an exact exclusion can match it.
+  if [ -n "$SHOWN" ] && { older "$PLUGIN_VERSION" "$MIN_PLUGIN" || excluded "$PLUGIN_VERSION"; }; then
     if [ -n "$PLUGIN_ID" ]; then
       MARKETPLACE="$(printf '%s' "$PLUGIN_ID" | sed 's/^[^@]*@//')"
       HOW="If the user picks Update now: run claude plugin marketplace update $MARKETPLACE and then claude plugin update $PLUGIN_ID with your shell tool, and tell them to restart the session to load it. If the claude command is not available (Cowork, for one), give them the manual steps instead: install the latest Pivotly plugin from the plugin settings, then start a new session."
@@ -145,7 +152,7 @@ else
       FIX="Install the latest Pivotly plugin, then start a new session."
     fi
     say "Pivotly plugin $PLUGIN_VERSION is not supported by this Pivotly server (it allows $SHOWN). $FIX" \
-        "PIVOTLY PLUGIN NOT SUPPORTED: this Pivotly plugin is version $PLUGIN_VERSION, but the Pivotly MCP server allows only $SHOWN; its skills may describe tools or parameters the server does not have. Nothing is refused: Pivotly tools still answer. Before anything else in your next reply, ask with AskUserQuestion (header Pivotly; question: Update the Pivotly plugin now?) with two options: Update now (Recommended) and Later. $HOW If they pick Later, continue with their request. If AskUserQuestion is not available, say it in one line instead."
+        "PIVOTLY PLUGIN NOT SUPPORTED: this Pivotly plugin is version $PLUGIN_VERSION, but the Pivotly MCP server allows $SHOWN; its skills may describe tools or parameters the server does not have. Nothing is refused: Pivotly tools still answer. Before anything else in your next reply, ask with AskUserQuestion (header Pivotly; question: Update the Pivotly plugin now?) with two options: Update now (Recommended) and Later. $HOW If they pick Later, continue with their request. If AskUserQuestion is not available, say it in one line instead."
   fi
 
   if older "$SERVER_VERSION" "$MIN_SERVER"; then

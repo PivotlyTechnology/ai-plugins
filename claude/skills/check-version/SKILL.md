@@ -6,13 +6,14 @@ category: core
 
 # Check version
 
-This is **Pivotly plugin 0.1.63**. The build wrote that number here; it is the only
+This is **Pivotly plugin 0.1.64**. The build wrote that number here; it is the only
 place an installed plugin can read its own version from.
 
-The Pivotly MCP server lists the plugin versions it allows as `allowed_plugin_versions`. It never
-learns which plugin is calling and never refuses one: this check is a warning, nothing more. A
-plugin that is not listed still works, but its skills may describe tools, operations or parameters
-the server does not have.
+The Pivotly MCP server states the plugin versions it allows as two fields: `min_plugin_version`,
+the oldest version it allows (every newer one is allowed too), and `excluded_plugin_versions`,
+versions it does not allow even so. It never learns which plugin is calling and never refuses one:
+this check is a warning, nothing more. A plugin that is not allowed still works, but its skills may
+describe tools, operations or parameters the server does not have.
 
 ## When to use
 
@@ -28,16 +29,21 @@ the server does not have.
    own SessionStart check (in Claude Code and Cowork), which starts with
    `Pivotly version check`, `PIVOTLY PLUGIN NOT SUPPORTED` or `PIVOTLY SERVER OUTDATED`: follow
    that note instead. Asked directly about versions, check again anyway.
-2. **Call `pivotly_server_info`** (no arguments). Read `allowed_plugin_versions` and the server's
-   `server_version`. The server's `initialize` instructions may already have named the allowed
-   versions; `pivotly_server_info` is the one to trust when they differ.
-3. **Look for 0.1.63 in `allowed_plugin_versions`**, exactly as written.
-   - No `allowed_plugin_versions` (the server lists none), or 0.1.63 is in it:
-     **say nothing** and carry on with the request. Asked directly, report both versions in one
-     line.
-   - 0.1.63 is not in it: go to step 4.
-4. **Tell the user once, then offer the fix.** One sentence: Pivotly plugin 0.1.63 is
-   not a version this Pivotly server supports, naming the versions it allows. Then ask, with your
+2. **Call `pivotly_server_info`** (no arguments). Read `min_plugin_version`,
+   `excluded_plugin_versions` and the server's `server_version`. The server's `initialize`
+   instructions may already have stated the allowed versions; `pivotly_server_info` is the one to
+   trust when they differ.
+3. **Check 0.1.64 against them.** It is not allowed when either is true:
+   - it is older than `min_plugin_version`. Compare `X.Y.Z` part by part as numbers, not as text:
+     0.10.0 is newer than 0.9.0.
+   - it is in `excluded_plugin_versions`, exactly as written.
+
+   Neither field present (the server sets no rule), or 0.1.64 is allowed: **say
+   nothing** and carry on with the request. Asked directly, report both versions in one line.
+   Not allowed: go to step 4.
+4. **Tell the user once, then offer the fix.** One sentence: Pivotly plugin 0.1.64 is
+   not a version this Pivotly server supports, stating what it allows (for example "0.2.0 or
+   newer, except 0.2.3"). Then ask, with your
    question tool if you have one (question "Update the Pivotly plugin now?", options
    **Update now (Recommended)** and **Later**):
    - **Update now:**
@@ -54,9 +60,10 @@ the server does not have.
 
 - **Never block or refuse anything over the version.** The server serves every plugin; this skill
   only warns, once.
-- **A plugin newer than every listed version is still "not supported".** The server may not have
-  been updated for it yet. Say so plainly rather than telling them to downgrade.
+- **A newer plugin is allowed.** Only a version below `min_plugin_version` or one listed in
+  `excluded_plugin_versions` is "not supported"; never tell anyone to downgrade.
 - **The server's version is not the plugin's.** They are released separately. A development
-  server reports `dev` or a short commit id rather than `X.Y.Z`; never look for it in the list.
+  server reports `dev` or a short commit id rather than `X.Y.Z`; never compare it with
+  `min_plugin_version`.
 - **Once per session.** Checking before every tool call adds a call and a sentence to every
   answer.
