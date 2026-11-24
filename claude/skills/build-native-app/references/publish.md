@@ -13,7 +13,7 @@ follow them there (F17). In the build modes the manifests are the files Step 7 w
 
 | Part | This skill's rule |
 |---|---|
-| Page claims vs action claims | A page's `security.required_claims` is its `<page_slug>.view` plus only a claim the design requires of everyone who opens the page; each action's claim goes in that action's `required_claim` only (`app-page.md` §6.3, §6.5, F17). Resolve refuses a page with 403 `PAGE_ACCESS_DENIED` unless every listed claim is held (`app-page.md` §10.1), so an action claim there shuts out read-only users. |
+| Page claims vs action claims | A page's `security.required_claims` is its `<page_slug>.view` plus only a claim the design requires of everyone who opens the page; each action's claim goes in that action's `required_claim` only (`app-page.md` §6.4, §6.6, F17). Resolve refuses a page with 403 `PAGE_ACCESS_DENIED` unless every listed claim is held (`app-page.md` §10.1), so an action claim there shuts out read-only users. |
 | `security.claims` | The superset of every `<page_slug>.view`, every action claim and every claim a shell read declares. This is this skill's rule (F17): the platform does not check it against pages or actions, at save or publish (`app.md` §6.4.1, §6.4, §9.1). |
 | `pages[]` | One entry per page with its five required fields `page_slug`, `path`, `label`, `show_in_menu`, `display_order`; `page_slug` and `path` each unique (`app.md` §6.6). A detail page's entry has `show_in_menu: false` (F31). |
 | `runtime_services.data` | Exactly the layout's shell reads (`surface.json` `shell.reads`, F29), each `{ "source_type": "domain", "domain": … }` or `{ "source_type": "view", "source_slug": … }`; `[]` when the layout shows no data (F17). A shell domain not published fails the app resolve (500 `DATA_SOURCE_UNRESOLVED`, `app.md` §10.1) and the entry page (403 `APP_ACCESS_DENIED`, §2.2 check 6), so each is published before the app (F14). |
@@ -80,8 +80,8 @@ yes (F3, D-07, K-04), or, in a "Save and publish all" run, the plan's confirmati
 | The save answers | It is | What to do |
 |---|---|---|
 | Validation errors | a manifest error | Show every error with a proposed fix, correct the manifest, show a fresh card and get a new yes. In a "Save and publish all" run, F38's one retry of a fix that does not change the design is the only exception. |
-| A bare 403 (no `create` / `change` on `app` or `app_page`, `app.md` §3, `app-page.md` §3) | the permission blocker (F18), not a manifest correction | Stop, name the permission and what it is for; a Pivotly administrator grants it (F2); repeat the save once the user says it is granted. |
-| 400 `22023` or 409 `23505` whose message is `Slug "<slug>" already exists…` (`app.md` §8.4, `app-page.md` §8.5); 400 `22023` alone is not enough, since it answers other refusals too | P16's case, not a manifest correction | In the build modes, a design change through F19 that needs a rebuild; in index.html mode before the app is saved, `intake.md`'s record edit, with a new file when the file sends or calls the old slug (D-40). |
+| A bare 403 (no `create` / `change` on `app` or `create` / `edit` on `app_page`, `app.md` §3, `app-page.md` §3) | the permission blocker (F18), not a manifest correction | Stop, name the permission and what it is for; a Pivotly administrator grants it (F2); repeat the save once the user says it is granted. |
+| 400 `22023` or 409 `23505` whose message is `Slug "<slug>" already exists…`, or, for a deleted page's slug, 409 `23505` `duplicate key value violates unique constraint "<name>"` (`app.md` §8.4, `app-page.md` §8.5, §8.7, D-107); 400 `22023` alone is not enough, since it answers other refusals too | P16's case, not a manifest correction | In the build modes, a design change through F19 that needs a rebuild; in index.html mode before the app is saved, `intake.md`'s record edit, with a new file when the file sends or calls the old slug (D-40). |
 
 ## Saving, publishing and the app kit
 
@@ -124,7 +124,7 @@ changes.
 
 | What the call answers | Cause | What to do |
 |---|---|---|
-| A bare 403 `{"error": …}` | No `app.publish` on a publish, or no `app.resolve` on a resolve (`app.md` §3.3, `app-page.md` §3.2) | The permission blocker (F18), never a failed publish: name the permission and what it is for; a Pivotly administrator grants it; repeat the refused call once the user says so: a grant, no change to the app |
+| A bare 403 `{"error": …}` | No `app.publish` on a publish, or no `app.resolve` on a resolve (`app.md` §3.3, `app-page.md` §3.3) | The permission blocker (F18), never a failed publish: name the permission and what it is for; a Pivotly administrator grants it; repeat the refused call once the user says so: a grant, no change to the app |
 | 403 `APP_ACCESS_DENIED` | No `app.access` for this app (`app.md` §10.1) | The permission blocker (F18), never a failed publish: a grant, no change to the app |
 | 403 `PAGE_ACCESS_DENIED` | No `app.access`, or no claim of the page's `required_claims` (`app-page.md` §10.1) | The permission blocker (F18), never a failed publish: a grant, no change to the app. Exception: a missing action claim listed in `required_claims` means the manifest is wrong; moving the claim to the action changes `surface.json`, so it is a full amend (`amend.md`, F17, F19). On an app without a design set or source (index.html mode has no `surface.json`) it is a manifest-only update: that page's manifest on its own card, without markers, then its republish and the verify (`update-without-source.md`, F28, D-36). |
 | 500 `APP_NOT_FOUND` on the app publish (`No app config found for slug "<slug>".`, `app.md` §9.1), or 500 `PAGE_NOT_FOUND` on a page publish (`No app_page config found for slug "<slug>".`, `app-page.md` §9.1, §9.2) | No saved item with that slug | Check the slug, save it first (Step 9), then publish it under its saved slug; nothing in the app changes (F18) |
@@ -132,7 +132,7 @@ changes.
 | 404 `PAGE_NOT_FOUND` on a page resolve | The page is not published (`app-page.md` §10.1) | Publish it: a publish-only fix (D-28) |
 | 500 `DATA_SOURCE_UNRESOLVED` on a page | A domain source named in `data.unresolved` is not published (`app-page.md` §10.1) | Publish it through its skill in the F14 order, then resolve again: a publish-only fix (D-28) |
 | 500 `DATA_SOURCE_UNRESOLVED` on the app | A source in `runtime_services.data` (F17) named in `data.unresolved` is not published (`app.md` §10.1) | When the layout reads it (`surface.json` `shell.reads`, F29): publish it the same way, a publish-only fix (D-28). Otherwise removing it is a package fix (the short amend in `amend.md`, D-23) |
-| A route 404 `Route … not found` | A slug over 100 characters (P16) | A saved slug cannot change (`app.md` §6.1, §8.5; `app-page.md` §6.7, §8.6): replacing it is a design change, a full amend (F19) |
+| A route 404 `Route … not found` | A slug over 100 characters (P16) | A saved slug cannot change (`app.md` §6.1, §8.5; `app-page.md` §6.1, §8.6): replacing it is a design change, a full amend (F19) |
 | Any other 500: a platform state code with the platform's text, `App resolve exception` / `Page resolve exception`, `EMPTY_RESPONSE` / `MALFORMED_RESPONSE`, a failed permission check | A platform fault (`app.md` §10.1, §11, §11.1; `app-page.md` §10.1, §11) | No change to the app: show the text, never retry automatically (F17), ask the user |
 
 ## Who must open the app

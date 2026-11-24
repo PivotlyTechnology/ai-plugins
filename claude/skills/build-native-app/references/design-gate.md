@@ -159,7 +159,7 @@ The Technical Design's data and capability mapping is the traceability spine, an
 
 ## Close-out passes and the tracker
 
-The tracker `pivotly-open-issues.md` is created first, with `issues.py init --feature <app_slug>` (F10, F27). After the LLDs, run the close-out passes (guide compliance, security review, reconcile) and log each finding with `issues.py add --class <class> --source <where found> --title "…"`, where `--source` names the document or pass that found it, never `<src>`, which names the app source (F27). Decks 03 and 06 are required and built with the pptx capability when the host has it; a .pptx counts as built only when that capability's own validation passes it (`check_docset.py` checks only the zip signature: the optional `scripts/office/validate.py` it calls is not shipped) (F12).
+The tracker `pivotly-open-issues.md` is created first, with `issues.py init --feature <app_slug>` (F10, F27). Once the whole design set is written (the LLDs and documents 12–14), never after each LLD, run the close-out passes (guide compliance, security review, reconcile) and log each finding with `issues.py add --class <class> --source <where found> --title "…"`, where `--source` names the document or pass that found it, never `<src>`, which names the app source (F27); their judgment findings are left as `decision` items for the delivery gate's phase 3 (F10, D-106, D-108). Decks 03 and 06 are required and built with the pptx capability when the host has it; a .pptx counts as built only when that capability's own validation passes it (`check_docset.py` checks only the zip signature: the optional `scripts/office/validate.py` it calls is not shipped) (F12).
 
 Every `issues.py` command in this file is called as `python3 <skill>/scripts/issues.py …`, with `--file <docset>/pivotly-open-issues.md` when `<docset>` is not the working folder (see "Where the scripts run from" below).
 
@@ -171,7 +171,7 @@ The three tiers of `skeletons/issue-taxonomy.md` (F10):
 | recommendation | a consistency, propagation or alignment fix with a likely-correct answer, confidence above 90 % | applied, logged as `recommendation` with the confidence and reason, and closed: `issues.py close <id> --resolution "auto-applied recommendation (confidence NN%): <what>"`, so the user can review or override it |
 | everything else | any other judgment finding, and every design decision or security risk acceptance whatever the confidence | logged as `decision` and escalated with a recommended default, never applied |
 
-Rerun the passes after each fix until nothing mechanical and no high-confidence recommendation remains (`skeletons/issue-taxonomy.md`); `issues.py gate` exits 1 while an open mechanical issue remains.
+Apply every mechanical fix and every high-confidence recommendation the passes found, then run the passes again, until nothing mechanical and no high-confidence recommendation remains; never rerun them after each single fix. This is the iteration rule of `skeletons/issue-taxonomy.md` (F10, D-104); `issues.py gate` exits 1 while an open mechanical issue remains.
 
 ## The consistency check
 
@@ -217,7 +217,7 @@ The gate runs in five phases (F11, D-65):
 
 With no open item (no open `decision` or `confirm` item and no `pending` fidelity-map row), phases 3 to 5 are skipped and the approval is asked right after receipt, with the same approval **Next** block (F11).
 
-**The choice control (F37, D-67).** The delivery, design-decision and approval stops are asked through the host's constrained-choice control when it has one: one question, its options the **Reply:** line's fixed answers in its order and words, the recommended one first and marked as recommended, each with a one-line description of what it does, and the host's free-text answer for anything else (an item number with its option, a change to make, a file that did not open). A single fixed answer gets its other case as a second option ('opened' → 'Opened' and 'Something didn't open'; 'approve' → 'Approve' and 'Change something'). The question ends with the **Then:** line, and the **Reply:** line is left out of the message. Everything the choice depends on (the item blocks, the files delivered, what changed) is shown in full first, in a message the user sees (on a host that shows only a summary of the text written between tool calls, through its message-to-user capability), never only inside the control. Through the control the delivery options are 'Opened' and 'Something didn't open', the design-decision options 'One at a time' and 'Apply all', and the approval options 'Approve' and 'Change something'. Without such a control the **Next** block is written in text, as dictated (F37).
+**The choice control (F37, D-67, D-104).** The delivery, design-decision and approval stops are asked through the host's choice control when it has one, as `SKILL.md`, "Safety and gates", says. Through the control the delivery options are 'Opened' and 'Something didn't open' (with a Markdown deck, phase 1's variant above), the design-decision options 'One at a time' and 'Apply all', and the approval options 'Approve' and 'Change something'.
 
 ## What approval unlocks
 

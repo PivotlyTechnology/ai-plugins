@@ -30,7 +30,7 @@ end signal; new input is not consent. On the end signal, run `--close-batch` (F1
 1. Acknowledge it, ask "anything else before I update the design?" and keep gathering until an explicit end signal (new input is not consent), with no edit, preview update or card in between.
 2. Then run `--close-batch` again, never `--start` while that amend is under way (`check_delta.py --close-batch <docset>`): this is still the same amend, with the same tracking item and Change-log line, neither of them edited (never an edit of the line or of the tracking item's title).
 3. The added changes go in one dated follow-up line under that Change-log line, in exactly these words: `<date> · <OI-…> · added: <the changes>` (D-33), ending `; now <full amend | v<N>/>` when the added changes make a package fix a full amend or move its target from "path stays" to a new `v<N>/`; the amend then runs as that kind from step 4 on (F19 step 3).
-4. Then redo step 4 in full for the added changes, the documents first ("The doc-grounded delta" below: the documents updated keystone-first, the close-out passes and the consistency check, then the delta check again), and step 5 (a fresh preview, its approval and `--preview-approved` again).
+4. Then redo step 4 in full for the added changes, the documents first ("The doc-grounded delta" below: the documents updated keystone-first, the close-out passes and the consistency check, the open `decision` items gone through with the user, then the delta check again), and step 5 (a fresh preview, its approval and `--preview-approved` again).
 
 A defect found by the acceptance run before the amend ends re-opens its batch the same way, except a publish-only fix (D-28, "The publish-only fix" below), which stays one call (F19 step 3).
 
@@ -52,7 +52,8 @@ In F19 step 4's order:
 6. After the amend item is added, write its dated line in LLD-4's "Change log" as for a package fix: the date, "amend", the cause, what changes (naming each change made outside the skill that it takes in), the target `v<N>/` folder or "path stays", and the item's id (D-33). A re-opened batch adds neither again: its changes go in the follow-up line ("Batching" above, F19 step 3).
 7. Re-run the F10 close-out passes (a change can ripple across the set) until `issues.py gate` passes, then
    run the consistency check (F10).
-8. Present the delta only when the delta check exits 0 (`check_delta.py <docset> --src <src>`).
+8. Go through the amend's open `decision` items with the user as F11's phase 3 lays them out (D-107).
+9. Present the delta only when the delta check exits 0 (`check_delta.py <docset> --src <src>`).
 
 ## The publish-only fix
 

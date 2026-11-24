@@ -50,7 +50,7 @@ cannot be read here. List each with the state it needs (a published process on t
 the action, §10.20; an existing file set) and ask the user to confirm it. Confirmed → `[existing]`
 (user-confirmed, recorded in LLD-1 §6, or in the intake record in index.html mode, F26); until then
 `[to-confirm]` (F8); a missing one is authored by the user outside this skill (F7). Saving, publishing and
-resolving a page check none of them (`app-page.md` §6.4, §6.5, §9.1, §10.1), so a wrong one fails only when the
+resolving a page check none of them (`app-page.md` §6.5, §6.6, §9.1, §10.1), so a wrong one fails only when the
 app calls it (F7).
 
 ## Disabled items
@@ -113,7 +113,7 @@ D-79):
 What each script reads (F7, D-72): the code of every script the app uses (read through `manage-script`, or as
 written in Phase 0) is scanned for literal `get_env_variable("…")`, `get_privileged_secret("…")` and
 `resolve_connection("…")` calls and for connection slugs given to a connector's `from_connection`
-(`python-sdk.md` §4.1–§4.4, §8). The Runner mints a token only for a call written with the function's own name
+(`python-sdk.md` §4.1–§4.5, §8). The Runner mints a token only for a call written with the function's own name
 (`python-sdk.md` §4.1), and only a literal name can be recorded, so a call through another name, or a name built
 at run time, is flagged when the script is reviewed (F7).
 
@@ -123,7 +123,7 @@ Each is recorded in LLD-1 §5 with the script (in index.html mode, on the script
 | Read | Recorded |
 |---|---|
 | Setting (an `env` variable) | its name, what it holds and an example value; scope `app`, as a label. A name this skill designs is prefixed with the app's slug without `app-` (for example `task-line-digest-sender`); a name the script already uses is kept (F7). |
-| Secret | its name and why, never its value; it must be allowed for the script (an approved allowed-secret entry, consumer type `script`, consumer slug the script's slug), else the backend refuses it ("Secret is not allowed to be used") and the script fails with `LookupError` "Secret '<k>' not found or API error occurred" (`python-sdk.md` §4.2, F7) |
+| Secret | its name and why, never its value; it must be allowed for the script (an approved allowed-secret entry, consumer type `script`, consumer slug the script's slug), else the script fails with `LookupError` "Secret '<k>' not found or API error occurred", its real cause only in the stderr line `Secret API HTTP error for '<k>': …` (`python-sdk.md` §4.2, F7, D-107) |
 | Connection | read through `manage-connection` (exists, active, its connector); a missing or inactive one is a `decision` at the design gate (F7) |
 
 The design gate says, in exactly these words: "A script reads a setting by its name whatever its scope, so two active settings with the same name make its value unpredictable." (`variables-secrets.md` §10.2, F7)
@@ -308,7 +308,7 @@ A domain the app uses whose schema has `multi_tenant: true` cannot be read or wr
   "The tenant" says, read then, or another domain in its place; the answer is recorded in LLD-2 and the domain
   listed in `surface.json` `multi_tenant_domains` (F7, F20, P3).
 - **A dynamic picklist** whose `domain_query` source is a multi-tenant domain is flagged as a `decision` too: its
-  resolve gets no tenant (`picklist.md` §3.3, §10.1), and the docs don't say what it then lists (F7).
+  resolve gets no tenant, since the app sends no `X-Tenant-Id` on a resolve (`picklist.md` §3.1, §10.1 pass the header to the resolve only when it is sent, D-107), and the docs don't say what it then lists (F7).
 - A write's `_expands` children and bundle items inherit the request's `parameters`, `tenant_id` included
   (`core-data.md` §6.3, §6.4), so they need no flag (F7).
 - **Index.html mode:** only a check on what the file sends, never a tenant to bake (see "Index.html mode: remediation and mismatch checks" above) (F7, F21).

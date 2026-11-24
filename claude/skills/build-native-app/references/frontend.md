@@ -316,7 +316,7 @@ mode alike, so the preview shows the live form. Entry shape, keyed by `page_slug
 
 | Key | Holds |
 |---|---|
-| `fields` | each `{ name, label, type, required }`, its type named as in `domain.md` §7.5, plus `picklist` (`{ slug }`; a dynamic one `"dynamic": true` with its `source` from Phase 0, as F36 says: `{ "type" }`, and for `domain_query` also `domain`, `value_attribute` and `label_attribute`), `options` (a static list) or `fk` (`{ targetDomain, labelField }`) when it has one, and `input` / `format` for a typed field (see "Typed fields" below); each field one of the page's domain attributes |
+| `fields` | each `{ name, label, type, required }`, its type named as in `domain.md` §7.3, plus `picklist` (`{ slug }`; a dynamic one `"dynamic": true` with its `source` from Phase 0, as F36 says: `{ "type" }`, and for `domain_query` also `domain`, `value_attribute` and `label_attribute`), `options` (a static list) or `fk` (`{ targetDomain, labelField }`) when it has one, and `input` / `format` for a typed field (see "Typed fields" below); each field one of the page's domain attributes |
 | `searchField` | the search field (else the first text field, F20) |
 | `detailPage` | the detail page a row click opens with `{ id }` (F31) |
 | `formPage` | the page's form page, opened by New and Edit (F20, F31, D-100) |

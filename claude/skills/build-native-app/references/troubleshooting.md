@@ -91,7 +91,7 @@ Checks 3, 4 and 5 (the package checks) run before the access check (check 6): fi
 | data view 404 `No published function data view found for slug "<slug>". Publish the data view first. not found` | the view is not published (§10.21) | publish it through `manage-data-view`: a publish-only fix |
 | data view 500 `Failed to execute data view "<slug>"`, which hides its cause (§10.21) | undeclared, missing or unconvertible `p_` parameters, a parameter value that is an array of zero or several elements, or an error raised by the view's own query (`data-view.md` §10.2) | the page code or the view's definition changes: a full amend |
 | the same 500 | the compiled view gone after unpublishing a view that was published more than once (`data-view.md` §9.2) | republish it: a publish-only fix |
-| the same 500 | another slug that differs only by a leading `dvw-` / `dvw_` or by `-` versus `_` shares its compiled view, with other parameters (`data-view.md` §7.3) | republish this view, a publish-only fix; keep such slugs apart |
+| the same 500 | another slug that differs only by a leading `dvw-` / `dvw_` or by `-` versus `_` shares its compiled view, with other parameters (`data-view.md` §7) | republish this view, a publish-only fix; keep such slugs apart |
 
 ## Old version shows up
 

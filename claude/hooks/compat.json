@@ -1,5 +1,5 @@
 {
-  "plugin_version": "0.1.64",
+  "plugin_version": "0.1.65",
   "plugin_id": "pivotly@pivotly",
   "allowed_urls": [],
   "pivotly_tools": [

@@ -26,7 +26,7 @@ For "is my plugin up to date" or an update, use the `check-version` skill instea
 
    | Field | Where it comes from |
    | --- | --- |
-   | Plugin version | 0.1.64, written here by the build |
+   | Plugin version | 0.1.65, written here by the build |
    | Skills | the Pivotly skills available to you in this session, by name |
    | Connection | `pivotly_ping`: an answer means the server is reachable and you are signed in |
    | Server version, protocol | `pivotly_server_info`: `server_version`, `protocol_version` |

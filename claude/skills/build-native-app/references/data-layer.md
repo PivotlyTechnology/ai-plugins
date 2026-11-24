@@ -150,9 +150,9 @@ Search is server-side: a `like` with `*` / `?` wildcards on the search field (F2
 
 ## Typed inputs and display formatting
 
-Form inputs and table display follow the attribute type, named as in `domain.md` §7.5, and mapped in `src/components/TypedInput.jsx` (which `RecordForm.jsx` uses) and `src/pivotly/format.js` (F20, F41):
+Form inputs and table display follow the attribute type, named as in `domain.md` §7.3, and mapped in `src/components/TypedInput.jsx` (which `RecordForm.jsx` uses) and `src/pivotly/format.js` (F20, F41):
 
-| `domain.md` §7.5 type | Kind (`fieldKind`) |
+| `domain.md` §7.3 type | Kind (`fieldKind`) |
 |---|---|
 | `date` | date picker |
 | `timestamp`, `timestamp with time zone` | date-time picker (tested before `time*`) |

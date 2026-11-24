@@ -82,7 +82,7 @@ One subsection per page:
   claims go in each `actions[].required_claim` (a claim listed here is required to open the page).
 - **data[]** — DataSource per source: `source_type:"domain"` uses `domain`; `view`/`file_set` uses
   `source_slug`. No duplicates on `(source_type, domain/source_slug)`.
-- **actions[]** — each keyed by `action_key` (unique, `app-page.md` §6.5), with `action_type`, target `slug` and
+- **actions[]** — each keyed by `action_key` (unique, `app-page.md` §6.6), with `action_type`, target `slug` and
   `required_claim`. A gated modal or inline form (D-100) adds one `route` action per mode:
   `open_<form>_form_<mode>`, `slug` the form name, `required_claim` `<page_slug>-<form>-form.create` / `.edit`.
 

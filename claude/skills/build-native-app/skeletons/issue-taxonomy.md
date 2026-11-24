@@ -59,17 +59,18 @@ Each applied recommendation is recorded: `issues.py add --class recommendation �
 
 ## When to run
 
-Run this loop **after authoring an LLD, and after any change to an already-authored LLD** — a change
-can ripple into other LLDs and must be reconciled across the set.
+Run this loop **once the whole design set is written** (the LLDs and documents 12–14), and again after any change to an already-written document
+(the review phase of the delivery gate, or an amend): a change can ripple into other LLDs and must be reconciled across
+the set. Never run it after each LLD while the others are still being written.
 
 ## The iteration rule
 
 1. Run the passes / reconciliation; collect all findings.
-2. Fix every **mechanical** finding, and **apply every high-confidence (> 90%) recommendation** — keystone first, then propagate to all completed LLDs; re-run the verify gate on any touched document. Record each applied recommendation in the tracker.
+2. Fix every **mechanical** finding, and **apply every high-confidence (> 90%) recommendation** — keystone first, then propagate to all completed LLDs and to documents 12–14 that cite them; re-run the verify gate on any touched document. Record each applied recommendation in the tracker.
 3. **Re-run** — a fix or an applied recommendation can surface new findings.
 4. Repeat 1–3 until nothing mechanical and no high-confidence recommendation remains.
-5. Present the remaining **judgment** items together (finding · why it needs a human · your recommended default) and stop advancing until each is resolved or explicitly deferred.
-6. The LLD is "closed out" only when the only open items are ones that truly require human intervention and the user has resolved or deferred them.
+5. Log each remaining **judgment** item in the tracker as a `decision` with its recommended default (finding · why it needs a human · your recommended default). Don't ask the user about them while the documents are being written: the delivery gate goes through them together, after the documents are delivered (`references/design-gate.md`, "The delivery gate"). In an amend, they go through with the user before the delta is presented (`references/amend.md`).
+6. The close-out is done when the only open items are ones that truly require human intervention; the delivery gate (in an amend, the step before the delta is presented) settles them before approval.
 
 ## Keystone discipline (applies throughout)
 
