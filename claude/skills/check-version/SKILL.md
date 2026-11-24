@@ -6,7 +6,7 @@ category: core
 
 # Check version
 
-This is **Pivotly plugin 0.1.65**. The build wrote that number here; it is the only
+This is **Pivotly plugin 0.1.66**. The build wrote that number here; it is the only
 place an installed plugin can read its own version from.
 
 The Pivotly MCP server states the plugin versions it allows as two fields: `min_plugin_version`,
@@ -33,15 +33,15 @@ describe tools, operations or parameters the server does not have.
    `excluded_plugin_versions` and the server's `server_version`. The server's `initialize`
    instructions may already have stated the allowed versions; `pivotly_server_info` is the one to
    trust when they differ.
-3. **Check 0.1.65 against them.** It is not allowed when either is true:
+3. **Check 0.1.66 against them.** It is not allowed when either is true:
    - it is older than `min_plugin_version`. Compare `X.Y.Z` part by part as numbers, not as text:
      0.10.0 is newer than 0.9.0.
    - it is in `excluded_plugin_versions`, exactly as written.
 
-   Neither field present (the server sets no rule), or 0.1.65 is allowed: **say
+   Neither field present (the server sets no rule), or 0.1.66 is allowed: **say
    nothing** and carry on with the request. Asked directly, report both versions in one line.
    Not allowed: go to step 4.
-4. **Tell the user once, then offer the fix.** One sentence: Pivotly plugin 0.1.65 is
+4. **Tell the user once, then offer the fix.** One sentence: Pivotly plugin 0.1.66 is
    not a version this Pivotly server supports, stating what it allows (for example "0.2.0 or
    newer, except 0.2.3"). Then ask, with your
    question tool if you have one (question "Update the Pivotly plugin now?", options

@@ -308,6 +308,8 @@ The Form App runtime builds its menu links from `page_slug`; the Portal editor r
 
 ## create ⚠️
 
+**Slug check before create (S1).** Once the slug is chosen, and before `validate_schema` and the create Review card, call `pivotly_check_slug` with `{ "slug": "<slug>" }`. It is a read: no card, no approval. Slugs are unique across every config item type, and a deleted item keeps its slug, so a `get_by_slug` on this type alone is not enough. `taken` → name each holder (item type, name, deleted or not), propose a free slug and check it again; no create card. `unknown` → say which types could not be checked (`not_checked`) and add that as a warning line on the card. `available` → go on. The create can still be refused as a duplicate; then follow the error table.
+
 Creates one draft, version 1. Nothing is published, but the role editor's catalog for this app's roles changes at once (§6.5, §8.4). Not idempotent: repeating it fails with 409. Review card first.
 
 Example. The `permission_codes` list is built by P2 from this manifest: the platform gates `app.resolve`, `app.access`, `app.view`; the claim and action claim `orders.approve`; `order-inbox.view` for the one page (its saved app page requiring nothing else and having no actions). Each entry is shaped by P3:

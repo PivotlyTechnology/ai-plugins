@@ -239,6 +239,8 @@ Only if the live tool's `operation` enum lists `validate_schema`. If it doesn't,
 
 ## create ⚠️ (§8.5)
 
+**Slug check before create (S1).** Once the slug is chosen, and before `validate_schema` and the create Review card, call `pivotly_check_slug` with `{ "slug": "<slug>" }`. It is a read: no card, no approval. Slugs are unique across every config item type, and a deleted item keeps its slug, so a `get_by_slug` on this type alone is not enough. `taken` → name each holder (item type, name, deleted or not), propose a free slug and check it again; no create card. `unknown` → say which types could not be checked (`not_checked`) and add that as a warning line on the card. `available` → go on. The create can still be refused as a duplicate; then follow the error table.
+
 Stores version 1 of a new rule. **Not live** until published. Not idempotent (a repeat fails: slug exists). Confirm first → Review card.
 
 | `args` key | Type | Req | Notes |

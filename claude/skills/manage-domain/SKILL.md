@@ -284,6 +284,9 @@ Read-only, writes nothing, no confirmation, crosses no stage. Runs the input che
 4. One publication → `get_publication` with `meta.pub_id`; all → `list_publications`; only successful → `list_successful_publications`.
 
 ### B. Create a domain
+
+**Slug check before create (S1).** Once the slug is chosen, and before `validate_schema` and the create Review card, call `pivotly_check_slug` with `{ "slug": "<slug>" }`. It is a read: no card, no approval. Slugs are unique across every config item type, and a deleted item keeps its slug, so a `get_by_slug` on this type alone is not enough. `taken` → name each holder (item type, name, deleted or not), propose a free slug and check it again; no create card. `unknown` → say which types could not be checked (`not_checked`) and add that as a warning line on the card. `available` → go on. The create can still be refused as a duplicate; then follow the error table.
+
 1. Gather: display name, slug (combined rule; propose one from the name, lowercase with underscores), attributes (name, `data_type`, required?, unique?), and the one-way flags (`multi_tenant`, `track_versions`, `xref_enabled`, `dedupe_enabled`), change history (`archive` + `archive_policy`). Conventions, shown on the card: `column_name` = `name`; `triggers_version_change: true`; `default_conflict_resolution.code` `lww`; the four flags `false` unless asked.
 2. Functional areas the user named → `config-item_functional-area` `list_published`, use each area's `code`.
 3. Check the slug is free: `get_by_slug` (404 = free). If a published domain of that name exists (`list_published` `search`), say the new item will be validated against it (§8.4).

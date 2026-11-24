@@ -309,6 +309,9 @@ Runs the input checks of `create` or `update` on the `args` that operation would
 - A pass never replaces the yes, and the write can still fail (uniqueness, slug conflicts, permissions). Also check the payload against the rules in the `cfg_data` section before validating.
 
 ### `create` ⚠️ (confirm first)
+
+**Slug check before create (S1).** Once the slug is chosen, and before `validate_schema` and the create Review card, call `pivotly_check_slug` with `{ "slug": "<slug>" }`. It is a read: no card, no approval. Slugs are unique across every config item type, and a deleted item keeps its slug, so a `get_by_slug` on this type alone is not enough. `taken` → name each holder (item type, name, deleted or not), propose a free slug and check it again; no create card. `unknown` → say which types could not be checked (`not_checked`) and add that as a warning line on the card. `available` → go on. The create can still be refused as a duplicate; then follow the error table.
+
 `{ "operation": "create", "args": { "data": { "slug": "act-approve", "item_type": "action", "name": "Approve request", "cfg_data": { "slug": "act-approve", "type": "standard", "action_key": "approve", "to_stage": "approved", "claims": ["requests.approve"], "preconditions": [ … ], "derived_writes": [ { "attribute": "approved_at", "value": "${now()}" } ], "on_complete": [ { "type": "set_stage", "to": "approved" } ] } } } }`
 Success 201: `data` = stored item in **snake_case** (`id`, `item_type`, `version`, `enabled`, `slug`, `cfg_data`, …); `meta` = `{ action: "insert", id, slug, version, item_type }`. Not idempotent. Not live until the process is published.
 

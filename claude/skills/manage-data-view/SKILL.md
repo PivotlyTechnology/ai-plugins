@@ -261,6 +261,9 @@ Read-only: runs exactly the input checks of `create` or `update` on the `args` t
 3. "Which views can I run?" → `list_published`.
 
 ### Create a data view
+
+**Slug check before create (S1).** Once the slug is chosen, and before `validate_schema` and the create Review card, call `pivotly_check_slug` with `{ "slug": "<slug>" }`. It is a read: no card, no approval. Slugs are unique across every config item type, and a deleted item keeps its slug, so a `get_by_slug` on this type alone is not enough. `taken` → name each holder (item type, name, deleted or not), propose a free slug and check it again; no create card. `unknown` → say which types could not be checked (`not_checked`) and add that as a warning line on the card. `available` → go on. The create can still be refused as a duplicate; then follow the error table.
+
 1. Gather: what rows, from which domain(s), which inputs. Pick `direct_sql` when the view takes parameters (builder filter values are literal text, never parameters). Ask for anything only the user knows (domain, columns, area by name).
 2. Build the payload: slug `dvw-…`, `item_type` `data_view`, `cfg_data` with `authoring_mode`, `implementation` `function`, the query, `parameters` (required ones first). Resolve area names or `fa-` slugs to codes via `config-item_functional-area` `list_published`. Pre-check the publish-only rules (Pitfalls) and fix or ask.
 3. Validate, only if the live tool lists `validate_schema` (otherwise go to step 4): `validate_schema` with `validate_schema_as: "create"` and the exact `create` args. Rejected → fix mechanical issues yourself; a fix that changes a value the user gave: show it and ask first; values you can't know: ask. Validate again; after 3 rounds, stop and report. Passed → step 4.

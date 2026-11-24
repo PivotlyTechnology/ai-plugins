@@ -303,6 +303,8 @@ Read `access` from `get` before offering a write: `can_edit`, `can_delete`, `can
 
 ### Create a data extension
 
+**Slug check before create (S1).** Once the slug is chosen, and before `validate_schema` and the create Review card, call `pivotly_check_slug` with `{ "slug": "<slug>" }`. It is a read: no card, no approval. Slugs are unique across every config item type, and a deleted item keeps its slug, so a `get_by_slug` on this type alone is not enough. `taken` → name each holder (item type, name, deleted or not), propose a free slug and check it again; no create card. `unknown` → say which types could not be checked (`not_checked`) and add that as a warning line on the card. `available` → go on. The create can still be refused as a duplicate; then follow the error table.
+
 1. Gather: `target_domain`, `target_attribute`, `section_key`, the fields (attribute, type, label, required, picklist), and the layout. Ask for anything missing; never guess the storage binding. Propose a slug with the `dex-` prefix and confirm it.
 2. Build `args.data`: `slug`, `item_type: "data_extension"`, `name`, optional `description`, `area` (codes only, from step 1 or `list_published`), the complete `cfg_data` with `layout_schema_version: "2.0"` and one layout entity per field (`type: "field"`, unique ids). Never send `acl_required: true`, `id`, `parameters.id` or `_runtime`.
 3. Validate, only if the live tool lists `validate_schema` (otherwise go to step 4): `validate_schema` with `validate_schema_as: "create"` and the exact `create` args. Rejected → fix mechanical issues yourself; a fix that changes a value the user gave or what they asked for: show it and ask first; values you can't know: ask. Validate again; after 3 rounds, stop and report. Passed → step 4.

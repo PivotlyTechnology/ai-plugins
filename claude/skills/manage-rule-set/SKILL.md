@@ -305,6 +305,9 @@ No endpoint evaluates an expression before it is live, so check it yourself: bal
 2. Summarize `cfgData` in plain words: domain, scope, the topics it uses with rule counts ("Fields × 2, Forms × 1"), each rule's when · gives · mode · priority. Say that reads cannot show whether or which version is published (§1, §14.1). Offer the Portal link (P10).
 
 ### Build a rule set (topic-guided)
+
+**Slug check before create (S1).** Once the slug is chosen, and before `validate_schema` and the create Review card, call `pivotly_check_slug` with `{ "slug": "<slug>" }`. It is a read: no card, no approval. Slugs are unique across every config item type, and a deleted item keeps its slug, so a `get_by_slug` on this type alone is not enough. `taken` → name each holder (item type, name, deleted or not), propose a free slug and check it again; no create card. `unknown` → say which types could not be checked (`not_checked`) and add that as a warning line on the card. `available` → go on. The create can still be refused as a duplicate; then follow the error table.
+
 The Portal editor's order: P1 → P2 → P3 → P4 → P5 (with P6, P7) per chosen topic → P8. Each step is one segment of the lifecycle bar; each ⚠️ card is its own gate. Nothing is created before P1 and P2.
 
 #### P1 · Domain first (step: Domain)

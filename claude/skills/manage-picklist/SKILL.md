@@ -278,6 +278,9 @@ Read-only; writes nothing; needs no confirmation; crosses no stage. Run it only 
 **Find / inspect** (reads, no gate): `get_by_slug` (exact slug) → else `list` with `search` or `slugContains` → `get` by id. Show name, slug, source, options (`cfgData.source.values`), `enabled`, `area`, `aclRequired`, `version`. "What does the dropdown show now?" → `resolve`. "What was published?" → `list_published_values` and `list_publications`.
 
 **Create a picklist**
+
+**Slug check before create (S1).** Once the slug is chosen, and before `validate_schema` and the create Review card, call `pivotly_check_slug` with `{ "slug": "<slug>" }`. It is a read: no card, no approval. Slugs are unique across every config item type, and a deleted item keeps its slug, so a `get_by_slug` on this type alone is not enough. `taken` → name each holder (item type, name, deleted or not), propose a free slug and check it again; no create card. `unknown` → say which types could not be checked (`not_checked`) and add that as a warning line on the card. `available` → go on. The create can still be refused as a duplicate; then follow the error table.
+
 1. Collect: slug (suggest `pkl-…`), name, source type and its keys (options for `static`; `domain`/`view_slug` and attributes otherwise), optional description, `area` codes. `acl_required` stays `false`.
 2. Pre-check: slug pattern, unique static `value`s, no `source.type: ""`, `p_` parameter names, valid `op`s.
 3. Validate, only if the live tool lists `validate_schema` (otherwise step 4): `validate_schema_as: "create"` with the exact `create` args. Rejected → fix mechanical issues; ask before changing user values; validate again; 3 rounds max. Passed → step 4.

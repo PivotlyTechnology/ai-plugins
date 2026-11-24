@@ -265,8 +265,11 @@ For `delete_permanently`, `data` and `parameters` are optional, validated, then 
 2. Report name, slug, Is Active (`enabled`), Area codes, description, `cfgData` keys, and from `access` what the caller may do.
 
 ### Create a system
+
+**Slug check before create (S1).** Once the slug is chosen, and before `validate_schema` and the create Review card, call `pivotly_check_slug` with `{ "slug": "<slug>" }`. It is a read: no card, no approval. Slugs are unique across every config item type, and a deleted item keeps its slug, so a `get_by_slug` on this type alone is not enough. `taken` → name each holder (item type, name, deleted or not), propose a free slug and check it again; no create card. `unknown` → say which types could not be checked (`not_checked`) and add that as a warning line on the card. `available` → go on. The create can still be refused as a duplicate; then follow the error table.
+
 1. Collect: `slug` (must match `^[a-z][a-z0-9_-]{0,127}$`, no prefix needed), name, description, Is Active (default on), area codes (convert fa- slugs and say so), `cfg_data` (`{}` is enough). Ask for anything missing. Leave `acl_required` out.
-2. Optional check: `get_by_slug` on the slug; a hit means it's taken.
+2. Slug check (S1, above): `pivotly_check_slug` on the slug; `taken` → another slug, no card.
 3. ⚠️ Build `{ "operation": "create", "args": { "data": { … } } }` → Review card (render, then wait).
 4. On yes, call `create` with exactly that payload. Report `data.id`, `data.slug`, `data.version`. On error: report, propose a fix, new card. Never retry unasked.
 

@@ -222,6 +222,9 @@ Input: `{ "operation": "<op>", "validate_schema_as"?: "create" | "update", "args
 Reads return camelCase (`cfgData`, `aclRequired`, `fullPath`); saves send and return snake_case (`cfg_data`, `acl_required`, `full_path`). Errors: 404 `NOT_FOUND` `No viewable configuration item matches the request not found` (missing, or restricted and not viewable to the caller) → tell the user, check the slug/id. `get` with a non-UUID id → 500 `Internal server error`.
 
 ### `create` ⚠️ (§8.5)
+
+**Slug check before create (S1).** Once the slug is chosen, and before `validate_schema` and the create Review card, call `pivotly_check_slug` with `{ "slug": "<slug>" }`. It is a read: no card, no approval. Slugs are unique across every config item type, and a deleted item keeps its slug, so a `get_by_slug` on this type alone is not enough. `taken` → name each holder (item type, name, deleted or not), propose a free slug and check it again; no create card. `unknown` → say which types could not be checked (`not_checked`) and add that as a warning line on the card. `available` → go on. The create can still be refused as a duplicate; then follow the error table.
+
 - Required: `args.data` with `item_type: "script"`, `slug`, `cfg_data`. Saving never publishes. Not idempotent (same slug again → 409).
 - Returns 201, `data` = saved item (snake_case: `id`, `version: 1`, …); keep `data.id`.
 - Errors → action: 409 `23505` slug taken by a script, or 400 `22023` slug used by another type → ask for another slug. 409 `23514` slug breaks the pattern → fix (mechanical) or ask. 400 `FA_NOT_PUBLISHED` → ask for the right Functional Area code. 400 `ACL_MANAGE_GRANT_REQUIRED` → create with `acl_required` omitted/false, restrict later by `update`. `RUN_AS_USERNAME_*` / `RUN_AS_*` → ask for a valid service account. 403 `ACCESS_DENIED` `script.create is required to create this item` → report.

@@ -1,7 +1,10 @@
 {
-  "plugin_version": "0.1.65",
+  "plugin_version": "0.1.66",
   "plugin_id": "pivotly@pivotly",
-  "allowed_urls": [],
+  "allowed_urls": [
+    "https://dev.mcp.pivotly.com/mcp",
+    "https://app-jfbrennan-dev-mcp-server-cus-001.azurewebsites.net/mcp"
+  ],
   "pivotly_tools": [
     "admin_data-access-control",
     "admin_roles-permissions",
@@ -28,6 +31,7 @@
     "operation_files",
     "operation_process-engine",
     "operation_prompt",
+    "pivotly_check_slug",
     "pivotly_ping",
     "pivotly_server_info"
   ]

@@ -272,6 +272,9 @@ Input `{ operation, args }`; `operation` is required, `args` defaults to `{}`. R
 2. Report name, slug, code, parents, `enabled`, `version`, and whether it is live: look for its code in `list_published`. Flag a migrated area (G2).
 
 ### Create an area
+
+**Slug check before create (S1).** Once the slug is chosen, and before `validate_schema` and the create Review card, call `pivotly_check_slug` with `{ "slug": "<slug>" }`. It is a read: no card, no approval. Slugs are unique across every config item type, and a deleted item keeps its slug, so a `get_by_slug` on this type alone is not enough. `taken` → name each holder (item type, name, deleted or not), propose a free slug and check it again; no create card. `unknown` → say which types could not be checked (`not_checked`) and add that as a warning line on the card. `available` → go on. The create can still be refused as a duplicate; then follow the error table.
+
 1. Collect the name, the parents (codes; show which exist in `list_published`), and optional description, order and color. Propose the slug `fa-<lowercase-hyphenated name>` and code = slug without `fa-`.
 2. **G3:** ask the slug and code as their own question ("Slug `fa-payroll` and code `payroll` are permanent. Use them?"). Wait.
 3. `get_by_slug` with the slug. Found → show it and offer `update` instead (G4); stop here.
