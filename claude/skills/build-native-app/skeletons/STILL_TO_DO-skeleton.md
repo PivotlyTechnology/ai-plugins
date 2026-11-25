@@ -103,7 +103,7 @@ tenant role lets them see <name>'s records and run its reports and actions.*
 | Opening the app | `app.resolve` · `app.access` · `app.view` | open <App> |
 | Pages | `<page_slug>.view` … | <pages> |
 | Actions | `<page_slug>.<action>` … | <actions> |
-| Platform services | `picklist.resolve` · `data_view.execute` · `report.execute` · `folder.download` | <dropdowns, data views, reports> |
+| Platform services | `picklist.view` · `picklist.resolve` · `data_view.execute` · `report.execute` · `folder.download` | <dropdowns, data views, reports> |
 
 *For a role of <App> (scope `app` or `tenant`), the role editor offers only the permissions <App> lists; every
 permission above is on that list.*

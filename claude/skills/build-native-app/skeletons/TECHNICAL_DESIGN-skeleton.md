@@ -16,9 +16,9 @@ unmapped, or any line of the Implementation Checklist's **§5.1 (before the desi
 Its §5.2 lines (every reference published) are checked before the build, after Phase 0.
 
 **Sequence (strict):** authored **after** the gap analysis (pipeline step 3, so the reuse-vs-to-author map
-is real) and **before** the Implementation Checklist, which is *derived from this document once it is
-settled* — mapping complete and open Decisions resolved or deferred. Do not begin the checklist until this
-TD is settled and presented.
+is real), first in the design set and **before** the Implementation Checklist, which is *derived from this
+document* in the same pass (D-108): its §5 mapping is complete before the checklist is written, and its open
+Decisions are listed in the checklist's §5.1 and settled at the delivery gate's phase 3 (D-109).
 
 ---
 
@@ -133,8 +133,8 @@ and the domain's create or update access, Delete its claim and delete access (on
 claim: the write decides); Edit and Delete also need read access, a record to select, while New does not. Every check runs when the page loads; only the data access is enforced by the server.
 
 ## 8. Key flows (one worked example throughout)
-Trace the same concrete example through the app: a **CRUD flow** (list → search → create/edit → save) and a
-**report flow** (a data-view-backed page), page by page, in terms of the runtime helpers
+Trace the same concrete example through the app: a **CRUD flow** (list → search → create/edit → save) and,
+when the app has one, a **report flow** (a data-view-backed page), page by page, in terms of the runtime helpers
 (`coreDataRead` / `coreDataWrite` / `executeView` / `resolvePicklist`) — behaviour and data shape, **not**
 code.
 
@@ -153,7 +153,9 @@ inline choice is not permitted. If there are none, state "None."
 The explicit list of decisions/confirmations still needed before building — tag each **Decision** (a real
 choice with trade-offs) or **Confirm** (a platform fact to verify). Always include a Confirm that **every
 referenced view/picklist/domain slug is published** (validators are `within_config` only and won't catch a
-missing reference).
+missing reference). For an item still `[to-author]` it is checked before the build (the Implementation
+Checklist's §5.2, after Phase 0), not before the design approval: written here, never logged in the tracker
+(D-109).
 
 ## 12. Assumptions, dependencies & out-of-scope
 What is deferred, external dependencies, and platform assumptions (e.g. which storage location / folder,

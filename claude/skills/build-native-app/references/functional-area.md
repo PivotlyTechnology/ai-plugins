@@ -65,23 +65,24 @@ Once the area is published, every config item in the design set (new, extended a
 
 - **Where:** the item-level `area`, the `area` inside `cfg_data`, or both, kept equal (F42, D-102).
 - **Which tools:** a tool with no `area` field, or whose `area` items carry a pattern requiring `fa-`, takes none; a description that says "slugs" with no such pattern takes codes (A-24). The platform checks every config item's `area` against Functional Area codes (Core 00235, `fnc_cfg_item_save`), so a `fa-` pattern is the tool's fault and never a reason to send a slug (F42).
-- **Today (A-24):**
+- **Today (A-24, read 2026-11-25):**
 
   | The tool takes | Tools |
   |---|---|
   | Both places | domain, data view |
-  | The item-level `area` only | app, data extension, form, functional area, process, rule set, workflow |
-  | `fa-` slugs only | app page: pages wait until the app-page tool takes codes (F17) |
-  | None | action, picklist, report, script, prompt, event rule, template, system, connection |
+  | The item-level `area` only | app, app page, data extension, event rule, form, functional area, picklist, process, prompt, rule set, script, system, template, workflow |
+  | None | action, report, connection |
+
+  When a live tool's description differs from this list, the live tool decides (F42, D-109).
 
 - **A legacy `cfg_data.area` string** becomes a list holding it and the code (F42). The item-level `area` holds codes only, so a legacy `cfg_data.area` value that is not a published area code stays in `cfg_data.area` only. "Kept equal" covers the codes: Core refuses anything else in the item-level `area` with `FA_NOT_PUBLISHED` and writes nothing (F42, D-102).
 - **Added, never replacing:** the code is added to the item's list. The one exception: a save of an item that still holds a code no longer published drops that code, shown on the card. An update or delete that does not send `area` re-checks the stored codes and fails whole (400, `FA_NOT_PUBLISHED`, nothing written) on one no longer published; sending `area` without that code gets past it (`app.md` §6.1).
 - **Never repeated:** an item that already carries the code is not saved for it.
-- **When:** a new or extended item gets it in its Phase-0 save; a reused item that needs nothing else gets one area-only update in Phase 0, on the plan like any other call (F14); the app gets it with its Step 9 save, in every place the app tool takes an `area` (today only its item-level `area`, F17).
+- **When:** a new or extended item gets it in its Phase-0 save; a reused item that needs nothing else gets one area-only update in Phase 0, on the plan like any other call (F14); the app gets it with its Step 9 save, in every place the app tool takes an `area` (today only its item-level `area`, F17), and each page with its own Step 9 save, in the item-level `area` the app-page tool takes (F17, D-109).
 - **Republish:** a domain or data view whose area changed is published again right after, since its area grants are cached at publish (`data-access-control.md` §1.2, D-85). Before its area-only update, its saved draft is compared with its published version; when they differ, the item is skipped and listed for the user, since publishing would release someone else's changes (F42).
 - **Waiting for its tool:** an item whose tool cannot carry the code is not tagged and is listed in LLD-4 §8 as waiting for its tool.
 - **`FA_NOT_PUBLISHED`:** a save refused with it is not retried with the slug: stop and show it (F17).
 
 ## The records
 
-LLD-4 §8 "Functional Area" (in index.html mode the intake record's "1. App", where a line is added when it changes and never one edited, F26) holds the area line (name, code, state) and the per-item list: tagged, already tagged, waiting for its tool, skipped with a different draft. The app kit carries it (in index.html mode the record kit, which holds the intake record, F16), so a later session or amend reads it at F19 step 0. An amend tags its new items with the app's code and checks each reused one as "Tagging" says (F19, F42).
+LLD-4 §8 "Functional Area" (in index.html mode the intake record's "1. App", where a line is added when it changes and never one edited, F26) holds the area line (name, code, state) and the per-item list: to tag at its Phase-0 / Step 9 save, until that save succeeds; tagged, already tagged, waiting for its tool, skipped with a different draft, not tagged (area not set) (D-110, D-111). The app kit carries it (in index.html mode the record kit, which holds the intake record, F16), so a later session or amend reads it at F19 step 0. An amend tags its new items with the app's code and checks each reused one as "Tagging" says (F19, F42).

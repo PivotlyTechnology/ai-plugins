@@ -665,6 +665,8 @@ HANDLERS = {"pack": cmd_pack, "pack-record": cmd_pack_record, "verify": cmd_veri
 
 
 def main():
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8")  # a cp1252 console garbles the · and § in the output (D-109)
     a = parse_args()
     HANDLERS[a.cmd](a)
 

@@ -182,7 +182,7 @@ Opening a form and saving it are checked apart, from what the app and page resol
 
 | Field | Values |
 |---|---|
-| `kind` | `page` (its own detail page, named in `page`, F31), `modal` or `inline` |
+| `kind` | `page` (its own detail page, named in `page`, F31), `modal` (the stock `RecordCrud` New / Edit dialog among them, D-109) or `inline` |
 | `modes` | `create`, `edit` or both |
 | `name` | lowercase letters, digits, `-` or `_`, starting with a letter or digit, unique on its page; no two forms of the app may produce the same code. `check_surface.py` checks it, comparing this app's pages only (it cannot see other apps' pages, though page slugs are unique across the platform) |
 

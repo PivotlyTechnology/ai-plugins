@@ -42,10 +42,15 @@ Read `manage-files`' `references/transfer.md` before an upload or a download; it
   `sha256` as measured, no `file_category`, no tags. Read `v<N>/` with `get_item` just before `request_upload` and
   send its own `storageLocation` (`manage-files`' P1).
 - **The Review card** is `manage-files`' upload card (F3): its JSON panel holds the complete args (the `request_upload` args), the target `v<N>/` folder in
-  its visible part, the file's size and SHA-256, never its content, the command, a header or a token (D-07). One yes
+  its visible part, the file's size and SHA-256, and the command as `manage-files` builds it (the verifier file's path
+  included, the link's secret never shown), never the file's content, the verifier's value, a token,
+  or a header outside that command (D-07, D-110, D-111). One yes
   covers its command, `commit_upload` and the commit's retries, and the re-request of a link that expired before its
   command ran (F3).
-- **The command** runs once, in the shell that holds the working folder, never on a copy moved elsewhere.
+- **The command** runs once, in the shell that holds the working folder, never on a copy moved elsewhere. That shell
+  also writes the link's one-time verifier file, never printed, as the live tool's `request_upload` asks
+  (`link_challenge`, as `transfer.md` section 3 step 4 and `manage-files`' `references/link-verifier.md` say; the live
+  tool decides where they differ, F16, D-109, D-110, D-111).
 - **The commit:** `commit_upload` only after the command answers `201` (state `staged`), before `commit_by`; then
   `upload_status` polled while `committing`, until `completed` or `failed`. The commit's retries are those
   `transfer.md` section 5 allows (after `NOT_STAGED` once the command answered `201`; after `staged` again with
@@ -65,10 +70,11 @@ F16's outcomes (a)–(f) and the other refusals:
 |---|---|
 | (a) `FILE_TRANSFER_NOT_ENABLED`, or `FILE_TOO_LARGE` (name the limit its message gives) | The manual step, into the same `v<N>/`. |
 | (b) A 403 in any of its forms: on the `get_item` read, an `upstream_status: 403` on `request_upload`'s read of the folder, `NO_WRITE_ACCESS`, a `PORTAL_REJECTED` 403; told apart by its body as `folders.md` says | The F5 blocker (`folders.md`, "Permissions and a refused files call"), never the manual step. |
+| A `VERIFIER_INVALID` 403 from the command (not (b): the verifier file was missing or not this link's, `transfer.md`, section 6) | Never the F5 blocker: nothing more runs for that link; its verifier folder is deleted, a new verifier is made in a new folder and a new `request_upload` gets its own card, since the command changed (`manage-files`' `references/link-verifier.md` rule 7), D-110, D-111. A second `VERIFIER_INVALID` for the same file → the choice (see "The choice after a failed transfer" below, D-111). |
 | (c) `TRANSFERS_BUSY` or `STAGING_FULL` (the server is at capacity) | The choice (see "The choice after a failed transfer" below). |
-| (d) A link whose `expires_at` passed before its command ran | Requested again with the same values, no question; a new card only when something changed (`transfer.md`, section 3 step 7). |
+| (d) A link whose `expires_at` passed before its command ran (a link lasts only minutes, so after the card's yes this is the usual path, not a fault, D-109) | Requested again with the same values and a new verifier, no question; a new card only when something other than `ticket_id` and `upload_url` changed (`transfer.md`, section 3 step 8, D-110). |
 | (e) A command with no HTTP status (curl 6, 7, 28 or 35, `transfer.md`, section 5) | The manual step, into the same `v<N>/`, and no further link is requested in this conversation: every later upload takes the manual step and every later download the Portal link. |
-| (f) A link that ended without `completed`, outside the commit's retries (an HTTP error from the command, `commit_by` passed, `upload_status` `failed`, a `PORTAL_REJECTED` 409) | First list `v<N>/` and run the landing check: a pass means it landed (record it, nothing uploaded again); an `index.html` that fails it → the wrong-file case (`v<N+1>/`); no `index.html` → "nothing landed" → the choice. |
+| (f) A link that ended without `completed`, outside the commit's retries (an HTTP error from the command other than `VERIFIER_INVALID`, `commit_by` passed, `upload_status` `failed`, a `PORTAL_REJECTED` 409) | First list `v<N>/` and run the landing check: a pass means it landed (record it, nothing uploaded again); an `index.html` that fails it → the wrong-file case (`v<N+1>/`); no `index.html` → "nothing landed" → the choice. |
 | `LOCATION_MISMATCH` | `get_item` again and one more request with its `storageLocation`. |
 | Any other refusal of `request_upload` | Shown in plain words, no card, no retry; ask the user. |
 
@@ -115,7 +121,7 @@ When it fails, say what is wrong.
 |---|---|
 | Nothing landed | For a transfer, the choice above ("Try a new link" or "Upload by hand"); for the manual step, its steps again; either way into the same `v<N>/`. |
 | A wrong file landed (wrong, partial or renamed; a 409 whose `index.html` fails the check) | Leave that folder as it is and use `v<N+1>/` (its own card), uploaded the same way. |
-| A 403 (on creating `v<N>/` or on the upload) | Never "nothing landed" and never a reason to switch paths: the F5 blocker. One repeat of the refused call once the user says the grant is in place (for the upload, a new `request_upload` with its own card), which is not a retry. |
+| A 403 (any form in (b), on creating `v<N>/` or on the upload) | Never "nothing landed" and never a reason to switch paths: the F5 blocker. One repeat of the refused call once the user says the grant is in place (for the upload, a new `request_upload` with its own card), which is not a retry. A 403 from the command is not one of them: `VERIFIER_INVALID` as below, any other is outcome (f) (D-113); a `VERIFIER_INVALID` 403 from the command is not this either: its verifier folder is deleted, a new verifier is made in a new folder and a new `request_upload` gets its own card, since the command changed (`manage-files`' `references/link-verifier.md` rule 7); a second one for the same file → the choice (D-110, D-111). |
 
 - Never `keep_both`, even when `manage-files` offers it after a 409: it saves `index (1).html`, which is never served
   (C-11, §2.2 check 4); never overwrite.
@@ -192,7 +198,7 @@ When it fails, say what is wrong.
 
 | Case | What happens |
 |---|---|
-| Nothing landed | The choice after a failed transfer, or the manual step's steps again, into the same `v<N>/` (a 403 is the F5 blocker). |
+| Nothing landed | The choice after a failed transfer, or the manual step's steps again, into the same `v<N>/` (a 403 in one of F16 (b)'s forms is never this case but the F5 blocker; a `VERIFIER_INVALID` 403 means a new verifier and a new link, and a second one for the same file the choice, as F16 says, D-111, D-112, D-113). |
 | A wrong file, a size that differs or a `(n)` copy | The user removes every wrong `<app_slug>-kit` file and every `(n)` copy in the Files screen (on a replacement, the old kit too), so the folder holds no kit; then the kit is uploaded again. |
 | Not stored ("Don't store the kit", or too large) | Record "not stored" as that kit's LLD-4 line, say that a later change then needs the user's copies (F19 step 0), and go on (F16). For a kit packed again and not stored: the older kit left in the folder is now out of date; say so. |
 

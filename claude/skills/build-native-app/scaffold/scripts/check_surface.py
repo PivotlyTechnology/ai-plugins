@@ -341,6 +341,8 @@ def check_permission_codes(app, pages, app_claims, result):
 
 
 def main(argv):
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8")  # a cp1252 console garbles the · and § in the output (D-109)
     if len(argv) < 3:
         print(USAGE)
         return 2

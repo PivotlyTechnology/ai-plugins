@@ -2,8 +2,9 @@
 
 Read for any change after Step 4 starts (in index.html mode only once the app is saved: before that,
 `intake.md`, D-40) and for every troubleshooting fix that changes the app (F19, K-06). There is no fast path;
-a package fix is a short amend, not a skipped one. Wherever this file lists the steps, each is named by its
-command.
+a package fix is a short amend, not a skipped one.
+A slip in an approved document that changes nothing the user approved (a shape the scaffold needs, a typo, a value format the reference names) is not a change: it is a mechanical tracker item, fixed in place, logged and closed with `issues.py`, and named in the next message to the user. (F19, D-109)
+Wherever this file lists the steps, each is named by its command.
 
 ## Restore first, then ask for the changes
 
@@ -46,7 +47,7 @@ In F19 step 4's order:
 3. Update the affected documents keystone-first and derive the code change in the same pass. A page the delta
    adds gets the P16 slug check before the documents use its slug (as `intake.md`, "The slug rule" says: a
    slug found, disabled or not, is taken).
-4. Changes made outside the skill, found at step 0, are part of this delta: update the design documents and LLD-4 from their live values, keystone-first. The amend's kind follows from all its changes together: names, descriptions, menu values (`label`, `display_order`) or the app's `permission_codes`, `area`, `multi_tenant` or `offline` (F17, F42, F44, D-83, D-84, D-95, D-96) only make a manifests-only amend; claims, a page added or removed, a page's `show_in_menu` (a page turned into a detail page or back, F31), or a page's `data[]`, `actions[]` or route `path` make the full amend, so `surface.json`, the page registry (`src/pages/index.js`), `src/pivotly/pageFields.json` (from LLD-1, for a page `GenericPage` renders) and `preview.js` follow (D-48).
+4. Changes made outside the skill, found at step 0, are part of this delta: update the design documents and LLD-4 from their live values, keystone-first. The amend's kind follows from all its changes together: names, descriptions, menu values (`label`, `display_order`) or the app's `permission_codes`, `multi_tenant` or `offline`, or the `area` of the app or a page (F17, F42, F44, D-83, D-84, D-95, D-96, D-110) only make a manifests-only amend; claims, a page added or removed, a page's `show_in_menu` (a page turned into a detail page or back, F31), or a page's `data[]`, `actions[]` or route `path` make the full amend, so `surface.json`, the page registry (`src/pages/index.js`), `src/pivotly/pageFields.json` (from LLD-1, for a page `GenericPage` renders) and `preview.js` follow (D-48).
 5. Add the amend item: `python3 <skill>/scripts/issues.py add --class amend --source amend --title "<the change>"`
    (it stays open; `gate` and `phase0` ignore it).
 6. After the amend item is added, write its dated line in LLD-4's "Change log" as for a package fix: the date, "amend", the cause, what changes (naming each change made outside the skill that it takes in), the target `v<N>/` folder or "path stays", and the item's id (D-33). A re-opened batch adds neither again: its changes go in the follow-up line ("Batching" above, F19 step 3).
@@ -124,15 +125,16 @@ D-26):
 9. The new kit last (D-81), then fresh copies (F22).
 
 **A manifests-only amend** changes only names, descriptions, menu values or the app's `permission_codes`,
-`area`, `multi_tenant` or `offline`, and nothing under `<src>` but `preview.js`, updated to
+`multi_tenant` or `offline`, or the `area` of the app or a page, and nothing under `<src>` but `preview.js`, updated to
 preview the change (F19). It skips the build, `verify` and the upload (`runtime_package.path` stays) and
 still runs every `check_delta.py` step, for a live app `--republish-gate` before the app update; with them the
 preview, `check_surface.py` on the updated manifest files,
 the manifest updates, the republish, the app's link and the acceptance run (F18, D-102),
 ending with the acceptance run, the amend item closed, then the fresh kit (`upload.md`, "The
-app kit", D-44). A change of only `permission_codes`, `area` or `multi_tenant` needs no
+app kit", D-44). A change of only `permission_codes`, `multi_tenant` or an `area` needs no
 republish, no app's link and no acceptance run (the role screens read the saved draft and publish copies neither `area` nor
-`multi_tenant`, `app.md` §6.8): the item is closed after the app update. A change of `offline` needs the
+`multi_tenant`, `app.md` §6.8, and a page publish copies no `area` either, `app-page.md` §9, D-110): the item is closed
+after the app or page update. A change of `offline` needs the
 republish, since the Portal reads the published value, but no rebuild (`app.md` §6.8, D-95). A live
 `multi_tenant: true` is always resent, since an absent key counts as `false` (`app.md` §6.2, §8.5, D-96).
 

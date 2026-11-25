@@ -43,7 +43,7 @@ and each failure is fixed or is a known **Needs manual fix** item in §7.
   `javascript:` link in the markup) with why and the user's decision, or "none"; then always the line "Raw-HTML
   use is not checked: a built file cannot be checked for it." A corrected file gets its own line.
 - **Functional Area** (F42), settled after the Step 3 checks and before the Phase-0 fixes: <name> · code
-  `<code>` · state `set` / `skipped` / `waiting for the administrator`, and per item its tag (tagged / already
+  `<code>` · state `set` / `skipped` / `waiting for the administrator`, and per item its tag (to tag at its <Phase-0 / Step 9> save, until that save succeeds / tagged / already
   tagged / waiting for its tool / skipped: its draft differs from its published version (listed for the user) /
   not tagged). Add a line when it changes; never edit one.
 - **Slug the file sends** as `X-App-Slug`, read at Step 1 before the folder step: the injected `appSlug`, the

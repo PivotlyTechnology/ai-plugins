@@ -21,7 +21,7 @@ follow them there (F17). In the build modes the manifests are the files Step 7 w
 | `multi_tenant` | `true` when the app uses a multi-tenant domain (F7): the Portal's role screens read the saved app's value to offer tenant roles for it (F40, `app.md` §6.5.2); it takes effect at the save and is not published (`app.md` §6.8). A live `multi_tenant: true` is carried over on every update, even once the app uses no multi-tenant domain: an update replaces the whole `cfg_data` (`app.md` §8.5) and an absent key counts as `false` (`app.md` §6.2), while a tenant role may still rely on it. Never set back to `false`; say so when an amend removes the app's last multi-tenant domain. Left out only when neither the design nor the live app has it (F17, D-95, D-96). |
 | `security.permission_codes` | Always sent and never empty, with each gated form's `<page_slug>-<form>-form.create` / `.edit` code (F17, D-83, D-100). |
 | `runtime_package` | `path` is the UUID of the `v<N>/` folder the file was uploaded into, `entry_file` `index.html` (F6, D-04, `app.md` §6.3). Always written `runtime_package.path`, never a bare `path`: `pages[].path` is the page's route (`app.md` §6.6). A `path` that is not a UUID fails the entry page with 500, another folder's id (the base folder's, say) with 404 `Entry file not found` (§2.2 check 4). |
-| `area` | The app save carries the app's Functional Area code in every place the app tool takes an `area` (today only its item-level `area`, F17, F42 point 7, D-102); a page save carries it only once the app-page tool accepts codes (F17, D-84). |
+| `area` | The app save carries the app's Functional Area code in every place the app tool takes an `area` (today only its item-level `area`, F17, F42 point 7, D-102); a page save carries it too, in the item-level `area` the app-page tool takes, as F42 point 7 says (F17, D-84, D-109). |
 
 **`security.permission_codes`** (F17). Always sent and never empty: the app tool refuses a save whose `claims`
 has entries without it, and this skill always sends it, although the platform itself does not require the
@@ -29,7 +29,8 @@ field (`app.md` §6.5.1). Build it as `manage-app` builds it (one `{ code, objec
 code with a plain description), from every code people need to use the app, each once: `app.resolve`,
 `app.access`, `app.view`; every page's `required_claims`; every action's claim; every claim a shell read
 declares; and the permission each call the pages make requires (for example `data_view.execute`,
-`report.execute`, `folder.download`, `picklist.resolve`; for each process-engine action `action.execute` or
+`report.execute`, `folder.download`, `picklist.view` for a static picklist's values (D-109),
+`picklist.resolve`; for each process-engine action `action.execute` or
 `simulator.execute` and the action's own permissions; `simulator.resolve` or `simulator.view` when a page
 resolves a process). A page that runs a report needs `report.execute` and, for its PDF download,
 `folder.download`; the `read` grant on the shared "Report Outputs" folder is a folder grant, not a code
@@ -149,6 +150,7 @@ included role: resolve counts neither (`app.md` §6.5.2, F40, D-85).
 | Each action they use | the action's claim (`app-page.md` §10.1) |
 | Each form they open | a gated form's `<page_slug>-<form>-form.create` / `.edit` code; for a form page, its `<page_slug>.view` (F40, D-100) |
 | Each call the pages make | the permission the §10 intro table names for it, as `endpoints.md` lists it |
+| A static picklist | `picklist.view` for its values (§10.22) and `picklist.resolve` for the resolve that follows an empty or failed read (F18, D-109) |
 | A dynamic picklist | `picklist.resolve` (`picklist.md` §3) |
 | Core Data reads and writes | no permission: data access rules decide instead (§10.3, §10.4) |
 | A page that runs a report | `report.execute`; for the PDF download also `folder.download` and a `read` grant on the shared "Report Outputs" folder (F18, F30) |

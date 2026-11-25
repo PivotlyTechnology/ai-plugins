@@ -191,6 +191,8 @@ def report(errors, present, notes):
 
 
 def main():
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8")  # a cp1252 console garbles the · and § in the output (D-109)
     args = [a for a in sys.argv[1:] if a != "--port"]
     port = len(args) != len(sys.argv) - 1
     if len(args) != 1:

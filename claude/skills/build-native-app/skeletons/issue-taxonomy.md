@@ -24,10 +24,21 @@ amend ends.
 
 ## Mechanical — fix directly, do not ask
 
+**Document checks** (each close-out round, on the written documents):
+
 - An enum value or column that disagrees with the LLD-0 keystone → fix the component to match the keystone (the keystone wins).
 - **Reuse-matching recorded** — every domain/view/picklist reuse-vs-create decision is confirmed by SCHEMA (attributes/columns/source the app needs), not name/meaning alone, and recorded in LLD-1 as `reused <slug>` or `new <slug>` with a one-line rationale. Flag any item bound on name similarity without a schema-fit check or without a recorded decision.
 - **Gap-analysis publication state** — no referenced domain/view/picklist is marked `[existing]` unless it resolves in the PUBLISHED read (not just `list`/`get_by_slug`). An `exists-but-unpublished` item is a Phase-0 publish gap, flagged like a missing item.
 - **Reuse is user-confirmed (not assumed)** — every related-looking domain/view/picklist is treated as a `[to-confirm]` candidate and the USER confirms, per item, both relatedness and reuse/extend/new intent before it's marked `[existing]`. Unconfirmed candidates block step-4 approval. Flag any assumed reuse, a reuse not settled through F8's summary ('apply all', 'all new' or 'one at a time'), or silent author-new on an obvious-looking match.
+- **LLD-1 completeness** — a domain missing its full attribute table, a data_view missing its `direct_sql`/builder spec, or a picklist row missing its static `values` OR its dynamic source binding → author the missing detail into LLD-1 (§2/§4/§3). LLD-1 must be fully buildable, not a prose summary.
+- Wrong file-number band, wrong naming prefix, or a broken/renamed cross-reference → correct it.
+- A contract restated inconsistently across two documents → align them to the LLD-0 wording.
+- A contract a component clearly needs that is simply absent from LLD-0, with only one correct shape → add it to LLD-0 and propagate.
+- Malformed JSON examples, a typo, a stale reference to a superseded doc → fix.
+
+**Pipeline checks** (checked where each happens: Steps 1–3 before the design set, delivery and approval at the
+delivery gate, the upload at Step 8; not re-read in a design close-out round, D-109):
+
 - **Folder picker is tree-like & level-by-level** — folders shown one level at a time with a breadcrumb (the widget, else the numbered table, F5), current level only, and the pipeline waits at each level. Flag an inline dump, a pre-picked/"recommended" destination presented as decided, skipping levels, or inferring the folder from naming.
 - **Runtime-package destination confirmed pre-gate** — storage location + destination folder are explicitly USER-CONFIRMED before the 14-document gate begins (never assumed, never deferred to build time, no pre-named/pre-created folder). The base `runtime_package.path` feeds LLD-4/LLD-2; only the `v<N>` subfolder is resolved later at upload. Flag any assumed/deferred folder or a gate started without a confirmed destination.
 - **Upload versioning & ownership** — an upload into a folder with an existing `index.html` versions by folder (`v<N>/`, repoint path, re-save/republish if live), never overwrites; ownership read from the folder's `info.native_app` tag (set on every folder the skill creates): ours→auto / different-app→warn+confirm / untagged folder holding an `index.html`→confirm. Flag any overwrite, any missing ownership check, or a foreign-folder upload without confirmation.
@@ -35,11 +46,6 @@ amend ends.
 - **Delivery-verified gate (present → confirm receipt → approve)** — the 14-doc set is presented in its OWN turn (no approval prompt), the user confirms the files actually rendered/opened, and ONLY THEN is approval sought (referencing docs the user confirmed seeing). A successful delivery call is not receipt. Flag any approval/"shall I proceed?" prompt issued before confirmed delivery, any same-turn present+approve, or any advance after a failed/declined presentation.
 - **Human-approval checkpoint honored** — after presenting the 14-document set, the pipeline STOPPED and waited for the USER's explicit approval in a separate message before generating any frontend code. Flag any same-turn continuation, self-approval, or "asked then proceeded without waiting."
 - **Docset presentation completeness** — all 14 deliverables (`01_…`–`14_…`, decks `03`/`06` included) + `pivotly-open-issues.md` exist, are non-empty, and the decks validate, AND every one is in the delivered set. Auto-flag if the presented set ≠ the manifest (run `scripts/check_docset.py`).
-- **LLD-1 completeness** — a domain missing its full attribute table, a data_view missing its `direct_sql`/builder spec, or a picklist row missing its static `values` OR its dynamic source binding → author the missing detail into LLD-1 (§2/§4/§3). LLD-1 must be fully buildable, not a prose summary.
-- Wrong file-number band, wrong naming prefix, or a broken/renamed cross-reference → correct it.
-- A contract restated inconsistently across two documents → align them to the LLD-0 wording.
-- A contract a component clearly needs that is simply absent from LLD-0, with only one correct shape → add it to LLD-0 and propagate.
-- Malformed JSON examples, a typo, a stale reference to a superseded doc → fix.
 
 ## Recommendation examples — apply if confidence > 90%, record for review
 
@@ -66,7 +72,7 @@ the set. Never run it after each LLD while the others are still being written.
 ## The iteration rule
 
 1. Run the passes / reconciliation; collect all findings.
-2. Fix every **mechanical** finding, and **apply every high-confidence (> 90%) recommendation** — keystone first, then propagate to all completed LLDs and to documents 12–14 that cite them; re-run the verify gate on any touched document. Record each applied recommendation in the tracker.
+2. Fix every **mechanical** finding, and **apply every high-confidence (> 90%) recommendation** — keystone first, then propagate to all completed LLDs and to documents 12–14 that cite them; re-run the passes on any touched document and `check_docset.py` (D-109). Record each applied recommendation in the tracker.
 3. **Re-run** — a fix or an applied recommendation can surface new findings.
 4. Repeat 1–3 until nothing mechanical and no high-confidence recommendation remains.
 5. Log each remaining **judgment** item in the tracker as a `decision` with its recommended default (finding · why it needs a human · your recommended default). Don't ask the user about them while the documents are being written: the delivery gate goes through them together, after the documents are delivered (`references/design-gate.md`, "The delivery gate"). In an amend, they go through with the user before the delta is presented (`references/amend.md`).

@@ -43,7 +43,7 @@ For **each** action, in order, a fixed structure:
 - **Response** — the real enveloped shape returned (row count, key fields, or the written id).
 - **Result** — the resulting UI state and data state.
 
-Cover, at minimum: a **read/list** (paginated), a **create** and an **edit** (`coreDataWrite` targeting a
+Cover each of these the app has (one it lacks is named as not applicable, D-109): a **read/list** (paginated), a **create** and an **edit** (`coreDataWrite` targeting a
 domain via `core_record_id`), a **choice field** resolving a picklist, and a **report/aggregation** via a
 data_view read with `useView(slug, params, { aggregation: true })`. Include one **failure/edge** step (a validation reject or an empty result)
 and show the graceful handling.

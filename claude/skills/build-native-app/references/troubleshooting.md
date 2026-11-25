@@ -122,7 +122,7 @@ Checks 3, 4 and 5 (the package checks) run before the access check (check 6): fi
 | `kit.py pack` exits 1: `DOCSET INCOMPLETE — the kit was not written` | the design set is incomplete | complete the design set (F11), then pack again |
 | `kit.py unpack` exits 1: `--into … is not empty`, or verify's failures | the target folder holds files, or the kit fails verify | pass a new or empty folder; for verify's failures, as above |
 | `kit.py pack`, `verify` or `unpack` exits 2 | a usage error or a path outside the working folder | correct the call (F27) |
-| the kit's landing check fails: nothing landed | the upload did not happen (a 403 is the F5 blocker, never this case) | as F16 says for a failed upload, into the same `v<N>/` |
+| the kit's landing check fails: nothing landed | the upload did not happen (a 403 in one of F16 (b)'s forms is never this case but the F5 blocker; a `VERIFIER_INVALID` 403 means a new verifier and a new link, and a second one for the same file the choice, as F16 says, D-111, D-112, D-113) | as F16 says for a failed upload, into the same `v<N>/` |
 | the kit's landing check fails: a `<app_slug>-kit (1).zip` or other `(n)` copy beside it, a size that differs from the packed file, or on a replacement the old kit's `id` | a second copy or a wrong file; on a replacement, the removal step was skipped, so the Portal refused the upload | the user removes every wrong `<app_slug>-kit` file and every `(n)` copy in the Files screen (on a replacement, the old kit too), so the folder holds no kit (the skill never deletes or overwrites), then the kit is uploaded again, as F16 says (D-43, D-75) |
 
 ## Reports

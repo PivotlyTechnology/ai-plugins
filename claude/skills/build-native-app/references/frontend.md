@@ -398,8 +398,9 @@ VITE_PIVOTLY_API_BASE="https://<host>/<prefix>/api" VITE_PIVOTLY_APP_SLUG="<app_
 Set the bracketed tenant, without the brackets, exactly as LLD-2 §6a records it, omitted when it records none. The build and `verify` fail when `multi_tenant_domains` is listed and no tenant is set, and while the retired `VITE_PIVOTLY_TENANT_ID` is set.
 
 It builds the single `dist/index.html` and runs `scripts/verify.mjs`: the static checks P15 lists, then a render
-walk in a browser. If no browser is found, install one (`npx playwright install chromium`) or set
-`PLAYWRIGHT_CHROMIUM_EXECUTABLE` (or `CHROME_PATH`) to an installed Chrome or Edge, and run it again. Only if
+walk in a browser. If no browser is found, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` (or `CHROME_PATH`) to an installed
+Chrome or Edge (a Windows host usually has Edge), or install one (`npx playwright install chromium`), and run it
+again (F15, D-109). Only if
 neither is possible, run without `VERIFY_REQUIRE_BROWSER=1`: the walk is then skipped, which is not a pass; tell the
 user the runtime check did not run and ask before uploading that build (F15). Generated source never assembles a
 full HTML document as a string (use DOM APIs, F15).

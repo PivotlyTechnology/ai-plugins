@@ -5,10 +5,10 @@ approved Technical Design into an **ordered, gated build backlog** and is the si
 **open items** — the native-app analog of the pipeline's Phase-0 checklist and open-issues tracker. It
 consumes the Technical Design (esp. its **§5 Data & capability mapping** and **§10 Exceptions**).
 
-**Sequence (strict):** author this **only after the Technical Design is settled** — its §5 mapping complete
-and its open Decisions resolved or deferred. The checklist is strictly **downstream** of the TD (it is
-*derived* from it), never written alongside it. This mirrors the pipeline rule that the Build & Sequencing
-Plan is authored last, once the design it plans is fixed.
+**Sequence (strict):** written in the same pass as the rest of the design set, after the Technical Design,
+with the TD's §5 mapping complete (D-108). The checklist is strictly **downstream** of the TD (it is
+*derived* from it): the TD's open Decisions are listed in §5.1 below as the tracker's open `decision` items
+and settled at the delivery gate's phase 3, and a change to the TD is carried here (D-109).
 
 **How to use:** substitute `<App>`. Check items off as you go. **A gate line left unresolved is a HARD
 STOP** — do not advance past its phase. Every build item traces back to a TD section and a mapping row.
@@ -42,14 +42,15 @@ upload → **Phase 8** save → **Phase 9** publish. Each later phase lists its 
 ## 5. ⛔ Gates  *(HARD STOP — do not pass a gate while any of its lines is unresolved)*
 
 ### 5.1 Before the design approval
-Every open item from the TD gathered into one list, each tagged **Decision** or **Confirm** (they are the
+Every open item from the TD (except §11's Confirm that every `[to-author]` slug is published, checked in §5.2)
+gathered into one list, each tagged **Decision** or **Confirm** (they are the
 tracker's open `decision` / `confirm` items: `issues.py phase0`), PLUS these mandatory lines:
 - [ ] Every dropdown/select/choice field is bound to a **picklist** (slug: ______, `[existing]` and published, or `[to-author]` in §3), OR listed under **Exceptions** in the TD with a reason.
 - [ ] Every aggregated / grouped / charted dataset is backed by a **data_view** (slug: ______, `[existing]` and published, or `[to-author]` in §3), OR listed under **Exceptions** in the TD with a reason.
 - [ ] No aggregation is computed in app code and no option set is hardcoded, except entries listed under **Exceptions** in the TD.
 - [ ] **Every row in the TD's §5 Data & capability mapping is mapped** (no unmapped row).
 - [ ] `runtime_package` resolved as far as the design can: `package_type`, `file_storage_location_slug`, the base folder's **id**, `entry_file`. The `v<N>/` folder whose id becomes `path` is created at upload (§8).
-- [ ] Every open **Decision** in the TD is resolved (or explicitly deferred with a note); every **Confirm** is checked.
+- [ ] Every open **Decision** in the TD is resolved (or explicitly deferred with a note); every **Confirm** is checked, except the `[to-author]` slugs' published Confirm, checked in §5.2.
 - [ ] **Who uses the app** is settled (FD §8, LLD-4 §7): each group, its pages and actions, and its `app` role (and, when the app uses a multi-tenant domain, its `tenant` role beside it) with scope, app or tenant, and assignment; no `*.*` or other wildcard claim (F40).
 - [ ] **Data access per role** is derived (LLD-1 §9): every data set the role's pages read or write has its grant, at Data Set level only (never Global); identical roles share one data group (F40).
 - [ ] Every script's **settings, secrets and connections** are recorded in LLD-1 §5 (each secret allowed for its script; designed setting names prefixed with the app); a missing or inactive connection is decided (F7).
@@ -66,7 +67,9 @@ wiring (`coreDataRead` / `executeView` / `coreDataWrite`); field option sources 
 (`picklist` → `fk` → inline `options`); claim gating on the resolved `claims`/`data_access`; for a page
 `GenericPage` renders, its field specs written from LLD-1 into `src/pivotly/pageFields.json` (D-49), a dynamic
 picklist with `"dynamic": true` and its `source` from Phase 0 (`type`; for `domain_query` also `domain`,
-`value_attribute`, `label_attribute`), D-63, and its `detailPage` / `formPage` (D-58); its sample rows in
+`value_attribute`, `label_attribute`), D-63, and its `detailPage` / `formPage` (D-58); each field
+`{ "name", "label", "type", "required" }` plus, when it has one, `"picklist": { "slug": "<picklist slug>" }` (an
+object, never a bare slug), `options`, `fk` or `input` / `format` (`frontend.md`, `pageFields.json`, D-109); its sample rows in
 `src/pivotly/preview.js`, and for a detail page its sample `params`.
 
 ## 7. Build & verify gate
@@ -78,6 +81,7 @@ picklist with `"dynamic": true` and its `source` from Phase 0 (`type`; for `doma
 ## 8. Upload / save / publish gates  *(each confirmation-gated; save and publish are separate decisions)*
 - [ ] Check the target folder for an existing `index.html`; on conflict, STOP and ask (version it, or resolve in the platform first) — never auto-overwrite.
 - [ ] Upload **only** `dist/index.html` into a new `v<N>/` folder through `manage-files`' transfer upload, or the manual step (**Action required**, with the Portal folder link to `v<N>/`) when the transfer is refused or not possible (F16); then the landing check (exactly one `index.html`, size matches the build) before `runtime_package.path` is set to that folder's id and recorded in LLD-4.
+- [ ] The manifests carry every mapped claim and action (LLD-0 C7, LLD-4 §1–§2): each page's `<page_slug>.view` and every action's claim in `security.claims`; each action (`action_key`, `action_type`, target `slug`, `required_claim`) on its page; every code in `security.permission_codes` (D-109).
 - [ ] Author + validate the `app` + `app_page` manifests; approve the **SAVE** (saving does NOT publish).
 - [ ] **PUBLISH** as a separate yes per item: pages THEN app.
 - [ ] Then, last (D-81), pack the app kit: `python3 <skill>/scripts/kit.py pack <docset> --src <app folder> --slug <app_slug> --folder-id <the saved runtime_package.path>` writes `<app_slug>-kit.zip`.
@@ -87,8 +91,8 @@ picklist with `"dynamic": true` and its `source` from Phase 0 (`type`; for `doma
 Each check is performed by the user (or a browser tool the host offers) and recorded as observed: pass,
 fail or not run.
 Exercise the TD's one worked example in the **published** app: on-demand per-page loading; server-side
-search on a list; a CRUD round-trip (create → edit → delete) that persists; a report/aggregation page
-renders; a form dialog stays open on an outside click. This is the definition of "works", mirroring the
+search on a list; a CRUD round-trip that persists (create → edit, and delete when the app has one); a
+report or aggregation page renders, when the app has one; a form dialog stays open on an outside click (D-109). This is the definition of "works", mirroring the
 pipeline's acceptance-oracle idea without a DB write-ledger.
 
 ## 10. Definition of done — net-new artifact inventory

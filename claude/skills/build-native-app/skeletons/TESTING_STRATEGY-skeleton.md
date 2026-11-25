@@ -31,9 +31,9 @@ State that this is **structural** coverage (pre-publish, sample data).
 
 ## 4. Acceptance run (the oracle) — Step 10, post-publish
 Reproduce the **Scenario Walkthrough** against the **published** app, asserting its API-call ledger:
-- a CRUD round-trip (create → read → edit → delete),
+- a CRUD round-trip (create → read → edit, and delete when the app has one),
 - server-side search on a dynamic picklist / list,
-- a data_view report/aggregation renders,
+- a data_view report or aggregation renders, when the app has one (one it lacks is named as not applicable, D-109),
 - a persistent dialog keeps an in-progress edit,
 - on-demand loading (a page/options load only when opened).
 Post-publish only (a preview shows sample data). A divergence from the documented run is a defect.

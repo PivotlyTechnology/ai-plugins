@@ -117,7 +117,7 @@ For an app already saved (D-90). For a new app, a change goes into the design as
 
 Adding this to the port's release means one release instead of two, but the port is then never checked on its own against the live app. The preview runs on sample data, so anything the port breaks with real data (permissions, data access, real records) shows up mixed with your change, and if any check fails, everything is rolled back together, the working parts included. Logging it for after the port means two releases, but each is checked on its own, and a failure points to one cause.
 
-3. Then one choice through the host's choice control (F37): 'Log it for after the port' (recommended) and 'Add it to this release', with the free-text answer (for example 'log all the rest').
+3. Then, with that text said in its own message the user sees before the choice control asks (the control carrying only the options, D-110), one choice through the host's choice control (F37): 'Log it for after the port' (recommended) and 'Add it to this release', with the free-text answer (for example 'log all the rest').
 4. 'Add it to this release', by timing:
    - before the design set is approved: the change joins the port as a listed change, with its "expected to differ" row;
    - after the approval and before the upload: first say that the design set is reopened, then list it the same way and run the design gate and the preview approval again;

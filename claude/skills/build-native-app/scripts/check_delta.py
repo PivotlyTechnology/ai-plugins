@@ -51,9 +51,9 @@ ISSUES_PY = os.path.join(os.path.dirname(os.path.realpath(__file__)), "issues.py
 
 
 def issues_cmd(d, command, rest):
-    """The full issues.py command for the tracker in <docset_dir> d: python3, the script's full path, --file."""
+    """The full issues.py command for the tracker in <docset_dir> d: this Python, the script's full path, --file."""
     tracker = os.path.join(d, TRACKER)
-    return f"python3 {shlex.quote(ISSUES_PY)} {command} --file {shlex.quote(tracker)} {rest}"
+    return f"{shlex.quote(sys.executable or 'python3')} {shlex.quote(ISSUES_PY)} {command} --file {shlex.quote(tracker)} {rest}"
 
 
 def add_amend_cmd(d):
@@ -279,6 +279,8 @@ def check_options(rest):
 
 
 def main():
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8")  # a cp1252 console garbles the · and § in the output (D-109)
     args = sys.argv[1:]
     if not args:
         usage_exit(USAGE)
