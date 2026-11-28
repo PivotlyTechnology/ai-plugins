@@ -1,0 +1,126 @@
+name: "MCP tool error"
+description: "A Pivotly tool call failed, returned an error, or changed the wrong thing in Pivotly."
+title: "[MCP] "
+labels:
+  - "bug"
+  - "mcp-server"
+  - "triage"
+body:
+  - type: "markdown"
+    attributes:
+      value: "Use this when Claude shows a Pivotly tool failing (for example \"config-item_form failed\"). The request ID lets us find the call in the server logs."
+  - type: "input"
+    id: "version"
+    attributes:
+      label: "Plugin version"
+      description: "Ask Claude \"check my Pivotly plugin version\", or look in /plugin."
+      placeholder: "e.g. 0.4.2"
+    validations:
+      required: true
+  - type: "dropdown"
+    id: "client"
+    attributes:
+      label: "Where are you using Pivotly?"
+      options:
+        - "Claude Code"
+        - "Claude Desktop"
+        - "Claude Cowork"
+        - "Other"
+    validations:
+      required: true
+  - type: "dropdown"
+    id: "tool"
+    attributes:
+      label: "Which tool failed?"
+      description: "Claude shows the tool name next to the call."
+      options:
+        - "Not sure"
+        - "admin_data-access-control"
+        - "admin_roles-permissions"
+        - "config-item_action"
+        - "config-item_app"
+        - "config-item_app-page"
+        - "config-item_connection"
+        - "config-item_data-extension"
+        - "config-item_data-model"
+        - "config-item_data-view"
+        - "config-item_domain"
+        - "config-item_event-rule"
+        - "config-item_form"
+        - "config-item_functional-area"
+        - "config-item_picklist"
+        - "config-item_process"
+        - "config-item_report"
+        - "config-item_rule-set"
+        - "config-item_script"
+        - "config-item_system"
+        - "config-item_template"
+        - "config-item_workflow"
+        - "operation_core-data"
+        - "operation_files"
+        - "operation_process-engine"
+        - "operation_prompt"
+        - "pivotly_check_slug"
+        - "pivotly_ping"
+        - "pivotly_server_info"
+    validations:
+      required: true
+  - type: "dropdown"
+    id: "action"
+    attributes:
+      label: "What was it doing?"
+      options:
+        - "List / search"
+        - "Get / read"
+        - "Create"
+        - "Update"
+        - "Delete"
+        - "Validate"
+        - "Run / execute"
+        - "Not sure"
+    validations:
+      required: true
+  - type: "dropdown"
+    id: "env"
+    attributes:
+      label: "Pivotly environment"
+      options:
+        - "Production"
+        - "Test / UAT"
+        - "Dev"
+        - "Not sure"
+    validations:
+      required: true
+  - type: "textarea"
+    id: "error"
+    attributes:
+      label: "Error message"
+      description: "Copy it exactly as shown."
+      placeholder: "403 Forbidden: you do not have permission to update form 'leave-request'"
+      render: "text"
+    validations:
+      required: true
+  - type: "input"
+    id: "reqid"
+    attributes:
+      label: "Request ID"
+      description: "Shown under the error if there is one."
+      placeholder: "e.g. 7f3c2a90-..."
+  - type: "input"
+    id: "when"
+    attributes:
+      label: "When did it happen?"
+      description: "Date, time and time zone help us find it in the logs."
+      placeholder: "2026-11-27 14:05 UTC+8"
+  - type: "textarea"
+    id: "steps"
+    attributes:
+      label: "What did you ask Claude?"
+      placeholder: "Update the Leave Request form to make Reason required"
+  - type: "checkboxes"
+    id: "safety"
+    attributes:
+      label: "Before you submit"
+      options:
+        - label: "I removed tokens, secrets, passwords and customer data from everything above."
+          required: true

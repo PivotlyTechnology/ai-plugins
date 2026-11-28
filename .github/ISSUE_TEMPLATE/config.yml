@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: "Report a security issue"
+    url: "https://github.com/PivotlyTechnology/ai-plugins/security/advisories/new"
+    about: "Sent privately to the Pivotly team, not posted publicly."
+  - name: "Pivotly plugin setup guide"
+    url: "https://github.com/PivotlyTechnology/ai-plugins#readme"
+    about: "How to install the plugin and connect it to your Pivotly MCP server."

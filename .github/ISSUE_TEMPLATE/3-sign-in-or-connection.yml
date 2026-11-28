@@ -1,0 +1,86 @@
+name: "Sign-in or connection problem"
+description: "Can't sign in with Microsoft, Pivotly tools don't appear, or the server won't connect."
+title: "[Sign-in] "
+labels:
+  - "sign-in"
+  - "triage"
+body:
+  - type: "markdown"
+    attributes:
+      value: "Most sign-in problems come from the MCP URL or the Microsoft account used. Don't paste tokens, cookies or full redirect URLs."
+  - type: "input"
+    id: "version"
+    attributes:
+      label: "Plugin version"
+      description: "Ask Claude \"check my Pivotly plugin version\", or look in /plugin."
+      placeholder: "e.g. 0.4.2"
+    validations:
+      required: true
+  - type: "dropdown"
+    id: "client"
+    attributes:
+      label: "Where are you using Pivotly?"
+      options:
+        - "Claude Code"
+        - "Claude Desktop"
+        - "Claude Cowork"
+        - "Other"
+    validations:
+      required: true
+  - type: "dropdown"
+    id: "os"
+    attributes:
+      label: "Operating system"
+      options:
+        - "Windows"
+        - "macOS"
+        - "Linux"
+        - "Web (claude.ai)"
+  - type: "dropdown"
+    id: "stage"
+    attributes:
+      label: "Where does it fail?"
+      options:
+        - "Installing the plugin"
+        - "Entering the MCP URL"
+        - "Microsoft sign-in page"
+        - "After sign-in, no Pivotly tools"
+        - "Tools worked, then stopped"
+        - "Plugin version warning"
+    validations:
+      required: true
+  - type: "input"
+    id: "host"
+    attributes:
+      label: "MCP server address"
+      description: "Just the host name, for example mcp.yourcompany.com. No tokens."
+      placeholder: "mcp.yourcompany.com"
+  - type: "input"
+    id: "code"
+    attributes:
+      label: "Error code"
+      description: "Microsoft errors start with AADSTS."
+      placeholder: "AADSTS9010010"
+  - type: "dropdown"
+    id: "ping"
+    attributes:
+      label: "Does \"ping Pivotly\" work?"
+      description: "Ask Claude to ping Pivotly. It calls pivotly_ping."
+      options:
+        - "Yes"
+        - "No"
+        - "Didn't try"
+  - type: "textarea"
+    id: "what"
+    attributes:
+      label: "What do you see?"
+      placeholder: "The Microsoft window closes and Claude says the connector needs authentication."
+    validations:
+      required: true
+  - type: "checkboxes"
+    id: "safety"
+    attributes:
+      label: "Before you submit"
+      options:
+        - label: "I removed tokens, secrets, passwords and customer data from everything above."
+          required: true

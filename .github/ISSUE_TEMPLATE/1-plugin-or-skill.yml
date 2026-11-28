@@ -1,0 +1,113 @@
+name: "Plugin or skill problem"
+description: "Claude used a Pivotly skill and did the wrong thing, got stuck, or said the skill was missing."
+title: "[Plugin] "
+labels:
+  - "bug"
+  - "plugin"
+  - "triage"
+body:
+  - type: "markdown"
+    attributes:
+      value: "Thanks for reporting. Tell us what you asked Claude and what it did. A short excerpt of the chat helps us most."
+  - type: "input"
+    id: "version"
+    attributes:
+      label: "Plugin version"
+      description: "Ask Claude \"check my Pivotly plugin version\", or look in /plugin."
+      placeholder: "e.g. 0.4.2"
+    validations:
+      required: true
+  - type: "dropdown"
+    id: "client"
+    attributes:
+      label: "Where are you using Pivotly?"
+      options:
+        - "Claude Code"
+        - "Claude Desktop"
+        - "Claude Cowork"
+        - "Other"
+    validations:
+      required: true
+  - type: "dropdown"
+    id: "os"
+    attributes:
+      label: "Operating system"
+      options:
+        - "Windows"
+        - "macOS"
+        - "Linux"
+        - "Web (claude.ai)"
+  - type: "dropdown"
+    id: "skill"
+    attributes:
+      label: "Which skill was involved?"
+      description: "Pick \"Not sure\" if you don't know."
+      options:
+        - "Not sure"
+        - "admin-data-access-control"
+        - "admin-roles-permissions"
+        - "build-native-app"
+        - "build-process-engine"
+        - "build-workflow"
+        - "check-environment"
+        - "check-version"
+        - "hello-world"
+        - "manage-action"
+        - "manage-app"
+        - "manage-app-page"
+        - "manage-connection"
+        - "manage-data-extension"
+        - "manage-data-model"
+        - "manage-data-view"
+        - "manage-domain"
+        - "manage-event-rule"
+        - "manage-files"
+        - "manage-form"
+        - "manage-functional-area"
+        - "manage-picklist"
+        - "manage-process"
+        - "manage-prompt"
+        - "manage-report"
+        - "manage-rule-set"
+        - "manage-script"
+        - "manage-system"
+        - "manage-template"
+        - "manage-variables-secrets"
+        - "manage-workflow"
+        - "report-issue"
+        - "transact-core-data"
+        - "write-script"
+    validations:
+      required: true
+  - type: "textarea"
+    id: "prompt"
+    attributes:
+      label: "What did you ask Claude?"
+      placeholder: "Create a form called Leave Request with fields Start date, End date and Reason"
+    validations:
+      required: true
+  - type: "textarea"
+    id: "actual"
+    attributes:
+      label: "What happened?"
+      placeholder: "Claude created the form but skipped the Reason field and said it was done."
+    validations:
+      required: true
+  - type: "textarea"
+    id: "expected"
+    attributes:
+      label: "What did you expect?"
+      placeholder: "All three fields on the form."
+  - type: "textarea"
+    id: "chat"
+    attributes:
+      label: "Chat excerpt"
+      description: "Paste the part of the conversation where it went wrong."
+      render: "text"
+  - type: "checkboxes"
+    id: "safety"
+    attributes:
+      label: "Before you submit"
+      options:
+        - label: "I removed tokens, secrets, passwords and customer data from everything above."
+          required: true
