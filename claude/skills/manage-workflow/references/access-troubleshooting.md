@@ -24,26 +24,28 @@ Step-by-step fixes, in plain language, for the access and sign-in errors a workf
 | `AADSTS50173`, `OAuth token refresh failed`, `hasn't been granted all required scopes`, `AADSTS7000119`, `5.7.139` | F. Microsoft 365 / OAuth account |
 | A script step succeeds but the target has no new rows | G. Saved nothing |
 
+B, C, D and G are for saved scripts (a Pivotly Script step). A Code Script step signs in to nothing, reads no secret by name and has no database client: a secret reaches it only as an input (`${secret:<slug>}`), and its errors are on its card (`connectors/code-script.md`).
+
 ## A. Data access ("access denied" on a Pivotly data step)
 
 **What it means for the user:** "The account this workflow runs as isn't allowed to read or write this data for the system you picked."
 
-**Key fact:** Pivotly data steps run as the shared **Workflow Engine** account (`workflow-engine-service`), not as the account in the step's connection. Access is checked for that account **in the step's `system`**. Roles count only in the system they were created in.
+**Key fact:** Pivotly data steps write as the **run's identity**, with rule sets applied: the workflow's Run As account, else whoever started the run. They don't write as the account in the step's connection. Access is checked for that identity **in the step's `system`**. Roles count only in the system they were created in.
 
 *Agent checks:*
-1. Read the step's `domain` and `system` from the run's `snapshot`.
-2. `system` is `core` → the engine is normally allowed; check the domain is published (`config-item_domain` `list_published`) and the domain name is spelled right.
-3. `system` is anything else → this is the cause. Confirm the system exists (`config-item_system` `get_by_slug`).
+1. Read the step's `domain` and `system` from the run's `snapshot`, and which identity the run acted as (the workflow's Run As account, else whoever started it).
+2. Check the domain is published (`config-item_domain` `list_published`) and the domain name is spelled right.
+3. `system` is not `core` → confirm the system exists (`config-item_system` `get_by_slug`); the run's identity needs a role in that system.
 
 *Offer the user these choices, in this order:*
 1. **Use system `core`** if the data doesn't need its own source system. No admin change. Warn: on `core`, matching existing records by source reference doesn't work, so re-runs add copies.
-2. **Do the writes in a script** that signs in as a dedicated service account, and run it from the workflow (`pivotly_script` `run`, a script that takes no parameters, since parameters don't reach scripts from workflows). Then follow B–D for the script's account.
-3. **Ask an admin to let the Workflow Engine use that system.** Warn plainly: this lets **every** workflow read and write that data in that system. Steps for the admin:
+2. **Do the writes in a script** that signs in as a dedicated service account, and run it from the workflow (`pivotly_script` `run`, preferably a script that takes no parameters: whether parameters reach a script from a workflow is unverified, and the platform's spec says they go in `param_inputs`). Then follow B–D for the script's account.
+3. **Ask an admin to give the run's identity access in that system.** Warn plainly: the role gives that account this access wherever the account is used, not only in this workflow. Steps for the admin:
    1. **System → Admin → Data Groups → Add New Data Group**: a code and name, e.g. `myproject-orders`. **Save Data Group**.
    2. Open that data group → **Grants** → **New Grant**: **Target Level** *Data Set*, **Data Set** = the domain name exactly, **Operations** *Read*, *Insert*, *Update* **and *Direct Write*** (writes fail without Direct Write), **Attribute default access** *Include*. **Save**. The dialog can reopen with empty fields: check each one before saving.
    3. **System → Admin → Roles**: create a role whose **system is the step's system** (a role in `core` doesn't count for another system), scope *platform*.
    4. Open the role → **Data Groups** → **Assign Data Group** → pick the data group.
-   5. Give the role to the account that needs it (here the Workflow Engine account).
+   5. Give the role to the account that needs it (here the run's identity: the workflow's Run As account, or the user who starts the run).
    6. **System → Maintenance Tools → Clear Data Access Cache → Clear Cache**, or wait up to 15 minutes.
 
 *Verify:* `admin_data-access-control` `get_data_group_effective_access` with the data group id shows the domain with `read`, `insert`, `update` and `write` true. Then rerun the step.

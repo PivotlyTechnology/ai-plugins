@@ -1,6 +1,6 @@
 # Connector index
 
-Every active step connector in the catalog at Core `cac9bb0` (2026-11-17), checked 2026-11-18: 66 connectors. The catalog (`list_connectors`) stays the authority: a connector it lists that isn't here is catalog only.
+Every active step connector in the catalog at Core `cac9bb0` (2026-11-17), checked 2026-11-18: 66 connectors, plus `code_script`, added from Core `843e8d9` (2026-11-26). Core has added other connectors since `cac9bb0`; this index doesn't list them yet. The catalog (`list_connectors`) stays the authority: a connector it lists that isn't here is catalog only.
 
 **How to use it:**
 - Find the connector here and open its card, if it has one.
@@ -17,6 +17,7 @@ Every active step connector in the catalog at Core `cac9bb0` (2026-11-17), check
 | `bamboohr` | integration | connection | — |
 | `business_central` | integration | connection | — |
 | `clickup` | integration | connection | — |
+| `code_script` | pivotly | none | `code-script.md` |
 | `compose` | generic | none | `builtins.md` |
 | `confluence` | integration | connection | — |
 | `cosential` | integration | key | `cosential.md` |

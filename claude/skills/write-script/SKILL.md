@@ -1,6 +1,6 @@
 ---
 name: write-script
-description: "Write, fix and explain the Python inside a Pivotly script config item with the pivotly SDK 1.0.14 in the Python Runner sandbox: declare_param inputs, get_privileged_secret, get_env_variable, resolve_connection, an explicitly built PivotlyAPI client, send_email, file_save and connectors such as PostgresConnector or HttpConnector. Use it whenever someone wants Python for a Pivotly script, asks why a script run failed, or asks how to do something in a script, even without naming the SDK, e.g. write a script that reads customers and emails a summary, fix my script, Import not allowed: os, Secret not found or API error occurred, param_inputs not available, Type mismatch for region, OAuth2 credentials not configured, Script execution timed out, how do I query Postgres from a script, save a CSV from my script. Saving, test-running and running the script belong to the manage-script skill."
+description: "Write, fix and explain the Python inside a Pivotly script config item with the pivotly SDK 1.0.14 in the Python Runner sandbox: declare_param inputs, get_privileged_secret, get_env_variable, resolve_connection, an explicitly built PivotlyAPI client, send_email, file_save and connectors such as PostgresConnector or HttpConnector. Use it whenever someone wants Python for a Pivotly script, asks why a script run failed, or asks how to do something in a script, even without naming the SDK, e.g. write a script that reads customers and emails a summary, fix my script, Import not allowed: os, Secret not found or API error occurred, param_inputs not available, Type mismatch for region, OAuth2 credentials not configured, Script execution timed out, how do I query Postgres from a script, save a CSV from my script. Saving, test-running and running the script belong to the manage-script skill. Python inside a workflow step (a Code Script step) belongs to the manage-workflow skill."
 category: core
 ---
 
@@ -109,7 +109,8 @@ The slugs are examples: ask the user for the real ones. Details in `references/p
 
 | The user says | Do |
 |---|---|
-| "write a script that …", "I need Python for …" | Workflow from step 1. |
+| "write a script that …", "I need Python for …" (a saved script) | Workflow from step 1. |
+| "add a Python step to my workflow", "run this Python between two workflow steps", "chain Python steps in a workflow" | Hand over to manage-workflow: a Code Script step runs Python written in the step, reads `inputs` and returns `result`, and has none of this SDK. When it is unclear which the user wants, ask: a saved script can be reused and run on its own; a Code Script step is one stage of one workflow. |
 | "fix my script", pastes code | Self-check (step 3) first, then fix; show what changed and why. |
 | pastes an error, "why did my run fail" | Step 6. |
 | "how do I … in a script" | Answer with a short snippet from the matching reference file, plus the rules that apply. |

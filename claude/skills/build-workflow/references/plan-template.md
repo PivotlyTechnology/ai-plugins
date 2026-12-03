@@ -20,14 +20,14 @@ For a "change" row: **before → after** for every value that changes.
 | <Manual start / Webhook POST / Schedule> | <methods and verifier / cadence and time zone> | `<{ ... }>` or none | <off until you confirm the tests / nothing to hold off> |
 
 ## 4. Steps
-| # | Step id | Connector · operation | Method | Connection | Inputs ← source | On error | After | Card |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | `<id>` | <connector> · `<operation>` | GET / POST / ... / may write | `<slug>` | `<key>` ← `${...}` (<source>) | stop / continue / retry ×N / — | start / `<a>` succeeds / fails / either way / in `<parent>` | card / catalog only |
+| # | Step id | Name | Connector · operation | Method | Connection | Inputs ← source | Publishes | On error | After | Card |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | `<id>` | <display name> | <connector> · `<operation>` | GET / POST / ... / may write | `<slug>` / none | `<key>` ← `${...}` (<source>) | `<keys later steps read>` | stop / continue / retry ×N / — | start / `<a>` succeeds / fails / either way / in `<parent>` | card / catalog only |
 
 ## 5. Data flow
 | Value | From | Into | Checked by |
 | --- | --- | --- | --- |
-| `<path>` | <trigger data / step id / variable / loop item> | `<step>.<key>` | step test <date> / Portal test <date> / mocked / card shape / card shape (unverified) / catalog only (unchecked) |
+| `<path>` | <trigger data / step id / variable / loop item> | `<step>.<key>` | step test <date> / Portal test <date> / mocked / card shape / card shape (unverified) / catalog only (unchecked) / script contract |
 
 ## 6. Checks (nothing run)
 | Check | Result | Notes |
@@ -40,10 +40,11 @@ For a "change" row: **before → after** for every value that changes.
 | Output paths and traps against the cards | | |
 | Related items exist and are published | | |
 | Run As: blank, or a service account (warned before the save) | whoever starts it / <account>: warned | |
+| Code Script steps: `result`, inputs read, required checks, nothing from the environment | | |
 | Not checked | <live data, access at run time, connector behaviour> | |
 
 ## 7. Tests
-How far: <No run (Portal test sheet) / Steps: `<id>`, `<id>` / One full run as well>
+How far: <No run (Portal test sheet) / Steps: `<id>`, `<id>` / Steps: `<id>`, `<id>` (or none), then one full run>
 
 ### Step tests
 | Step | Sample in | Expected | Result | Took | Output excerpt (≤ 200 characters) |

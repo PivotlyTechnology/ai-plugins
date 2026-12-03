@@ -1,6 +1,6 @@
 ---
 name: manage-script
-description: Find, read, list, create, update, permanently delete, publish, test-run and run Pivotly scripts (config items whose cfg_data.script holds Python source), follow, wait for and terminate their jobs, read job history and queue status, and manage their cron schedules through the Pivotly MCP tool config-item_script, checking every save with validate_schema first. Use it whenever someone mentions a Pivotly script, a script job or run, or a script schedule, even without naming Pivotly, e.g. create a script called daily-sales-sync, save this code to the script, test this code before publishing, publish my script, run the sales sync for region emea, did my run finish, stop that job, run it every weekday at 7, is the script stale, turn that script off, delete the script for good, SCRIPT_JOB_IN_FLIGHT, FA_NOT_PUBLISHED. Writing or fixing the Python itself belongs to the write-script skill.
+description: Find, read, list, create, update, permanently delete, publish, test-run and run Pivotly scripts (config items whose cfg_data.script holds Python source), follow, wait for and terminate their jobs, read job history and queue status, and manage their cron schedules through the Pivotly MCP tool config-item_script, checking every save with validate_schema first. Use it whenever someone mentions a Pivotly script, a script job or run, or a script schedule, even without naming Pivotly, e.g. create a script called daily-sales-sync, save this code to the script, test this code before publishing, publish my script, run the sales sync for region emea, did my run finish, stop that job, run it every weekday at 7, is the script stale, turn that script off, delete the script for good, SCRIPT_JOB_IN_FLIGHT, FA_NOT_PUBLISHED. Writing or fixing the Python itself belongs to the write-script skill. Python inside a workflow step (a Code Script step) belongs to the manage-workflow skill.
 category: core
 ---
 
@@ -371,6 +371,7 @@ Fires run the **published** script as the §3.4 Run As account. Disabled script 
 | "show its schedules", "pause the schedule" | `list_script_schedules`; `update_schedule` `{id, enabled: false}` |
 | "delete the script for good" | Delete workflow (`delete_permanently`) |
 | "fix my script", "why does it fail?" | hand to `write-script` |
+| "add a Python step to my workflow", "run this Python between two workflow steps", "chain Python steps in a workflow" | hand to `manage-workflow`: a Code Script step runs Python written in the step, with no saved script. When it is unclear which the user wants, ask: a saved script can be reused and run on its own; a Code Script step is one stage of one workflow |
 
 ## Pitfalls
 
