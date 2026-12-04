@@ -1,5 +1,8 @@
-// Published workflows (native-apps reference §10.13 run, §10.14 execution).
-// Claims: workflow.execute / workflow_execution.view.
+// Published workflows (native-apps reference §10.14 run, §10.15 execution).
+// Permission: the caller must view the workflow (workflow.view or an access grant, request context); the run's
+// identity (no run_as_id is sent: the workflow's default Run As account, else the user) must view and execute
+// its publication, decided with no app (§10.14, §3.3, §14.1, F40). A page never runs a schedule-only workflow: its
+// call starts no run (§10.14, F7). Reading a run: workflow_execution.view (§10.15).
 import { post, get, seg, isPreview } from '../bridge';
 import { pollUntil } from './poll';
 
@@ -11,11 +14,12 @@ import { pollUntil } from './poll';
  *    follow, with followWorkflowExecution(slug, execution_id);
  *  - finished: { execution_id, status: 'complete', result, message }; a failed run is not thrown: only
  *    result (anything but 'success') shows it;
- *  - finished with result 'success' and response data the workflow produced: that response data object, as
- *    produced, with no execution_id; its statusCode, else 200, becomes the envelope status while error stays
- *    false (whether and when the engine produces it: not determinable, native-apps reference §10.13);
+ *  - finished with result 'success' and a response set by the workflow ({ statusCode?, headers?, body? },
+ *    native-apps reference §10.14): that response object, as set, with no execution_id; its statusCode,
+ *    else 200, becomes the envelope status while error stays false;
  *  - schedule-only workflow, armed and not run: { workflow_slug, scheduled: true, published_version,
- *    schedule_sync }, with no execution (schedule_sync.skipped lists the triggers that were not armed).
+ *    schedule_sync }, with no execution (schedule_sync.skipped lists the triggers that were not armed);
+ *    unexpected, since a page never runs a schedule-only workflow (F7): no run started.
  */
 export async function runWorkflow(slug, { wait, timeoutMs, version, maxSteps } = {}) {
   if (isPreview()) return { execution_id: 'preview-execution', status: 'complete', result: 'success' };

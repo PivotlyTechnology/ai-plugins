@@ -9,31 +9,31 @@ The browser-side contract of a generated app: how the Portal serves and frames i
 | Step | What happens | Source |
 |---|---|---|
 | Portal route | The app runs at `<Portal base path>/applications/<app_slug>`, which needs a Portal sign-in. The Portal first resolves the app (`GET /v3/native-apps/<app_slug>/resolve`) and shows its own message when that fails; then it fetches the entry route `GET /v3/native-apps/<app_slug>/app` once, with its token, `Accept: text/html` and `X-App-Slug`, and no `X-Tenant-Id` (a 401 gets one forced renewal and one repeat). | §2.3 |
-| Entry page lookup | The entry route reads only the published record: an active published app with this exact slug (case-sensitive; a slug over 100 characters matches no route, so such an app never opens, P16, A-22), then a live item whose parent is the folder id in `runtime_package.path` and whose name equals `runtime_package.entry_file` exactly (case-sensitive, untrimmed). `path` is the `v<N>/` folder's UUID and `entry_file` is `index.html`, never renamed (P14). A `path` that is not a UUID answers 500; no matching item answers 404 `Entry file not found`; an item with no stored content answers 409. | §2.2 checks 3–5, P14 |
+| Entry page lookup | The entry route reads only the published record: an active published app with this exact slug (case-sensitive; a slug over 100 characters matches no route, so such an app never opens, P16, A-22), then a live item whose parent is the folder id in `runtime_package.path` and whose name equals `runtime_package.entry_file` exactly (case-sensitive, untrimmed). `path` is the `v<N>/` folder's UUID and `entry_file` is `index.html`, never renamed (P14). A `path` that is not a UUID answers 500; no matching item answers 404 `Entry file not found`; an item with no stored content answers 409. | §2.2 steps 4–6, P14 |
 | Injection | The served text is the file decoded as UTF-8 with one script inserted: `<script>window.__PIVOTLY_RUNTIME_CONFIG__={"apiBaseUrl":"/api/v3","appSlug":"<app_slug>"};</script>`. It goes immediately before the **first** exact lowercase `</head>`, wherever that text sits (inside a comment, a `<template>` or a script string too). No lowercase `</head>` (`</HEAD>` included): nothing is inserted and the global is undefined. Several: only the first gets it. `apiBaseUrl` is always the literal `/api/v3` and is never used (P1, P10). | §6.1 |
 | The frame | The Portal wraps the text in a `blob:` URL of type `text/html` and shows it in an iframe with the sandbox tokens `allow-scripts allow-same-origin allow-forms allow-popups allow-downloads allow-popups-to-escape-sandbox`. The document's origin is the Portal page's origin; its address is `blob:<Portal origin>/<random id>`. | §2.3, §6.3 |
-| Relative URLs don't resolve | A `blob:` address has no path: relative and root-relative URLs (`assets/app.js`, `/api/v3/me`) resolve to nothing; only fragment-only references (`#…`) do. Every API call is an absolute URL on the baked base, and is cross-origin whenever the Portal and the API hosts differ (§3.5). | §2.3, P13 |
+| Relative URLs don't resolve | Paths relative to the page (`assets/app.js`, `/api/v3/me`) cannot be resolved against its `blob:` document URL (§6.1, §6.5). Every API call is an absolute URL on the baked base, and is cross-origin whenever the Portal and the API hosts differ (§3.5). | §2.3, §6.1, §6.5, P13 |
 | Assets aren't servable | The asset route never finds a file of a published package, and an element URL (`<script src>`, `<img src>`) cannot carry the bearer token. So the build is one self-contained `index.html`: scripts, styles, images and fonts inlined. | §2.2, §6.5, P14 |
 | Entry file read live | The file's bytes are read from the file store on every request and sent `Cache-Control: no-store`. Replacing it under the same name changes what users load at once, without publishing; deleting it fails the app with 404 `Entry file not found`. Only the Portal's stored copy, used when the API does not answer within 6 seconds, differs (§3.7). So a new file always goes into a new `v<N>/` folder. | §2.2, §6.5, P14 |
-| A published app stays served | Publishing records the folder id and the file name, not the file. Saving the app or a page with `enabled: false` changes neither the published record, the resolves nor the served file; there is no unpublish. Only deleting the app item removes its published record (entry route 404). | §2.2, "Disable and delete" |
+| A disabled app keeps being served | Publishing records the folder id and the file name, not the file. Disabling the app, or saving it in any other way, leaves its publication as it is, so the page keeps being served; there is no unpublish. Permanently deleting the app removes its publication, so the page answers 404 (the Portal's resolve answers 404 first). | §2.2, §2.3 |
 
 Permissions needed to open an app, each by its code:
 
 | Code | Checked by | Context |
 |---|---|---|
-| `app.resolve` | the Portal's resolve (`app.md` §10.1); a bare 403 without it | `X-App-Slug` defaulted to the app's slug |
-| `app.access` | the same resolve, after the published copy is found (403 `APP_ACCESS_DENIED`, `app.md` §10.1), and again on the entry route (check 6) | the path's app and **no tenant**: a grant received only through a tenant-scoped assignment never satisfies it (§2.2). Check 6 also answers `APP_ACCESS_DENIED` when the app's shell data sources cannot be resolved at that moment (§2.2) |
-| `app.view` | the entry route (check 2; an `app.edit` grant also satisfies it) | the app named by `X-App-Slug`, else the path's (§2.2) |
+| `app.resolve` | the Portal's resolve (`app.md` §10.1); without it, a bare 403 `{"error": …}`, not the standard envelope (`app.md` §3.3) | `X-App-Slug` defaulted to the app's slug |
+| `app.access` | the same resolve, after the published copy is found (403 `APP_ACCESS_DENIED`, `app.md` §10.1), and again on the entry route (step 7) | the path's app and **no tenant**: only that app's app roles assigned without a tenant, or platform roles assigned without context, grant it; a grant received only through a tenant-scoped assignment never satisfies it (§2.2). Step 7 also answers `APP_ACCESS_DENIED` when a data source the app declares (`runtime_services.data`) cannot be resolved, or when the decision itself fails (§2.2) |
+| `app.view` | the entry route's permission check, before its steps (an Allow for `app.edit` also grants `app.view`, §3.3) | the app named by `X-App-Slug`, else the path's (§2.2) |
 
 Nothing else is injected. The Portal's messages carry only `appSlug`, the token, `offline` and `offlinePageStatus`: no message carries a tenant or the user (the tenant is baked, P3; the user comes from `/v3/me`, P8).
 
 ## Values baked at build
 
-The API base (`VITE_PIVOTLY_API_BASE`, the value LLD-2 records, P1), the app slug (`VITE_PIVOTLY_APP_SLUG`, P2) and, only for an app that uses a multi-tenant domain, the tenant (`VITE_PIVOTLY_DATA_TENANT_ID`, P3) are baked into the bundle at build time and are its only source of them; the build (`vite.config.js`) and `verify` check each one, and a build that skipped `verify` shows "App configuration error" at run time (`src/pivotly/config.js`). In index.html mode nothing is baked (P3). Their sources, checks, the tenant, the calls that carry it and when each is asked are in `baked-values.md` (D-32, D-85).
+The API base (`VITE_PIVOTLY_API_BASE`, the value LLD-2 records, P1), the app slug (`VITE_PIVOTLY_APP_SLUG`, P2) and, only for an app that uses a multi-tenant domain, the tenant (`VITE_PIVOTLY_DATA_TENANT_ID`, P3) are baked into the bundle at build time, each environment's from its own env file (P17, `baked-values.md`, "Environments"), and are its only source of them; the build (`vite.config.js`, `scripts/envs.mjs`) and `verify` check each one, and a build that skipped `verify` shows "App configuration error" at run time (`src/pivotly/config.js`). In index.html mode nothing is baked (P3). Their sources, checks, the tenant, the calls that carry it and when each is asked are in `baked-values.md` (D-32, D-85).
 
 ## Portal bridge
 
-`src/pivotly/bridge.js` is the one module that holds the token, in memory only (P5). The five message types (§6.2, §7.3):
+`src/pivotly/bridge.js` is the one module that holds the token, in memory only (P5). The five message types (§6.2, §7.1):
 
 | Direction | `type` | Fields | Sent when |
 |---|---|---|---|
@@ -45,7 +45,7 @@ The API base (`VITE_PIVOTLY_API_BASE`, the value LLD-2 records, P1), the app slu
 
 The token field is `authToken` in `PIVOTLY_APP_CONFIG` and `token` in `PIVOTLY_AUTH_TOKEN_UPDATED`; every listed field is always present, and only the two token fields can be `undefined`; there are no other message types in either direction (§6.2). The offline-save status (`off`, `saving`, `saved`, `failed`, `unavailable`) arrives in `PIVOTLY_APP_CONFIG`'s `offlinePageStatus` and in `PIVOTLY_OFFLINE_PAGE_STATUS`'s `status`; the bridge exposes it read-only through `offlinePageStatus()` and nothing else depends on it (F44).
 
-Refresh semantics (what a token field holds): the current token unchanged while it has more than 60 s left; otherwise a silent renewal and the new token; `undefined` when the silent renewal fails, or when a sign-in page was opened in the last 10 s; a renewal that needs the user sends the whole Portal page to sign-in, which unloads the app; a reply always arrives, its token `undefined` when there is none (§3.6, §6.4). The reply can therefore carry the very token the API just refused; requests that arrive during a renewal share its result, and there is no rate limit (§6.4).
+Refresh semantics (what a token field holds): the current token unchanged while it has more than 60 s left; otherwise a silent renewal and the new token; `undefined` when the renewal fails; when it fails because the user must sign in again, the Portal page also starts an interactive sign-in, at most once every 10 s, a full-page redirect that unloads the app, so its in-memory state is lost; a reply always arrives, its token `undefined` when there is none (§3.6, §6.4). The reply can therefore carry the very token the API just refused; requests that arrive during a renewal share its result, and there is no rate limit (§6.4).
 
 `offline` is `true` when the browser reports no network at the moment the message is built; the browser can report online while the API is unreachable, and `offline` never changes which token is handed over (§3.6). Origins: the Portal posts every message to the frame with the target origin set to its own origin, so the app receives them with `event.origin` equal to the Portal origin and `event.source` equal to `window.parent`; the Portal reads only `type` from the app's messages and checks neither origin nor source (§6.2).
 
@@ -53,9 +53,9 @@ The app's rules for handling them:
 
 1. Handle a message only when `event.source === window.parent` and `event.origin` equals the origin fixed at start-up (the document's own `location.origin`); never take the origin from a message (P4).
 2. Register the listener before sending `PIVOTLY_APP_READY` (P4).
-3. The handshake timeout is 15 s, this app's own limit, since the Portal never times out and always replies (P5 · §6.2, §6.4, §14.12, "Messages between the Portal and the app"). A later answer is still accepted and the shell then resolves the app again, so the app recovers without a reload.
+3. The handshake timeout is 15 s, this app's own limit, since the Portal never times out and always replies (P5 · §6.2, §6.4). A later answer is still accepted and the shell then resolves the app again, so the app recovers without a reload.
 4. "Not signed in" and "Failed to load app" offer Retry: without a token, `reconnect()` sends READY again; with a token, the shell resolves the app again (`src/pivotly/PivotlyProvider.jsx`, P5).
-5. Concurrent 401s share one refresh with a 15 s timeout; the request is retried once and a second 401 is final. A 401 whose `meta.code` is `USER_NOT_IN_IAM` gets no refresh and no retry: the app shows a request-access state ("Access not set up") (P5, §3.1).
+5. Concurrent 401s share one refresh with a 15 s timeout; the request is retried once and a second 401 is final. A 401 whose `meta.code` is `USER_NOT_IN_IAM` gets no refresh and no retry: the app shows a request-access state ("Access not set up") (P5, §3.1, §3.4).
 6. A missing or `undefined` token means signed out at once; `offline` only shows an indicator. Default credentials mode; errors keep the HTTP status and body (P5).
 7. `PIVOTLY_APP_CONFIG.appSlug` is only compared with the baked slug; a mismatch is a configuration error (P2).
 
@@ -71,7 +71,7 @@ Bridge status (`status()`, with `onStatusChange`, P5):
 
 There is no `signed-out` status. `offlinePageStatus()` reads the Portal's offline-save status of the app (`off`, `saving`, `saved`, `failed` or `unavailable`, §6.2; null until the Portal has sent one) and changes nothing else.
 
-`PivotlyError` keeps `status`, `body` and `code` (`error_code`, else `meta.code`, `details.reasonCode` or `meta.reason`). A 2xx answer whose envelope has `error: true` takes the envelope's `status` (§10.13 answers its refusals with HTTP 200, §14.38, "Workflow runs answer with HTTP 200"). Its `kind` (P5, D-97):
+`PivotlyError` keeps `status`, `body` and `code` (`error_code`, else `meta.code`, `details.reasonCode` or `meta.reason`). A 2xx answer whose envelope has `error: true` takes the envelope's `status` (§10.14 answers its refusals with HTTP 200, §14.2, "HTTP status and envelope status can differ"). Its `kind` (P5, D-97):
 
 | `kind` | Meaning |
 |---|---|
@@ -86,20 +86,20 @@ There is no `signed-out` status. `offlinePageStatus()` reads the Portal's offlin
 
 ## Request rules
 
-URL = the baked absolute base (`VITE_PIVOTLY_API_BASE`, no version, no trailing `/`) + the versioned endpoint path, for example `https://<host>/<prefix>/api` + `/v3/me` (§2.1, P1). The deployment sets the host, any prefix and the base path; nothing the app receives at run time states them (§2.1). Every call passes the request chain in this order, and a step that refuses ends it: CORS, bearer token, caller lookup, routing, body parsing, route checks (validation and the permission check), the operation (§3).
+URL = the baked absolute base (`VITE_PIVOTLY_API_BASE`, no version, no trailing `/`) + the versioned endpoint path, for example `https://<host>/<prefix>/api` + `/v3/me` (§2.1, P1). The deployment sets the host, any prefix and the base path; nothing the app receives at run time states them (§2.1).
 
 | Header | Set by | What it does |
 |---|---|---|
 | `Authorization: Bearer <token>` | the bridge, every request | required on every endpoint; no endpoint is public and no cookie is read (§3.1) |
-| `X-App-Slug` | the bridge, every request, the baked slug (P2) | the permission check's app context: an app's roles count only on requests that send its slug; without it a request is judged on platform permissions alone (§3.3) |
-| `X-Tenant-Id` | `tenantHeaders()` in `src/pivotly/config.js`, only when a tenant is baked | sent only on process-engine calls on a multi-tenant domain, on report calls (run, status, download) and on a `withTenant` permission check (P3). With it, an app role assigned without a tenant (the usual case) and any app or tenant role received through a group stop counting (platform roles count however they are received), while roles assigned for that tenant and permissions given directly to the user or their groups count (§3.2, §3.3, A-25). A value that is not a UUID fails the permission check with 500 (§3.2). When it is baked: `baked-values.md`, "The tenant". |
+| `X-App-Slug` | the bridge, every request, the baked slug (P2) | the permission check's app context: an app's roles count only on requests that send its slug; without it a request is judged on platform permissions alone (§3.2, §3.3) |
+| `X-Tenant-Id` | `tenantHeaders()` in `src/pivotly/config.js`, only when a tenant is baked | sent only on process-engine calls on a multi-tenant domain, on report calls (run, status, download) and on a `withTenant` permission check (P3). With it, an app role assigned without a tenant (the usual case) and any app or tenant role received through a group stop counting (platform roles count however they are received), while that app's app roles and tenant roles assigned for that tenant count (a person holds permissions only through the claims of their roles) (§3.3). A value that is not a UUID fails the permission check with 500 (§3.2, §4.4). When it is baked: `baked-values.md`, "The tenant". |
 | `Content-Type`, `Accept` | the bridge (below) | body type and answer type |
 
-Core Data read and write (§10.3, §10.4) ignore both context headers and take `parameters.app_slug` and `parameters.tenant_id` from the body; the helpers fill them (P2, P3; §14.5, "Where the context headers are not used").
+Core Data read and write (§10.3, §10.4) ignore both context headers and take `parameters.app_slug` and `parameters.tenant_id` from the body; the helpers fill them (P2, P3; §6.6, §10.4).
 
-The bridge sets `Content-Type: application/json` for an object body: pass the object, never a JSON string, which goes as `text/plain` and is read as a string (400 on most endpoints, §4.2, §10.21; 500 on an attachment save, §10.7; ignored by a workflow run, §10.13). `FormData` and `Blob` bodies keep their own type (the browser sets the multipart boundary). `Accept: application/json` is sent unless the call sets its own (`downloadAttachment` sends `*/*`).
+The bridge sets `Content-Type: application/json` for an object body: pass the object, never a JSON string, which goes as `text/plain`, a type the reference never says is parsed (a `Content-Type` the server does not parse answers 415, §10.3; an attachment save answers 415 to any type but multipart or JSON, §10.8). `FormData` and `Blob` bodies keep their own type (the browser sets the multipart boundary). `Accept: application/json` is sent unless the call sets its own (`downloadAttachment` sends `*/*`).
 
-CORS (§3.5): the API accepts an origin only by exact match against the deployment's allowed-origin list (re-read at most every 5 minutes); the app's origin is the Portal page's. `Authorization, Content-Type, X-Render-Secret, X-Tenant-Id, X-App-Slug, X-Client-Id, X-Client-Secret` are allowed; any other custom request header fails the preflight (`Accept`, which the bridge sets, is CORS-safelisted). No response header is exposed, so only the safelisted ones (`Content-Type`, `Content-Length` and the like) can be read: a file name in `Content-Disposition` cannot. A preflight from an origin not on the list answers 403 `Origin not allowed for CORS`; one from an allowed origin without `Access-Control-Request-Method` answers 400 `Invalid Preflight Request`; an actual request from an origin not on the list is still processed, but the browser hides the answer.
+CORS (§3.5): the API accepts an origin only by exact match against the deployment's allowed-origin list (re-read at most every 5 minutes); the app's origin is the Portal page's. `Authorization, Content-Type, X-Render-Secret, X-Tenant-Id, X-App-Slug, X-Client-Id, X-Client-Secret` are allowed; any other custom request header fails the preflight (`Accept`, which the bridge sets, is CORS-safelisted). No response header is exposed, so only the safelisted ones (`Content-Type`, `Content-Length` and the like) can be read: a file name in `Content-Disposition` cannot. A preflight from an origin not on the list answers 403 `Origin not allowed for CORS`; every app call carries `Authorization`, so the browser sends a preflight first and, when it fails, does not send the call itself.
 
 Verbs (P5): `get(path, query, opts)`, `post(path, body, opts)`, `put(path, body, opts)`, `patch(path, body, opts)` and `del(path, opts)` over `request(path, {method, query, body, headers, raw, signal})`, which resolves to the parsed body. `fetchRaw(path, init, query)` resolves to the `Response`, as `request` does with `raw: true`; for a failed one, `responseError(res)` is async: `throw await responseError(res)` gives the same `PivotlyError` (status, body, code). Thrown without `await` it is a Promise with none of them, so `onError` sees no status and the shell's no-retry rule for a 4xx (`src/main.jsx`) no longer applies (P5). `seg(value)` encodes one path segment.
 
@@ -110,12 +110,12 @@ if (!res.ok) {
 }
 ```
 
-Envelopes (§4, §4.1, §4.2): most answers are `{data, meta, status, error, message?}` (success adds `pagination` where a read pages; an error adds `error_code` and `details` where given). The envelope's `status` usually equals the HTTP status; where they differ the bridge goes by the HTTP status, except for a 2xx answer whose envelope has `error: true` (above). Exceptions (§4.2; §14.1, "Permission refusals are not the standard envelope"; §14.34, "Prompt answers are not the standard envelope"; §14.36, "Script run answers"; §14.38, "Workflow runs answer with HTTP 200"):
+Envelopes (§4, §4.1, §4.2): most answers are `{data, meta, status, error, message?}` (success adds `pagination` where a read pages; an error adds `error_code` and `details` where given). The envelope's `status` usually equals the HTTP status; where they differ the bridge goes by the HTTP status, except for a 2xx answer whose envelope has `error: true` (above). Exceptions (§4, §4.2, §4.1, §3.4, §14.2, "HTTP status and envelope status can differ"):
 
-- §10.10 answers HTTP 202 with envelope `status` 200.
-- §10.13 answers HTTP 200 for queued, timed-out, finished and schedule-armed runs (envelope `status` 202, or the status a declared response names) and for its refusals, which carry `error: true` with envelope `status` 422 or 429 (the bridge throws them as `http` errors with the envelope's `status`, 422 or 429); its other failures keep their HTTP status.
-- Prompt replies (§10.1, §10.2), the route 404 (A-22) and the other §4.2 non-envelope bodies are not envelopes.
-- App and page resolve answer in the platform's own envelope `{result, message, error_code, error_message, error_detail, meta, data}`, with no `status` or `error` (`app.md` §10.1, `app-page.md` §10.1).
+- §10.11 answers HTTP 202 with envelope `status` 200.
+- §10.14 answers HTTP 200 for queued, timed-out, finished and schedule-armed runs (envelope `status` 202, or the status a declared response names) and for its refusals, which carry `error: true` with envelope `status` 422 or 429 (the bridge throws them as `http` errors with the envelope's `status`, 422 or 429); its other failures keep their HTTP status.
+- Prompt replies (§10.1, §10.2), the route 404 (A-22) and the other non-envelope bodies (§3.4, §10.7, §10.10) are not envelopes.
+- App and page resolve answer in the platform's own envelope `{result, message, error_code, error_message, error_detail, meta, data}`, with no `status` or `error` (`app.md` §10.1, `app-page.md` §10.1), except a missing `app.resolve` (`app.md` §3.3).
 
 401s (§3.1, §3.4), all in the standard envelope:
 
@@ -124,7 +124,7 @@ Envelopes (§4, §4.1, §4.2): most answers are `{data, meta, status, error, mes
 | `Missing bearer token`, `Invalid token format`, `Unsecured tokens are not accepted`, `Token validation failed` (expiry included; the reason is not returned) | the token was refused | one shared refresh, one retry; a second 401 is final (`unauthorized`); no token after the refresh is `signed-out` |
 | `Authenticated user was not found in IAM` (`meta.code` `USER_NOT_IN_IAM`) | the token is valid but no platform user record matches it; a new token cannot fix it | no refresh, no retry (`not-in-iam`) |
 
-**403** has two shapes (§3.4, §4.2): a missing claim is a bare `{"error":"…"}` (`Authorization failed. You don't have access to perform this action.`), with no `status`, `message` or code and no word on which permission was missing; a refusal from inside the platform is an envelope with its own message, some with an `error_code`: the §11 rows (`You do not have access to this folder` on a file download, `EVENT_SUPPRESS_DENIED` on a record write, the script runner's message; §11, §4.2, §4.3). Not every access refusal is a 403: a read without data access is 400 with `error_code` `P0001` and message `READ_ACCESS_DENIED` (§3.4).
+Outside the resolves' own refusals (`APP_ACCESS_DENIED`, `PAGE_ACCESS_DENIED`, §2.3), **403** comes in two kinds, both in the standard envelope: a missing claim is 403 `You do not have the <object_type>.<action> permission.` with no `error_code` (§3.4); a refusal from inside the platform is an envelope with its own message, some with an `error_code`: the endpoints' own rows (`You do not have access to this folder` on a file download, §10.7; `EVENT_SUPPRESS_DENIED` on a record write, §10.3, §11; the script runner's message; §4.2). Not every access refusal is a 403: a record read without data access is 400 with `error_code` `P0001` and message `READ_ACCESS_DENIED` (§10.4, §11). A permission check that itself fails (an `X-Tenant-Id` that is not a UUID, for example) is 500 `Failed to check authorization via …` (§4.4).
 
 ## Endpoints
 
@@ -140,7 +140,7 @@ The index of every call the app may make, the async starts (each a new run, neve
 | `allow-popups`, `allow-popups-to-escape-sandbox` | `target="_blank"` and `window.open` work, unsandboxed | §6.3 |
 | No `allow-top-navigation` | `target="_top"` or a `top.location` change does nothing | §6.3 |
 | Shared storage | local storage, session storage, IndexedDB, the Cache API and cookies are the Portal origin's, shared with the Portal (its sign-in included) and every other native app. Never `localStorage.clear()` / `sessionStorage.clear()`; every key starts with `pivotly.app.<app_slug>.` (`src/pivotly/storage.js`); every IndexedDB database the app opens or deletes is named with `appDbName()`; no service worker, no Cache API, no listing of IndexedDB databases, never a stored token. Portal sign-out clears local and session storage; a Portal worker update deletes every other Cache API cache | §6.3, P12, F44 |
-| Routing | in-memory or hash routing only; no path-based `pushState` / `replaceState` and no browser-history router, since only a fragment resolves against a `blob:` URL | §2.3, P13 |
+| Routing | in-memory or hash routing only; no path-based `pushState` / `replaceState` and no browser-history router (the page's document URL is a `blob:` URL, against which paths relative to the page cannot be resolved) | §2.3, §6.1, §6.5, P13 |
 
 No run-time base source: the bundle reads no query parameter, storage key, injected `apiBaseUrl`, `ancestorOrigins` or referrer for the API base, and has no localhost fallback (P10).
 
@@ -156,7 +156,7 @@ A live app whose runtime config was not injected (no lowercase `</head>`, or the
 
 `npm run verify` (P15) fails unless:
 
-- [ ] `dist/` holds only `index.html`, with no external or relative references.
+- [ ] `dist/` holds only `index.html` and one `index.<environment>.html` per other complete environment (P17), and each of them passes every check below; with no external or relative references.
 - [ ] `index.html` has no UTF-8 BOM and no NUL byte; is at least 5 KB (smaller is taken as truncated) and at most 52,428,800 bytes (larger fails: the skill does not upload it, F16, D-97), with no warning below that, since Step 8 decides the upload path (F16, D-75).
 - [ ] Exactly one each of `<!doctype html>`, `<html>`, `<head>`, `</head>` (lowercase), `<body>`, `</body>` and `</html>`; the first `</head>` after `<head>`, with no `<body>` before it.
 - [ ] A `<div id="root">` and an inline script; every inline script still parses after a simulated config injection.

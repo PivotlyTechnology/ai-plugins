@@ -38,6 +38,9 @@ and each failure is fixed or is a known **Needs manual fix** item in §7.
   replacement file gets a new line with its own size, SHA-256 and date; never rewrite an earlier one. In a
   record written for a saved app: the live `index.html`'s size from its folder's listing (the listing gives
   no checksum) and, when the user supplied their copy, its size and SHA-256 and whether the sizes match.
+- **Environment:** the supplied file serves only the environment whose API base it calls (the base it sends,
+  from the Step 1 checks); another environment needs its own file from the user, uploaded beside it as
+  `index.<environment>.html` (D-114). One line per file, its environment named.
 - **Security checks** (D-103), run at Step 1 right after the file is measured: each finding of
   `python3 <skill>/scripts/check_html.py <file>` (a script, stylesheet or module loaded from another site; a
   `javascript:` link in the markup) with why and the user's decision, or "none"; then always the line "Raw-HTML

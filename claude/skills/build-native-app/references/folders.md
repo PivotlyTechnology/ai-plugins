@@ -17,7 +17,7 @@ For a new app only (F5, D-02):
 4. Recommend `fsl-local` and require an explicit choice; never assume or defer. When `fsl-local` is not offered, say
    so (an administrator can enable it).
 5. Any other location gets a warning and its own yes: an external provider keeps the bytes (`files.md` §10.3) and
-   whether the entry page can read them depends on the storage (§2.2 check 7), so the app will likely not open. The
+   whether the entry page can read them depends on the storage (§2.2 step 8), so the app will likely not open. The
    yes is recorded with the chosen slug in LLD-4 (in index.html mode, the intake record, F26). When `fsl-local` is
    not offered, every location offered gets that warning and its own yes.
 6. A no to the warning returns to the list. When every location offered has been declined, it is the none-left

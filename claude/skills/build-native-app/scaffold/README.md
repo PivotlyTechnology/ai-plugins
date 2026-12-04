@@ -1,10 +1,12 @@
 # Pivotly native-app scaffold (React + Vite + Mantine)
 
 The skill copies this scaffold, builds the pages from the approved design, bakes the configuration,
-verifies the single-file build, and hands `dist/index.html` over for upload.
+verifies one single-file build per environment, and hands `dist/index.html` (the home environment) and
+`dist/index.<environment>.html` (every other environment) over for upload.
 
 ## Wired to the Pivotly runtime contract (do not remove)
-- `src/pivotly/config.js` — the baked values: `VITE_PIVOTLY_API_BASE` (no version), `VITE_PIVOTLY_APP_SLUG`,
+- `src/pivotly/config.js` — the baked values, from the environment's env file (`scripts/envs.mjs`, D-114):
+  `VITE_PIVOTLY_API_BASE` (no version), `VITE_PIVOTLY_APP_SLUG`,
   optional `VITE_PIVOTLY_DATA_TENANT_ID`, the one tenant a build serves, baked only when `surface.json` lists
   `multi_tenant_domains`: sent as `parameters.tenant_id` on Core Data calls to those domains, and as `X-Tenant-Id`
   only on process-engine resolves and actions on those domains, on report runs, their status reads and PDF
@@ -20,7 +22,7 @@ verifies the single-file build, and hands `dist/index.html` over for upload.
 - `src/pivotly/api/*` — one module per capability, each helper a standalone named export over the bridge:
   `records` (core-data read/write), `transactions`, `attachments`, `scripts`, `workflows`, `prompts`,
   `processEngine`, `permissions`, `views`, `picklists`, `reports` (run, follow, download the PDF), `resolve`
-  (app / page), `me`; `poll` for start-then-poll. `components/ReportView.jsx` shows a report's HTML preview in
+  (app / page), `me`, `variables` (Pivotly environment variables); `poll` for start-then-poll. `components/ReportView.jsx` shows a report's HTML preview in
   a sandboxed frame and downloads its PDF.
   `package.json` declares `"sideEffects": false`, so only the helpers the app imports end up in the build.
 - `src/pivotly/storage.js` — browser storage with keys prefixed `pivotly.app.<app_slug>.` (the frame shares the
@@ -60,28 +62,48 @@ verifies the single-file build, and hands `dist/index.html` over for upload.
   scheme, `buttonIcons` (true in generate mode) and, in handoff mode, the design's values `verify` compares the rendered app with.
 
 ## Build & verify
+Every value the build takes from the environment lives in one env file per environment in this folder (D-114,
+D-115): `.env.<environment>` for each environment LLD-2 records, named as `pivotly_server_info` lists them in
+`environment_urls` or as the user added them (`.env.development` and `.env.production` when the server lists
+none). `src/pivotly/environments.json` names the home environment, the one the app is built and tested in
+(`{ "home": "<name>" }`; `development` without the file). There is no shared `.env` and no `.local` file. Each
+file holds the same keys, as `KEY=value`:
+
+```bash
+VITE_PIVOTLY_API_BASE=https://<host>/<prefix>/api   # that environment's API base, without the version
+VITE_PIVOTLY_APP_SLUG=<app_slug>                    # the same in every file
+VITE_PIVOTLY_DATA_TENANT_ID=                        # that environment's tenant UUID, only for a multi-tenant domain
+VITE_APP_<NAME>=                                    # the app's own values that differ per environment
+```
+
+A file holds only `VITE_` keys and never a secret: its values are compiled into an `index.html` anyone who opens
+the app can read. An absolute URL or a UUID the app needs is read from `import.meta.env`, never written in `src/`.
+
 ```bash
 npm ci
-VITE_PIVOTLY_API_BASE="https://<host>/<prefix>/api" VITE_PIVOTLY_APP_SLUG="<app_slug>" [VITE_PIVOTLY_DATA_TENANT_ID="<uuid>"] VERIFY_REQUIRE_BROWSER=1 npm run verify
+VERIFY_REQUIRE_BROWSER=1 npm run verify
 ```
 `npm ci` installs exactly the versions in `package-lock.json`, which ships with the scaffold and travels in the
 app kit (D-103). Run `npm install` only after adding or removing a dependency (or merging a source's
 `package.json`), and keep the lockfile it writes; never delete the lockfile to get past an install error.
 `package.json` pins Node 26, the latest LTS (`engines`); another Node major only warns.
 
-`vite build` refuses to run without a valid base (absolute, no `/v<N>` at the end, not localhost) and slug
-(at most 100 characters), with a data tenant that is not a UUID, with the retired `VITE_PIVOTLY_TENANT_ID` set,
-or with `multi_tenant_domains` listed in `src/pivotly/surface.json` and no data tenant baked. `npm run verify` builds the single
-self-contained `dist/index.html` and runs `scripts/verify.mjs` (static checks on the file and on `src/`, then a
-browser render walk when a browser is available; `VERIFY_REQUIRE_BROWSER=1` makes the walk mandatory; the data tenant in brackets is set only when the
-app bakes a tenant).
+`npm run build` (`scripts/build.mjs`) builds every complete environment: `dist/index.html` for the home one and
+`dist/index.<environment>.html` for every other one. An environment whose file lacks its API base, its slug or
+(for a multi-tenant domain) its tenant is not built and is named; the home one must be complete. The build
+refuses a base that is not absolute, ends in `/v<N>` or names localhost; a slug longer than 100 characters; a
+tenant that is not a UUID, or one set while `src/pivotly/surface.json` lists no multi-tenant domain; the
+retired `VITE_PIVOTLY_TENANT_ID`; a non-`VITE_` or secret-looking key; env files with different keys or slugs;
+and a `VITE_` value set in the shell. `npm run verify` builds, then runs `scripts/verify.mjs` on every built file
+(static checks on each, and on `src/`), then a browser render walk on `dist/index.html` when a browser is
+available (`VERIFY_REQUIRE_BROWSER=1` makes the walk mandatory).
 
-Upload **only** `dist/index.html` into the app's version folder, and point the app's `runtime_package.path`
-at that folder's id (`package_type: "react_vite"`, `entry_file: "index.html"`).
+Upload every built file into the app's version folder, under the same name, and point the app's
+`runtime_package.path` at that folder's id (`package_type: "react_vite"`, `entry_file: "index.html"`).
 
 ## Preview while authoring
 ```bash
 npm run dev            # dev mode: real layout, SAMPLE data from src/pivotly/preview.js, no API calls
 ```
-The built `dist/index.html` also previews outside Pivotly (no injected runtime config → sample data).
+Every built file also previews outside Pivotly (no injected runtime config → sample data).
 It shows live data only when the Portal opens the published app.

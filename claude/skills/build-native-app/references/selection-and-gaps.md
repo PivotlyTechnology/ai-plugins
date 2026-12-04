@@ -14,7 +14,7 @@ through its owning skill; this skill decides what to send and when (F2).
 | Search over records | server-side search (`like` with `*` / `?` wildcards, F20) | filtering a whole domain in the browser |
 
 A view's rows are not filtered by the caller's identity, `X-App-Slug` or `X-Tenant-Id`: it returns every row its
-query selects, unless it filters on a parameter, and a parameter is not access control (§10.21, F20).
+query selects, unless it filters on a parameter, and a parameter is not access control (§10.22, F20).
 
 **Exceptions.** A trivial exception is allowed only when written under TD § Exceptions (F9): a real waiver, such
 as a subtotal over the lines one page already shows. It is marked in source as F20 says, with a reason after
@@ -30,6 +30,15 @@ Filtering a small static set in the browser needs no exception (F20).
 In index.html mode this step does not apply: the file is fixed, so F9 is neither applied nor waived; what the
 file calls is checked at Step 3 (F21).
 
+## Outside systems
+
+A native app reaches no system outside Pivotly by itself: it calls only the Pivotly API through the bridge (no direct `fetch`, P5), and nothing it holds is hidden from its users (P17 point 6, D-116). So every integration with an outside system (another API, a database, a mail or file service) is designed here as server-side work, in one of two ways (F7 "Outside systems", D-117):
+
+1. **Reads** the pages show often (lists, lookups, dashboards) are synced into a domain by a script or workflow on a schedule or on an event (F14 step 4a), and the pages read the domain like any other data, so a page view never waits on the outside system.
+2. **Writes and actions** a user starts run a script (`runScript`) or a workflow (`runWorkflow`) per action, or an event rule when the write can follow the record's save.
+
+Either is a **workflow** when connector steps cover it, a **script** when it needs logic, an API without a connector, several calls or paging. Its credentials are a connection (preferred) or a secret allowed for the script, each set up by the administrator in each environment under the same name (P17 point 15), never in the app. The script or workflow fixes the outside address and the operation, takes only data from the app and checks it, and returns only what the page needs, never a credential or a token. A page that starts one shows a pending state and follows it to its result with the helpers of `endpoints.md`, "Async starts" (`followScriptJob`, `followWorkflowExecution`), showing a `result` other than `success` as a failure. Each integration is recorded in LLD-1 (§5 scripts, §6 workflows, §10 event rules) with its outside system, its way (sync, per action or on an event) and its credential, and settled at the design gate (F7, D-117).
+
 ## Reading published state
 
 Gap analysis (K-11) reads, for every item the app uses, the authored item and its published state through its
@@ -42,12 +51,16 @@ Gap analysis (K-11) reads, for every item the app uses, the authored item and it
 | Picklist | `manage-picklist` | published (F7) |
 | Script | `manage-script` (its code with `write-script`) | as the last class in "Classification and Phase-0 actions" below says |
 | Report | `manage-report`: both reports of each pair (the `html` preview and the `pdf` download), and the scripts, domains and data views their sources run (F30) | published (F7) |
-| Workflow | `manage-workflow` (`get_publication`) | published: §10.13 runs the published version (F7) |
-| Prompt | `manage-prompt` | once it exists: it has no publication step (§10.1, F7) |
+| Workflow | `manage-workflow` (`get_publication`) | published: §10.14 runs the published version (F7) |
+| Prompt | `manage-prompt` | once it exists: it has no publish step (`prompt.md` §1) and a run uses its current saved configuration whether or not it was ever published (§10.1, F7) |
+
+**Default Run As account (F7, D-119, D-120).** For each script and workflow a page starts, each script a task of a page's process-engine action runs (`action.md` §6.2) and each script a report the pages run has as a data source (§10.18), read too whether its publication names a default Run As account: a script's publication carries it in `cfgData.default_run_as_username` (`script.md` §9.2, §3.4); a workflow's publication returns no account (`workflow.md` §6.3), so read the item's `cfg_data.default_run_as_username` when the publication's `source_cfg_version` equals the item's `version` (a publish checks the draft it publishes, `workflow.md` §6.3, §9.2), and otherwise treat it as not known, raised the same way. Without `run_as_id` a run takes that account instead of the person using the app (§10.11, §10.14), a script task is queued as it (§3.3) and a report's script source runs as it (§10.18); a script task and a report's script source are started by the user's action, so they follow the same rule as a page's run. A workflow task runs as the person using the app whatever the workflow names (§3.3), so it raises no such `decision`. Each one that names a default Run As account is raised as a `decision` at the design gate, with two options: (a) a separate script or workflow for the page's runs, with no default Run As account, the original kept for its schedules or event rules (the page, the action's task through `manage-action` or the report's source through `manage-report` then names it); (b) the default cleared and the item republished through its skill (F14), when nothing else needs that account. Until it is settled the item is `[to-author]`; LLD-1 §5 and §6.1 record the choice for each item and "the person using the app" as the Run As of the runs the pages start (F40; `design-gate.md`, "Who uses the app: roles and data access").
+
+**Schedule-only workflows (F7, D-121, D-122).** For each workflow a page starts, read too whether it is schedule-only: every trigger in its draft's `triggers` a schedule, at least one not disabled (`workflow.md` §10.1, which reads the draft, not the publication). A page never runs one, since its call starts no run (§10.14): the design gate refuses that page action, and a page that needs it run now gets a separate workflow with a `manual` trigger (`workflow.md` §6.5), designed in LLD-1 §6.1 like any missing workflow (D-77) and following the Run As rule above, the original kept for its schedules (the page then names the new one, as in option (a)).
 
 Processes (behind `pe_action`) and file sets are data sources and action targets no skill owns (F2): they
 cannot be read here. List each with the state it needs (a published process on the record's domain that offers
-the action, §10.20; an existing file set) and ask the user to confirm it. Confirmed → `[existing]`
+the action, §10.21; an existing file set) and ask the user to confirm it. Confirmed → `[existing]`
 (user-confirmed, recorded in LLD-1 §6, or in the intake record in index.html mode, F26); until then
 `[to-confirm]` (F8); a missing one is authored by the user outside this skill (F7). Saving, publishing and
 resolving a page check none of them (`app-page.md` §6.5, §6.6, §9.1, §10.1), so a wrong one fails only when the
@@ -61,14 +74,14 @@ delete leaves it) is ignored:
 - never a reuse candidate (F8), never `[existing]`, never re-enabled here;
 - it still holds its slug (P16), so an item the app needs is new, under another slug;
 - in index.html mode a call the file makes to it is flagged as not to be relied on, never fixed here, with
-  what still works by type (F26, §14.17, "Disabled items keep running"):
+  what still works by type (F26):
 
 | Disabled item | What still works |
 |---|---|
-| Script or prompt | cannot run (§10.10, §10.1) |
-| Domain | refuses Core Data calls once it is published again, since the calls check the copy of the flag its last publish took (§10.3, §10.4, §14.17) |
-| Workflow, report or process | keeps running while its publication is active (§14.17) |
-| Data view | runs through §10.21 while it has a publication; a form or picklist reading a disabled view fails (§14.17) |
+| Script or prompt | cannot run (§10.11, §10.1) |
+| Domain | refuses Core Data calls with 403 `domain disabled` (§10.3, §10.4) |
+| Workflow (published) | keeps running while its publication is active (§10.14) |
+| Data view | does not run (§10.22); a form or picklist reading a disabled view fails |
 
 The user decides how to go on, recorded as D-31 says (F7, F26, D-78, D-80).
 
@@ -82,7 +95,7 @@ Each item is classified, and its Phase-0 action is the one F14 lists (F7, F14):
 | Chosen to extend (F8) | `[to-author]` | update, then publish |
 | Exists but unpublished (otherwise usable); unpublished counts as missing (F7) | `[to-author]` | publish only |
 | Published-usable and user-confirmed | `[existing]` | nothing: it only satisfies dependencies, except for the app's Functional Area code, as `functional-area.md` says (a new or extended item takes it in its own save; a reused item that needs nothing else, one area-only update; an item already carrying the code, nothing, F14, F42) |
-| A script that is blank, published or not: a script is usable only when published and not blank (§10.10 runs only the published script and answers a blank one 404 `Script not published not found`), so an unpublished blank script is in this class, not "publish only" (F7) | `[to-author]` | update (give it its code), then publish (F14) |
+| A script that is blank, published or not: a script is usable only when published and not blank (§10.11 runs only the published script and answers a blank one 404 `Script not published not found`), so an unpublished blank script is in this class, not "publish only" (F7) | `[to-author]` | update (give it its code), then publish (F14) |
 
 In index.html mode, "offer to publish it" is only for an unpublished item otherwise usable; a blank script is
 offered as a fix like an unpublished item: code the user supplies (never invented), then its publish (F7, F26).
@@ -137,7 +150,7 @@ sets them and the closing summary lists them (F7, F39, D-72).
    setting, secret or connection found then is shown before that script's save. A missing connection does not
    stop the save: the script fails only when it runs, and the item goes to the closing summary (F39).
 2. A script LLD-1 §5 says runs on its own gets a "set up schedule" step right after its publish (`manage-script`
-   `create_schedule`, or `update_schedule` for one that exists), and then its next run time is read.
+   `create_schedule`, or `update_schedule` for one that exists), with the service account LLD-1 §5 names as its `run_as_id` (without one it would run as the published default, else as the user who last saved the schedule, `script.md` §3.4, §10.12; F40), and then its next run time is read.
 3. Each automatic reaction LLD-1 §10 records gets a create, then a publish, through `manage-event-rule`, after
    the domain it watches and the script or workflow it runs.
 4. Schedules and event rules are in the plan with the other items, each with its approval or inside F38's run;
@@ -193,12 +206,13 @@ is partial); every result is recorded in the intake record (F26, D-25). The chec
 |---|---|---|
 | Declared vs called slugs | a slug called but not declared, or declared but never called; an edit of the record the file does not support (a page it does not render, a data source it does not call) is a mismatch | ask; for a mismatch, a new file or the edit undone (F26, D-40) |
 | An item called that is unpublished and otherwise usable | it fails until published | offer to publish it (F26) |
-| A blank script, published or not | §10.10 does not run it | offer code the user supplies, then its publish (F7, F26) |
-| An unpublished workflow the file calls | §10.13 runs only the published version | offer to publish it (F26) |
+| A blank script, published or not | §10.11 does not run it | offer code the user supplies, then its publish (F7, F26) |
+| An unpublished workflow the file calls | §10.14 runs only the published version | offer to publish it (F26) |
 | A missing static picklist whose values are visible | it fails until created | offer to create and publish it, its complete manifest on `manage-picklist`'s Review card, or in full in the plan at a "Save and publish all" confirmation (F3, F26, F38) |
 | Anything else missing; a missing workflow or prompt | the file's calls are fixed | flag it; never invent a domain or view; never create a workflow or prompt here (F7, F26) |
 | Processes and file sets the file calls | no skill reads them | confirmed by the user, never created here (F7) |
 | A disabled item the file calls | see "Disabled items" above | flag it; the user decides (F26, D-31) |
+| A schedule-only workflow the file calls (F7) | the call starts no run (§10.14) | flag it as a problem in `intake.md`'s words: a separate workflow with a `manual` trigger that the file calls instead, the original kept for its schedules (a corrected file before the app is saved, an amend after, F19); the user decides (F26, D-31, D-121, D-122) |
 | The tenant the file sends for a multi-tenant domain | Core Data takes the tenant only from `parameters.tenant_id`, never from `X-Tenant-Id` (`core-data.md` §3.2), so a call without `tenant_id` fails (`TENANT_REQUIRED`, `core-data.md` §10.1, §10.2) | flag it, then a corrected file or the user's acceptance (F7) |
 | A file that sends `X-Tenant-Id` on every call | P3's consequence: on those calls the app's roles stop counting | recorded in the intake record with that consequence, as `baked-values.md`, "The tenant" says (P3, D-32, D-85) |
 | An earlier `</head>` text (in a comment, script or template in the head) | the runtime config is inserted at the first one and can break that script (§6.1) | flag it, with why (F26) |
@@ -258,7 +272,9 @@ says, in dependency order (D-13):
    `manage-prompt` (a slug found, disabled or not, is taken, as P16 checks app and page slugs); it is created in
    the save pass and the plan marks it "live at create". A workflow is created or updated in the save pass and
    published in the publish pass; its publish makes a new version live and starts any schedule or webhook
-   trigger it declares, which its card says in plain words, as for an event rule.
+   trigger it declares, which its card says in plain words, as for an event rule. A schedule trigger carries the
+   service account LLD-1 §6.1 names as its `config.run_as_id` (a fired run takes the schedule's Run As account,
+   else the publication's default, `workflow.md` §6.5.3; F40).
 5. **Resolve check (F14 step 5).** After its source is published, resolve every dynamic picklist once through
    `manage-picklist`; an error or null values is a failure, except for a picklist sourced from a workflow or
    script, whose resolve answers `deferred: true` instead of values (`picklist.md` §10.1): that is expected.
@@ -304,9 +320,19 @@ A domain the app uses whose schema has `multi_tenant: true` cannot be read or wr
 (`TENANT_REQUIRED`, `core-data.md` §10.1, §10.2), and a write to a domain whose FK targets one fails without it
 (`FK_TENANT_REQUIRED`, `core-data.md` §10.1) (F7).
 
-- **Build modes:** raise it with the user as a `decision` (D-24): the tenant and its scope as `baked-values.md`,
+- **Build modes:** raise it with the user as a `decision` (D-24): keep the domain, with one tenant for every
+  environment asked in the Step 3 environment message (P17 point 7), and the tenant's scope as `baked-values.md`,
   "The tenant" says, read then, or another domain in its place; the answer is recorded in LLD-2 and the domain
   listed in `surface.json` `multi_tenant_domains` (F7, F20, P3).
+- **A report's record source on a multi-tenant domain:** for each report the app runs, read each `domain_query` (record) source on a multi-tenant domain (listing that domain in `multi_tenant_domains` too) with its `app_slug` mapping and parameter, as P3 (`baked-values.md`, "The tenant") says:
+  - the mapping with every guard and this app's slug in the `enum`, or a fixed `app_slug` of this app → nothing;
+  - every guard but this app's slug missing from the `enum` → add it through `manage-report` in Phase 0
+    (`[to-author]`; no other app breaks);
+  - a fixed `app_slug` of another app → the parameter, its `enum` holding that slug and this app's and its
+    `default` that slug, so runs that send none read as before (`[to-author]`);
+  - no `app_slug` mapping, or a parameter missing a guard → a `confirm` naming what changes (runs from anywhere
+    that send no `app_slug` then fail with 400 `Parameter validation failed`): yes → the parameter declared
+    `required` with the mapping (`[to-author]`), no → replace the source or the report (F30, D-126).
 - **A dynamic picklist** whose `domain_query` source is a multi-tenant domain is flagged as a `decision` too: its
   resolve gets no tenant, since the app sends no `X-Tenant-Id` on a resolve (`picklist.md` §3.1, §10.1 pass the header to the resolve only when it is sent, D-107), and the docs don't say what it then lists (F7).
 - A write's `_expands` children and bundle items inherit the request's `parameters`, `tenant_id` included

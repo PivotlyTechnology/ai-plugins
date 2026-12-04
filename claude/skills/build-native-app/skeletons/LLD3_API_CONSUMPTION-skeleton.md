@@ -28,7 +28,7 @@ The complete set the app uses:
 | app resolve (always: the shell, at start-up) | `GET /v3/native-apps/{app_slug}/resolve` | `app.resolve`; then `app.access`, checked inside the platform (403 `APP_ACCESS_DENIED`) | no body; `app_slug` is the baked slug | the platform's own envelope (§3); the shell reads `data.app` (`identity.name`; `pages[]`: `page_slug`, `label`, `visible`, `show_in_menu`, `display_order`), `data.claims`, `data.data_access`, `data.actions` |
 | list / read | `POST /v3/core-data-read` | none at the request layer (data access rules) | `parameters`: `domain`, `system` (`core`), `app_slug`; `filters`, `select_cols`, `sort_col`/`sort_dir`, `limit`/`offset` (the helper's 100/0), `count_mode`, `expands`; `tenant_id` on a multi-tenant domain | `data` rows; `meta.total_records` (may be null), `meta.has_more` |
 | write | `POST /v3/core-data-write` | none at the request layer (data access rules) | `parameters`: `domain`, `system` (`core`), `operation`, `latency` (`synchronous`), `app_slug`; `core_record_id` to target a record; `tenant_id` on a multi-tenant domain; `data`: the record (an array for a bundle) | `synchronous`: 201, the record in `data`; other latencies: 202, `meta.tx_id` |
-| view execute | `POST /v3/data-views/{slug}/execute` | `data_view.execute` | `parameters`: only the view's declared `p_` parameters | `data`: every row, unpaged |
+| view execute | `POST /v3/data-views/{slug}/execute` | `data_view.execute` and Read on the view (LLD-1 §9) | `parameters`: the view's declared parameters except `p_limit` / `p_offset` (they come from `limit` / `offset`); `limit` (1–1000), and only with it `offset` and `count_mode`, to read a page | `data`: every row without `limit`; with it one page, `meta.total_records` (may be null), `meta.has_more` |
 | dynamic picklist | `POST /v3/process-engine/picklist/resolve` | `picklist.resolve` | `slug`, `parameters`, `search`, `record_context`, `limit`/`offset` | `{ data:{ values:[...] } }` |
 | static picklist | `GET /v3/picklists/{slug}/values` | `picklist.view` | — | `data`: `value`, `label`, `description`, in authored order |
 
@@ -49,9 +49,9 @@ the standard envelope (LLD-0 C5 — cite it); name each exception the app meets:
 the platform's own envelope (`result`, `message`, `error_code`, `error_message`, `error_detail`, `meta`,
 `data`; no `status` or `error`); prompt replies are raw objects (the queued 202
 `{status, job_id, poll_url}`, the run result object, the run status; native-app reference §4, §10.1,
-§10.2); the attachment download and a report's PDF are file streams, read as a Blob (§10.9, §10.6); a report
-run answers in the standard envelope, its HTML inline in `data.htmlContent` (§10.17); a 403 for a missing claim is a bare
-`{"error":"…"}` (§3.4). Note the domain-write `core_record_id` targeting rule.
+§10.2); the attachment download and a report's PDF are file streams, read as a Blob (§10.10, §10.7); a report
+run answers in the standard envelope, its HTML inline in `data.htmlContent` (§10.18); a 403 for a missing claim has the
+message `You do not have the <object_type>.<action> permission.` and no `error_code` (§3.4). Note the domain-write `core_record_id` targeting rule.
 
 ## 4. Auth & base
 The token bridge (cite LLD-0 C5 / LLD-2 §6); the API base and the tenant as LLD-2 §6a records them (cite

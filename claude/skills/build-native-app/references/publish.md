@@ -16,11 +16,11 @@ follow them there (F17). In the build modes the manifests are the files Step 7 w
 | Page claims vs action claims | A page's `security.required_claims` is its `<page_slug>.view` plus only a claim the design requires of everyone who opens the page; each action's claim goes in that action's `required_claim` only (`app-page.md` §6.4, §6.6, F17). Resolve refuses a page with 403 `PAGE_ACCESS_DENIED` unless every listed claim is held (`app-page.md` §10.1), so an action claim there shuts out read-only users. |
 | `security.claims` | The superset of every `<page_slug>.view`, every action claim and every claim a shell read declares. This is this skill's rule (F17): the platform does not check it against pages or actions, at save or publish (`app.md` §6.4.1, §6.4, §9.1). |
 | `pages[]` | One entry per page with its five required fields `page_slug`, `path`, `label`, `show_in_menu`, `display_order`; `page_slug` and `path` each unique (`app.md` §6.6). A detail page's entry has `show_in_menu: false` (F31). |
-| `runtime_services.data` | Exactly the layout's shell reads (`surface.json` `shell.reads`, F29), each `{ "source_type": "domain", "domain": … }` or `{ "source_type": "view", "source_slug": … }`; `[]` when the layout shows no data (F17). A shell domain not published fails the app resolve (500 `DATA_SOURCE_UNRESOLVED`, `app.md` §10.1) and the entry page (403 `APP_ACCESS_DENIED`, §2.2 check 6), so each is published before the app (F14). |
+| `runtime_services.data` | Exactly the layout's shell reads (`surface.json` `shell.reads`, F29), each `{ "source_type": "domain", "domain": … }` or `{ "source_type": "view", "source_slug": … }`; `[]` when the layout shows no data (F17). A shell domain not published fails the app resolve (500 `DATA_SOURCE_UNRESOLVED`, `app.md` §10.1) and the entry page (403 `APP_ACCESS_DENIED`, §2.2 step 7), so each is published before the app (F14). |
 | `offline` | Always sent, from the offline level: `true` for offline reading or offline edits, `false` for online-only (LLD-2; in index.html mode the intake record's "Offline level" line in "1. App", online-only when it has none) (F44 point 2, D-95, `app.md` §6.2). Except a live `offline: true` the design does not record: it is shown with what it does and asked about once before the manifest changes it (F44 point 2, `offline.md`). Publish copies it and the Portal reads the published value (`app.md` §6.8). |
 | `multi_tenant` | `true` when the app uses a multi-tenant domain (F7): the Portal's role screens read the saved app's value to offer tenant roles for it (F40, `app.md` §6.5.2); it takes effect at the save and is not published (`app.md` §6.8). A live `multi_tenant: true` is carried over on every update, even once the app uses no multi-tenant domain: an update replaces the whole `cfg_data` (`app.md` §8.5) and an absent key counts as `false` (`app.md` §6.2), while a tenant role may still rely on it. Never set back to `false`; say so when an amend removes the app's last multi-tenant domain. Left out only when neither the design nor the live app has it (F17, D-95, D-96). |
 | `security.permission_codes` | Always sent and never empty, with each gated form's `<page_slug>-<form>-form.create` / `.edit` code (F17, D-83, D-100). |
-| `runtime_package` | `path` is the UUID of the `v<N>/` folder the file was uploaded into, `entry_file` `index.html` (F6, D-04, `app.md` §6.3). Always written `runtime_package.path`, never a bare `path`: `pages[].path` is the page's route (`app.md` §6.6). A `path` that is not a UUID fails the entry page with 500, another folder's id (the base folder's, say) with 404 `Entry file not found` (§2.2 check 4). |
+| `runtime_package` | `path` is the UUID of the `v<N>/` folder the file was uploaded into, `entry_file` `index.html` (F6, D-04, `app.md` §6.3). Always written `runtime_package.path`, never a bare `path`: `pages[].path` is the page's route (`app.md` §6.6). A `path` that is not a UUID fails the entry page with 500 `Internal server error`, and another folder's id (the base folder's, say) serves that folder's own file of that name or answers 404 `Entry file not found` (§2.2 step 5). |
 | `area` | The app save carries the app's Functional Area code in every place the app tool takes an `area` (today only its item-level `area`, F17, F42 point 7, D-102); a page save carries it too, in the item-level `area` the app-page tool takes, as F42 point 7 says (F17, D-84, D-109). |
 
 **`security.permission_codes`** (F17). Always sent and never empty: the app tool refuses a save whose `claims`
@@ -29,10 +29,8 @@ field (`app.md` §6.5.1). Build it as `manage-app` builds it (one `{ code, objec
 code with a plain description), from every code people need to use the app, each once: `app.resolve`,
 `app.access`, `app.view`; every page's `required_claims`; every action's claim; every claim a shell read
 declares; and the permission each call the pages make requires (for example `data_view.execute`,
-`report.execute`, `folder.download`, `picklist.view` for a static picklist's values (D-109),
-`picklist.resolve`; for each process-engine action `action.execute` or
-`simulator.execute` and the action's own permissions; `simulator.resolve` or `simulator.view` when a page
-resolves a process). A page that runs a report needs `report.execute` and, for its PDF download,
+`report.execute`, `folder.download`, `picklist.view` for a static picklist's values (D-109), `picklist.resolve`, `variable.view` when the app reads a Pivotly variable (D-116); for each process-engine action `process.view`, `process.execute` and the action's own permissions; `process.view` when a page
+resolves a process (§10.20, §10.21; instead of the code, an access grant on the process, which a process that requires access grants needs, §3.3); `prompt.execute`, `script_job.view`, `workflow.view` and `workflow_execution.view` for the runs the pages start and follow (§10.1, §10.2, §10.12–§10.15, F40)). A page that runs a report needs `report.execute` and, for its PDF download,
 `folder.download`; the `read` grant on the shared "Report Outputs" folder is a folder grant, not a code
 (F18, F30). Each gated form's `route` actions are action claims like any other (F20, D-100), and a form
 code's description is, in F17's words (`<Form>` the form's name as the user sees it, `<record claim>` the
@@ -42,7 +40,7 @@ claim of the page's `record_insert` or `record_update` action):
 - `.edit`: Open the <Form> form to edit a record. Saving also needs <record claim> and Update and Direct Write access to the domain.
 
 Never a wildcard, the generic `page.view` or an authoring code (`app.create`, `app.edit`, `app.publish` …);
-data access rules and folder grants are not codes. What it does for the app's roles: it is the app's
+data access rules, folder grants and access grants on items (F40's `app` roles hold them on the scripts, workflows, prompts and reports the pages run, on the scripts and workflows the tasks of their process-engine actions run and on the scripts their reports' script sources run, §3.3, §10.18, §14.1) are not codes. What it does for the app's roles: it is the app's
 permission catalog, what the role editor offers for this app's own roles (scope `app` or `tenant`), read
 from the saved draft at once, granting nothing and never consulted by resolve (`app.md` §6.5, D-83); a `tenant` role's codes come from
 it too (D-85). An update keeps every stored entry, adds what is missing and removes a code nothing checks
@@ -140,8 +138,8 @@ changes.
 
 Before the acceptance run, take who must open the app from F40's record (the Functional Design's §8 "Who uses
 the app" and LLD-4 §7 "Roles"; in index.html mode, ask) and tell the user what each of them needs (F18,
-F40). Each permission is granted for the app or platform-wide, never only through a tenant assignment or an
-included role: resolve counts neither (`app.md` §6.5.2, F40, D-85).
+F40). Each permission is granted on the app's `app` role, never only through a tenant assignment or an
+included role: resolve counts neither, and app users get no platform role (`app.md` §6.5.2, F40, D-85, D-126).
 
 | For | They need |
 |---|---|
@@ -150,13 +148,15 @@ included role: resolve counts neither (`app.md` §6.5.2, F40, D-85).
 | Each action they use | the action's claim (`app-page.md` §10.1) |
 | Each form they open | a gated form's `<page_slug>-<form>-form.create` / `.edit` code; for a form page, its `<page_slug>.view` (F40, D-100) |
 | Each call the pages make | the permission the §10 intro table names for it, as `endpoints.md` lists it |
-| A static picklist | `picklist.view` for its values (§10.22) and `picklist.resolve` for the resolve that follows an empty or failed read (F18, D-109) |
+| A static picklist | `picklist.view` for its values (§10.23) and `picklist.resolve` for the resolve that follows an empty or failed read (F18, D-109) |
 | A dynamic picklist | `picklist.resolve` (`picklist.md` §3) |
 | Core Data reads and writes | no permission: data access rules decide instead (§10.3, §10.4) |
 | A page that runs a report | `report.execute`; for the PDF download also `folder.download` and a `read` grant on the shared "Report Outputs" folder (F18, F30) |
+| The items the pages run | the access grants (view and execute), on the `app` role, on the scripts, workflows, prompts and reports the pages run, on each process whose actions the pages run when it needs one, on the scripts and workflows their process-engine actions' tasks run, and on their reports' script sources (F40) |
+| A report's record source | Read on its domain, in the `app` role's data group or, for a multi-tenant domain, in the `tenant` role's data group (F40) |
 | An app using a multi-tenant domain | also their tenant's role, with the permissions of the calls that carry the tenant (`baked-values.md`, "The tenant"; P3, F40) |
 
-This skill grants none of them (F2): a Pivotly administrator does, and the closing summary lists them (F39).
+In index.html mode these items come from the intake record's "4. Items the file uses". This skill grants none of them (F2): a Pivotly administrator does, and the closing summary lists them (F39).
 
 ## The acceptance run
 
@@ -206,8 +206,9 @@ or republished the app, by the "**Open the app:**" line of "The app's link" (F39
 | Things the app relies on that aren't ready | a workflow or prompt not ready after Phase 0, a connection a workflow step needs, the processes and file sets of F7 not confirmed or not in the state they need |
 | Automatic runs and automatic reactions not set up | F14 step 4a, declined or failed |
 | Where the app is stored | only when it is not `fsl-local` (F5); "fix <n>" is a change to the app (F19) |
+| Other environments | P17: an incomplete one (its API address or tenant not known yet), "env <n>" giving its value, which is an amend; one built without an app value, given the same way (F19); every built one, set up there after each transport and, once, part before and part right after its first transport, with the items the transport does not carry (`baked-values.md`, "Environments", point 15) |
 | Who can't use the app yet | F40's record and what is not yet in place |
-| For your administrator | in this order: data groups; roles (with their data group, scope, app or tenant and assignment); permissions per role (each on the app's permission list, so the role editor offers it for the app's roles, F17); folder grants ("Report Outputs", F30; `write` on a top-level base folder the skill created, F5; the base folder kept to the maintainers' role, F16); script settings and secrets (F7: a secret's value never shown, each secret allowed for its script); connections not ready (F7); the storage location to enable (F5); the Functional Area to create, re-enable or publish (F42) |
+| For your administrator | in this order: data groups; roles (with their data group, scope, app or tenant and assignment); permissions per role (each on the app's permission list, so the role editor offers it for the app's roles, F17); folder grants ("Report Outputs", F30; `write` on a top-level base folder the skill created, F5; the base folder kept to the maintainers' role, F16); script settings and secrets (F7: a secret's value never shown, each secret allowed for its script); connections not ready (F7); the storage location to enable (F5); the Functional Area to create, re-enable or publish (F42); the other environments' files to set up after each transport and, once per environment, the items the transport does not carry, and each tenant left for you (P17 points 12 and 15, `baked-values.md` "Environments"; section 9) |
 | Decisions you put off | decisions put off with a note (F11); "change <n>" starts a change that reopens it at the design gate (F19) |
 | Keep these files | F16, F22; a problem with impact "Changes later will be hard" only when the kit could not be stored |
 
@@ -225,7 +226,7 @@ to Pivotly (F39).
 - "Wait and check" (recommended): the skill waits. When the user says items are done (all, or by number), it
   rechecks what it can: an item's published state through its skill; a resolve of the app and its pages as
   the user; a role's claims through `admin-roles-permissions`; a data group's effective access through
-  `admin-data-access-control` (a data-access change takes up to 15 minutes to apply, §10.4); a connection
+  `admin-data-access-control` (a data-access change can take up to 15 minutes to apply, §6.6); a connection
   through `manage-connection`; a test run of a script through `manage-script`, which really runs it, only
   with the user's approval; then the acceptance checks those items blocked. It shows the list again, until
   it is empty or the user stops. Another person's permissions and settings it cannot read are confirmed by
@@ -253,7 +254,7 @@ ones, F16) (D-81); in index.html mode once the intake record and `manifests/app.
 folder's id. Never earlier: copies taken before the upload hold the base folder's id, and a later amend's
 step 0 then reads them as out of date (F22).
 
-**Build modes.** Give downloadable copies of `dist/index.html` and the app kit `<app_slug>-kit.zip` (the one
+**Build modes.** Give downloadable copies of every built file (`dist/index.html` and each `dist/index.<environment>.html`, P17) and the app kit `<app_slug>-kit.zip` (the one
 packed last), which holds the source and the design set (`upload.md`, "The app kit", D-42, D-43). Tell the
 user to keep the kit: a later change in another session needs it when the kit in the app's folder cannot be
 used (F19 step 0). Give fresh copies at the end of every amend, after its republish (for a saved app that is

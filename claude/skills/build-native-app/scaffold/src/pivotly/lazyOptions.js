@@ -2,7 +2,7 @@
 // opens, then OPTION_PAGE options at a time, the next page when the list scrolls near its end, until a page
 // comes back short. Typing searches on the server ("contains") and restarts the paging.
 //  - a dynamic picklist (dynamic / searchable, parameters, or a source that is not static) pages through
-//    resolve (native-apps reference §13 row 42, picklist reference §10.1): with a search, every source type
+//    resolve (native-apps reference §13 row 6, picklist reference §10.1): with a search, every source type
 //    pages; without one, only a data_view source does, so a domain_query (or unknown) source browses with
 //    the search '*', which matches every option;
 //  - an fk field, or an optionsSource of kind 'domain', pages through a Core Data read (limit / offset,
@@ -62,7 +62,7 @@ export async function fetchOptionPage(source, search, offset) {
     const options = await resolvePicklist(source.slug, opts);
     return { options, next: options.length === OPTION_PAGE ? offset + OPTION_PAGE : undefined };
   }
-  // `like` (native-apps reference §10.4, §7.4): `*`, `?`, `%` and `_` are all wildcards, also when the user types them.
+  // `like` (native-apps reference §10.4, §5.1): `*` and `?` are wildcards (no escape is documented), also when the user types them.
   const filters = text && source.labelField ? { [source.labelField]: { like: `*${text}*` } } : undefined;
   const read = { domain: source.domain, system: source.system, filters, limit: OPTION_PAGE, offset, count_mode: 'none' };
   if (source.labelField) {

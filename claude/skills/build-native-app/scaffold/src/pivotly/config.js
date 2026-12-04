@@ -1,4 +1,6 @@
-// Values baked at build time (vite.config.js checks them and fails the build when they are wrong).
+// Values baked at build time from the environment's env file, .env.<environment> (D-114): each environment has its
+// own build, so a build serves one environment (vite.config.js and scripts/envs.mjs check them and fail the build
+// when they are wrong).
 //
 // VITE_PIVOTLY_API_BASE  absolute API base WITHOUT the version, e.g. https://<host>/<prefix>/api.
 //                        Every endpoint path carries its version (/v3/...), so URL = base + path.
@@ -10,7 +12,8 @@
 //                        (tenantHeaders() below). With X-Tenant-Id, app and tenant roles count only through
 //                        assignments made for that tenant (native-apps reference §3.3): an app role assigned
 //                        without a tenant, and an app or tenant role received through a group, do not; platform
-//                        roles and permissions given directly to the user or their groups still count.
+//                        roles still count; a user holds permissions only through the claims of their roles.
+// VITE_APP_<NAME>        the app's own per-environment values, read where they are used as import.meta.env.VITE_APP_<NAME>.
 // VITE_PIVOTLY_TENANT_ID retired: it sent X-Tenant-Id on every call. The build and verify fail while it is set;
 //                        it is never read here.
 //

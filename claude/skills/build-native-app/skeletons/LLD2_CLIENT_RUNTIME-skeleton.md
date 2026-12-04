@@ -40,8 +40,9 @@ mutable store). Reference the freshness windows in LLD-0 C10.
 
 ## 4. Pagination
 `coreDataRead` lists paginate (`limit`/`offset`, `hasMore`, a total only when counted). A data view returns
-every row in one response with no paging (native-apps §10.21): keep a view that backs a list small or
-parameterized. State the default page size (C10).
+every row unless it is read in pages (`executeView` / `useView` `limit` 1–1000, `offset`, `countMode`;
+native-apps §10.22, §5.2); a whole view over the deployment's limit is refused (`DATA_VIEW_TOO_MANY_ROWS`), so a
+view that backs a list pages. State the default page size (C10).
 
 ## 5. Dynamic picklists
 Lazy + **server-side** search through `LazySelect` / `useLazyOptions` (over picklist resolve, F36; never a full
@@ -55,14 +56,30 @@ messages; **401 retried exactly once** then a reauth state; config-error surface
 missing. Cite LLD-0 C5.
 
 ## 6a. Baked values
-One line each, with its source: `VITE_PIVOTLY_API_BASE` (the value, without the version; from `pivotly_server_info`
-`api_base_url` or the user's answer), `VITE_PIVOTLY_APP_SLUG`, and the tenant: "none", or, when the app uses a
-multi-tenant domain, `VITE_PIVOTLY_DATA_TENANT_ID` = the UUID the user gave at Step 3, with the tenant's name "as
-you gave it: not checked by the skill" (P3). It is sent as `parameters.tenant_id` on Core Data calls to the domains
+One table per environment (D-114, D-115), the home one first (marked **home**: `pivotly_server_info`
+`environment`, written to `src/pivotly/environments.json`), then every other one, each named as
+`pivotly_server_info` lists it in `environment_urls` or as the user added it (development and production when the
+server lists none); each is written to its env file, `.env.<environment>`, and built as `dist/index.html` (home) or
+`dist/index.<environment>.html`. Each table says where the environment came from: listed by the server, or added by
+the user (with the API and Portal addresses the user gave). One line each, with its source: `VITE_PIVOTLY_API_BASE`
+(the value, without the version; from `environment_urls`, or for the home one `api_base_url` when the server lists
+none, or the user's answer), `VITE_PIVOTLY_APP_SLUG` (the same in every environment), the tenant: "none", or, when
+the app uses a multi-tenant domain, `VITE_PIVOTLY_DATA_TENANT_ID` = that environment's UUID the user gave at Step 3
+(one per environment, asked together), with the tenant's name "as you gave it: not checked by the skill" (P3), or
+"for your administrator" when the user did not know it, and every `VITE_APP_<NAME>` value of the app's own
+that differs per environment (a plain value, D-116: what it is for, never a secret). An environment whose API base,
+or tenant for a multi-tenant app, is not yet known is marked **incomplete**, names what it lacks, and is not built until
+it is given (Still to do); an app value not yet known is left empty there and listed in Still to do (P17 point 8). It is sent as `parameters.tenant_id` on Core Data calls to the domains
 in `surface.json` `multi_tenant_domains`, and as `X-Tenant-Id` only on process-engine resolves and actions on those domains,
 on report runs, their status reads and PDF downloads, and on a `withTenant` permission check (P3); those calls' permissions are on the tenant role (LLD-4 §7). Never
 `VITE_PIVOTLY_TENANT_ID` (retired). List
 `multi_tenant_domains` (each domain with `multi_tenant: true`, or whose FK targets one) and cite LLD-1.
+
+**Values the app reads (D-116).** One row per Pivotly `env` variable the app reads with `getVariable`: its slug
+(`<app_slug>-<name>`), internal or plain, what it holds (never a secret) and the page that reads it. Each
+environment's administrator sets it there under the same slug (Still to do, sections 5 and 9 of the administrator
+file); the app's roles carry `variable.view`. A secret the app needs is listed with the script that uses it (LLD-1 §5),
+never here.
 
 ## 7. State & rendering rules
 Loading/empty/error states per surface; persistent dialogs (`closeOnClickOutside={false}`) so in-progress

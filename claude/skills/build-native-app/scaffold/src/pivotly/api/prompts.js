@@ -1,6 +1,9 @@
-// Saved prompts (native-apps reference §10.1 invoke, §10.2 run status). Claim: prompt.execute.
+// Saved prompts (native-apps reference §10.1 invoke, §10.2 run status). Claim: prompt.execute, in the request's
+// context. No run_as_id is sent and a prompt has no default Run As account, so the run runs as the user, who must
+// also view and execute the prompt when it is queued, decided with no app, where an access grant on any of
+// their roles counts (§10.1, §3.3, §14.1, F40).
 // Each accepted invoke is a new AI model call (with its cost); it is never retried automatically.
-// Run replies are raw objects, not the standard envelope (§4, §4.2); a request refused before the run is queued
+// Run replies are raw objects, not the standard envelope (§10.1, §10.2); a request refused before the run is queued
 // (for example a 400 for a missing variable) is a standard error envelope.
 import { post, get, seg, isPreview } from '../bridge';
 import { pollUntil } from './poll';
@@ -42,9 +45,8 @@ export async function invokePrompt(slug, { variables, fileVariables, wait, timeo
  * GET /v3/prompts/runs/{jobId} → a raw reply, HTTP 200 whether the run succeeded or failed:
  *   unfinished: { status: 'processing', job_id, queued_at, started_at, cancel_requested? };
  *   finished: { status: 'complete', result ('success' | 'warning' | 'error' | 'canceled'), job_id, started_at,
- *     ended_at, message?, response }. The output is response.output (null when the run failed before the model
- *     answered); response
- *     itself is null when the run ended without one (canceled, or failed inside the platform).
+ *     ended_at, message?, response }. The output is response.output; response is null for a run that ended
+ *     without an answer (§10.2).
  */
 export async function getPromptRun(jobId) {
   if (isPreview()) {

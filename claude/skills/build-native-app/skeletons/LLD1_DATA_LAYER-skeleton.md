@@ -106,11 +106,15 @@ Per view a subsection carrying the **full derivation** (LLD-0 owns the output-co
 ## 5. Scripts
 One row per script the app runs from an action or uses as a dynamic picklist's source (authored through
 `manage-script`; the Python itself through `write-script`). A script is usable only when it is published,
-enabled and not blank: the run executes only the published script.
+enabled and not blank: the run executes only the published script. A run a page starts, a task of a page's
+process action and the script source of a report a page runs all run as the person using the app, so the script names no default Run As account: when the published one names one, the design gate's
+`decision` (F7, F40) either clears it or gives the page (or the action's task, or the report's source) a separate
+script with none, and the table records which; a run on its own names its service account, set as its schedule's
+`run_as_id` (F14 step 4a).
 
-| slug | used by (page action / picklist) | status | inputs the app sends | result the app reads | runs on its own |
-|---|---|---|---|---|---|
-| `<slug>` | `<page_slug>` · action `<action_key>` | `[existing]` / `[to-author]` | `param_inputs` names · types | the fields of `result_data` it shows | `<when, in plain words and as cron>` / — |
+| slug | used by (page action / picklist) | status | inputs the app sends | result the app reads | runs on its own | runs as |
+|---|---|---|---|---|---|---|
+| `<slug>` | `<page_slug>` · action `<action_key>` / task of process action `<action_key>` / source of report `<report_slug>` | `[existing]` / `[to-author]` | `param_inputs` names · types | the fields of `result_data` it shows | `<when, in plain words and as cron>` / — | the person using the app (no default Run As / default cleared, OI-<n> / separate script for `<original slug>`, OI-<n>) / service account `<name>` |
 
 Per script, what its code reads (F7: the literal `get_env_variable`, `get_privileged_secret` and
 `resolve_connection` calls, and connection slugs given to connectors); none of it is created by this skill:
@@ -125,13 +129,20 @@ Per script, what its code reads (F7: the literal `get_env_variable`, `get_privil
 
 ### 6.1 Workflows
 One row per workflow the app runs from an action or uses as a dynamic picklist's source (through
-`manage-workflow`, D-77). A workflow is usable only when published (the run uses the published version). A
-missing one is designed here and created, then published, in Phase 0; it is never run by this skill (the
-acceptance run exercises it through the app).
+`manage-workflow`, D-77). A workflow is usable only when published (the run uses the published version). A run a page starts
+runs as the person using the app, so the workflow it runs names no default Run As account: when the published one
+names one (read from the item while its publication is current, F7), the design gate's `decision` (F7, F40) either
+clears it or gives the page a separate workflow with none, and the table records which. A task of a page's process
+action runs as the person using the app whatever the workflow names (§3.3), so it raises no such decision and
+needs only the `app` role's grant. A scheduled run names its service account, set as its schedule trigger's
+`run_as_id` (F14). A page never runs a schedule-only workflow (every trigger a schedule: its call starts no run,
+§10.14): a page that needs one run now gets its own workflow with a `manual` trigger, on its own row, the
+original kept for its schedules (F7). A missing one is designed here and created, then published, in Phase 0;
+it is never run by this skill (the acceptance run exercises it through the app).
 
-| slug | used by (page action / picklist) | status | triggers | what the app sends | what the app reads |
-|---|---|---|---|---|---|
-| `<slug>` | `<page_slug>` · action `<action_key>` | `[existing]` / `[to-author]` / unpublished | manual / schedule `<cron>` / webhook | `<input names · types>` | `<result fields>` |
+| slug | used by (page action / picklist) | status | triggers | what the app sends | what the app reads | runs as |
+|---|---|---|---|---|---|---|
+| `<slug>` | `<page_slug>` · action `<action_key>` / task of process action `<action_key>` | `[existing]` / `[to-author]` / unpublished | manual / schedule `<cron>` / webhook | `<input names · types>` | `<result fields>` | the person using the app (no default Run As / default cleared, OI-<n> / separate workflow for `<original slug>`, OI-<n> / a task: no decision) / service account `<name>` |
 
 Per new workflow, its steps in order (built as `manage-workflow` defines them, never restated here):
 
@@ -175,11 +186,14 @@ any workflow or prompt the app uses lacks its §6.1 / §6.2 row (and a new one i
 model), or any process or file set lacks its §6.3 row. Fix the document before proceeding.
 
 ## 9. Data access per role
-Derived from the pages each role uses (F40): read a domain → Read on it; run a data view (the app's helper,
-a report) → no grant, only the claim `data_view.execute`; a data view feeding a form, a `data_view` picklist or a
-process-engine source → Read on the view; a view's source domains get nothing for the view's sake (D-80); add
+Derived from the pages each role uses (F40): read a domain → Read on it; run a data view with the app's helper →
+Read on the view, granted for no tenant, on the group's `app` role, and the claim `data_view.execute`; a report's
+data-view source → Read on the view on the group's `app` role (no `data_view.execute`); a data view feeding a
+form, a `data_view` picklist or a process-engine source → Read on the view; a view's source domains get nothing for the view's sake (D-80); add
 records → Insert + Direct Write; edit → Update + Direct Write; delete → Delete; a `domain_query` picklist's label lookup → Read
-on its domain; a report's record source or a process-engine action's write → a `decision` (F40). Purge, Override and Suppress Events only when the design names them (a `decision` naming them as
+on its domain; a report's record source → Read on its domain in the `app` role's data group (it reads with no app, where
+only direct platform roles and roles held through a user group count, unless the source maps an `app_slug`); on a
+multi-tenant domain the source maps `app_slug` from the report's guarded `app_slug` parameter and the Read stays on the `tenant` role (P3, F30, F40); a process-engine action's write → a `decision` (F40). Purge, Override and Suppress Events only when the design names them (a `decision` naming them as
 elevated rights, granted on as few data sets and roles as possible, F40). Grants at Data Set level only: never Global. Roles whose grants and exceptions are
 identical share one data group; otherwise one data group per role. This skill creates none of them: an
 administrator does.
@@ -188,14 +202,15 @@ administrator does.
 
 | Data set | Via | Read | Insert | Update | Delete | Purge | Direct Write | Attribute default | Elevated |
 |---|---|---|---|---|---|---|---|---|---|
-| `<domain or data view slug>` | page reads / a form, `data_view` picklist or process-engine source | ✓ | ✓ / — | ✓ / — | ✓ / — | — | ✓ / — | Include | — |
+| `<domain or data view slug>` | page reads / a data view the app or a report runs / a form, `data_view` picklist or process-engine source | ✓ | ✓ / — | ✓ / — | ✓ / — | — | ✓ / — | Include | — |
 
 | Hidden attribute | Data set | Read | Write | Unmask |
 |---|---|---|---|---|
 | `<attribute>` | `<domain slug>` | — | — | — |
 
-Each data view the app runs is its own design-gate `decision` (F40): anyone with `data_view.execute` gets every
-row it returns, across all tenants, ignoring data access and row rules; masking is the only protection.
+Each data view the app runs is its own design-gate `decision` (F40): anyone with `data_view.execute` and Read on
+this view gets every row it returns, read with the access of the data group it was published for rather than
+their own; only the output columns they may read are returned.
 
 ## 10. Automatic reactions (event rules)
 One row per reaction the design relies on (F14): created and published through `manage-event-rule` in Phase 0,

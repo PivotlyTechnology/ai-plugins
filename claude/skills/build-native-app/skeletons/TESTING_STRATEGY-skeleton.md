@@ -20,7 +20,7 @@ What is tested (build integrity, structural trace-back, behavioural acceptance, 
 what is explicitly out (server-side units, in-database tests — none exist for an app).
 
 ## 2. Build gate — `npm run verify`
-The mechanical build check: single self-contained `index.html`, lowercase `</head>`, no external refs, the
+The mechanical build check, on every environment's build (D-114): one self-contained file each, lowercase `</head>`, no external refs, the
 upload size (a failure above 52,428,800 bytes, which the skill does not upload), and the
 **headless render smoke** (the app mounts without runtime error). Runs pre-upload; a failure blocks.
 

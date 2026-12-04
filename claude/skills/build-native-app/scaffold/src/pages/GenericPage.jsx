@@ -85,7 +85,7 @@ export function GenericPage({ pageSlug, navigate }) {
       try {
         const { rows } = src.source_type === 'domain'
           ? await coreDataRead({ domain: src.domain, system: src.system, limit: 25, offset: 0, count_mode: 'auto' })
-          : await executeView(src.source_slug, {});
+          : await executeView(src.source_slug, {}, { limit: 25 });
         if (alive) setGrid({ rows, columns: fields, loading: false });
       } catch (error) { if (alive) setS((x) => ({ ...x, error: writeErrorText(error, error.message || String(error)) })); }
     })();

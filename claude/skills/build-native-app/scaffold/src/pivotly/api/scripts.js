@@ -1,12 +1,14 @@
-// Published scripts (native-apps reference §10.10 run, §10.11 status, §10.12 long-poll; job handles §7.6).
-// Claims: script_job.execute / script_job.view.
+// Published scripts (native-apps reference §10.11 run, §10.12 status, §10.13 long-poll; job handles §7.5).
+// Permission: none for the caller at the run; the run's identity (no run_as_id is sent: the script's default
+// Run As account, else the user) must view and execute the script, decided with no app (§10.11, §3.3, §14.1, F40).
+// Reading a run needs script_job.view (§10.12, §10.13).
 // Two job shapes: the run's data.row and the /wait answer are the full job record (camel case: id, status,
 // result, resultData, …); GET /v3/python-jobs/{id} answers a summary (snake case: job_id, status, result,
 // result_data, error?, …). The preview samples below follow the same shapes.
 import { post, get, seg, isPreview } from '../bridge';
 import { pollUntil } from './poll';
 
-// Preview samples in the live shapes: the full job record (§10.10 data.row, §10.12) and the summary (§10.11).
+// Preview samples in the live shapes: the full job record (§10.11 data.row, §10.13) and the summary (§10.12).
 const previewRecord = (id) => ({ id, status: 'complete', result: 'success', message: null, resultData: { status_code: 0, result_code: 0, result_data: null } });
 const previewSummary = (id) => ({ job_id: id, status: 'complete', result: 'success', result_data: { status_code: 0, result_code: 0, result_data: null }, message: null });
 
@@ -38,7 +40,7 @@ export async function runScript(scriptSlug, { paramInputs, mode } = {}) {
   };
 }
 
-/** GET /v3/python-jobs/{job_id} → data { job_id, status, result, result_data, message, error?, … } (§10.11). */
+/** GET /v3/python-jobs/{job_id} → data { job_id, status, result, result_data, message, error?, … } (§10.12). */
 export async function getScriptJob(jobId) {
   if (isPreview()) return previewSummary(jobId);
   const body = await get(`/v3/python-jobs/${seg(jobId)}`);
@@ -46,8 +48,8 @@ export async function getScriptJob(jobId) {
 }
 
 /**
- * GET /v3/python-jobs/{job_id}/wait?timeout= (1000–300000 ms; 120000 when absent) → the full job record (camel
- * case, §10.12). It answers HTTP 500 both for a job that finished with result `error` ("Job <id> failed: …")
+ * GET /v3/python-jobs/{job_id}/wait?timeout= (1000–300000 ms; 30000 when absent) → the full job record (camel
+ * case, §10.13). It answers HTTP 500 both for a job that finished with result `error` ("Job <id> failed: …")
  * and for a timeout or an unknown id ("Job <id> did not complete within timeout"): tell them apart by the
  * message, or read the job with getScriptJob.
  */

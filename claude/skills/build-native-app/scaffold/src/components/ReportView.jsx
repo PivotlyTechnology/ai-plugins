@@ -6,7 +6,7 @@ import { saveBlob } from '../pivotly/api/attachments';
 import { GatedButton } from './GatedButton';
 import { buttonIcon } from './ButtonIcon';
 
-// A published report's HTML preview and its PDF download (native-apps reference §10.17, §10.6).
+// A published report's HTML preview and its PDF download (native-apps reference §10.18, §10.7).
 //   previewSlug  an `html` report with output `html`: its htmlContent is shown in a sandboxed frame (no
 //                scripts, no access to the app), never inserted into the app's own page
 //   pdfSlug      the same template as an `html` report with output `pdf`: each download runs it, which

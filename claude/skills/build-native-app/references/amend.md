@@ -115,14 +115,22 @@ one `check_delta.py` reports missing or stale), LLD-4 and the tracker (D-26).
 D-26):
 
 1. Phase 0: after the preview approval, the items Phase 0 changes (F14). For a live app, only what the old build can also take, as "The live-app sequence" below says: the additions, and a change the old build cannot take only on the user's yes; its removals and renames after the republish and the acceptance run (F19).
-2. The rebuild, `verify` and `check_surface.py`.
-3. The new `v<N>/` with its upload and landing check.
+2. The rebuild, `verify` and `check_surface.py`, for every complete environment (P17).
+3. The new `v<N>/` with every built file's upload and landing check (P17).
 4. The page updates.
 5. `--republish-gate`, for a live app.
 6. The app update, the republish, the app's link (`publish.md`, "The app's link", F18, D-102) and the acceptance run.
 7. For a live app with removals or renames, its removal pass (as "The live-app sequence" says), then the acceptance run again (with none, the first acceptance run is the last).
 8. The amend item closed; for a live app only after the last acceptance run (F19 step 7).
 9. The new kit last (D-81), then fresh copies (F22).
+
+**Every environment (P17, D-114, D-115).** Every amend starts with the line saying where the work happens and
+rebuilds every complete environment into its new `v<N>/`; the environment message comes back only when something
+changed, else "Building for <names>, as before.", and the user may "add <name>". A change to one environment's
+values alone is an amend whose LLD-2 table changes, with a new `v<N>/`: the live files are never overwritten
+(F16). An app built before D-114 has no env files, and one built before D-115 no `src/pivotly/environments.json`
+(its home is `development`): its first amend writes them and says so in its summary. All of it as
+`baked-values.md`, "Environments" (points 4 and 13), says; read it at every amend's start.
 
 **A manifests-only amend** changes only names, descriptions, menu values or the app's `permission_codes`,
 `multi_tenant` or `offline`, or the `area` of the app or a page, and nothing under `<src>` but `preview.js`, updated to
@@ -147,8 +155,8 @@ records, run at step 0 when the user picks the kit's folder id, before `--start`
 fix does (D-50):
 
 - a pass → the repoint is one of the amend's changes;
-- a fail → the corrected path is a new `v<N>/`: after the preview approval `npm run verify`, then that
-  `dist/index.html` into a new `v<N>/` with its upload and landing check (its new kit comes last, after the
+- a fail → the corrected path is a new `v<N>/`: after the preview approval `npm run verify`, then every
+  built file (P17) into a new `v<N>/` with its upload and landing check (its new kit comes last, after the
   republish, D-81), the Change-log line naming that target, no fresh kit for the old folder (F16, D-52).
 
 **A refresh that changed the build** (D-51): an amend whose step-0 refresh changed the content of, or added, a
@@ -178,7 +186,7 @@ D-100).
 The short amend (D-23) for a saved app whose build is right but whose package is wrong. It qualifies only for:
 repointing `path` (to the folder of LLD-4's latest "Uploaded files" line, or the kit's folder chosen at step
 0, after its landing check, never an older `v<N>/`, F16, D-52), an `entry_file` correction (a published
-`entry_file` that is not exactly `index.html`, P14, §2.2), the same verified build into a new `v<N>/` (stored
+`entry_file` that is not exactly `index.html`, P14, §2.2), the same verified build (every built file, P17 point 10) into a new `v<N>/` (stored
 content that cannot be read, a missing, renamed or empty entry file, §2.2), or a `runtime_services.data`
 correction (F17, F29). Its steps, in order:
 

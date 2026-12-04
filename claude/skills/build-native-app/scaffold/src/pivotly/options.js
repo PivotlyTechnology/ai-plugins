@@ -14,7 +14,7 @@ export const fkTargetDomain = (fk) => fk.targetDomain || fk.target_domain || fk.
 
 // A picklist is loaded through resolve only when it is marked dynamic (`dynamic` / `searchable`) or carries
 // parameters or a search: /values ignores both and can still hold values left from an earlier static
-// publication of the slug (native-apps reference §10.22). Empty parameters ({} or []) count as none.
+// publication of the slug (native-apps reference §10.23). Empty parameters ({} or []) count as none.
 const hasParameters = (pk) => pk.parameters != null && Object.keys(pk.parameters).length > 0;
 const resolveOnly = (pk) => Boolean(pk.dynamic || pk.searchable || hasParameters(pk) || (pk.search != null && pk.search !== ''));
 
@@ -147,7 +147,7 @@ export async function searchFkOptions(field, search, limit = 50) {
   }
   const vf = fk.valueField || 'id';
   const lf = fk.labelField || vf;
-  // `like` (native-apps reference §10.4, §7.4): `*`, `?`, `%` and `_` are all wildcards, also when the user types them.
+  // `like` (native-apps reference §10.4, §5.1): `*` and `?` are wildcards (no escape is documented), also when the user types them.
   const filters = (search && lf !== vf) ? { [lf]: { like: `*${search}*` } } : undefined;
   try {
     const { rows } = await coreDataRead({ domain: fkTargetDomain(fk), system: fk.system || 'core', filters, limit, offset: 0 });

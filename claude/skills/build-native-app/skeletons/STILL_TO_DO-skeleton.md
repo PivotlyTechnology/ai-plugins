@@ -66,6 +66,20 @@ Reply "fix <n>" to go through the ways to fix that item.
 |---|---|---|---|---|
 | <n> | Nobody can open the app / Might not open | the app is stored with <provider>, which the app will likely not open from | <the app shows an error> | ask your administrator to enable Local Storage, then reply "fix <n>" and I'll move the app there |
 
+### Other environments
+Rows for each environment other than the home one (D-114, D-115), each with the impact **Nobody can open the app**
+for that environment, except the "One feature doesn't work" row of an environment built without an app value: an
+incomplete one gets the "not built" row; every built one gets the "after each move" row, since this app reaches it
+only through the config transport, which does not yet carry its file; and the one-time row comes for a new app or a
+newly added environment, and at an amend only when the change adds something to set up there, naming only that. A
+tenant the user did not know for an environment the server lists is in "For your administrator" instead.
+| # | Impact | Environment | What's missing | What to do |
+|---|---|---|---|---|
+| <n> | Nobody can open the app | <environment> | not built: its <API address / tenant> was not given | reply "env <n>" with the value: I'll build it and upload it beside the others; until then, don't move the app to <environment>: nobody could open it there, and your administrator would have no file to set up |
+| <n> | One feature doesn't work | <environment> | <what, in plain words> is empty there: its <app value> was not given | reply "env <n>" with the value: I'll rebuild it and upload it beside the others |
+| <n> | Nobody can open the app | <environment> | moving the app there (the config transport) assumes <environment> already has what it needs, under the same names: <only the kinds the app has, in plain words:> where its file is kept · its links to other systems · the accounts it runs as · who may use it and what they may see · the settings and secret keys it and its scripts use · its automatic runs · its area (how its items are grouped in Pivotly) | your administrator in <environment> sets them up once, part before and part right after the first move, or the move that brings a change that needs them (section 9 of the setup file); I can't check them there |
+| <n> | Nobody can open the app | <environment> | the move brings the app but not its file, and the app still points at the <home environment> folder | after each move, your administrator in <environment> sets it up (section 9 of the setup file) |
+
 ## Who can't use the app yet
 | # | Impact | Who | What they can't do yet | What to do |
 |---|---|---|---|---|
@@ -84,7 +98,7 @@ Reply "fix <n>" to go through the ways to fix that item.
 |---|---|---|---|---|
 | `<attribute>` | `<domain>` | — | — | — |
 
-*Data access changes take up to 15 minutes to apply.*
+*A data-access change made in Pivotly can take up to 15 minutes to apply.*
 
 ### 2. Roles
 | Role | Data group | Scope | App / tenant | Assign to | For |
@@ -95,6 +109,11 @@ Reply "fix <n>" to go through the ways to fix that item.
 a group's tenant roles don't count. Each person also needs the group's app role: the app role opens <App>, the
 tenant role lets them see <name>'s records and run its reports and actions.*
 
+<only when the app's pages start runs:> *The app roles also hold the access grants in section 4, so the people in
+<groups> can run <App>'s scripts, workflows, prompts and reports, the tasks of its process actions and the
+script sources of its reports: a run they start is checked again when it is queued, where an access grant counts from any
+of their roles.*
+
 ### 3. Permissions per role
 **<role>** · data group: <data group>
 
@@ -103,7 +122,7 @@ tenant role lets them see <name>'s records and run its reports and actions.*
 | Opening the app | `app.resolve` · `app.access` · `app.view` | open <App> |
 | Pages | `<page_slug>.view` … | <pages> |
 | Actions | `<page_slug>.<action>` … | <actions> |
-| Platform services | `picklist.view` · `picklist.resolve` · `data_view.execute` · `report.execute` · `folder.download` | <dropdowns, data views, reports> |
+| Platform services | `picklist.view` · `picklist.resolve` · `data_view.execute` · `report.execute` · `folder.download` · `variable.view` · `process.view` · `process.execute` · `prompt.execute` · `script_job.view` · `workflow.view` · `workflow_execution.view` | <dropdowns, data views, reports, the values the app reads, process actions, runs> |
 
 *For a role of <App> (scope `app` or `tenant`), the role editor offers only the permissions <App> lists; every
 permission above is on that list.*
@@ -113,6 +132,17 @@ permission above is on that list.*
 |---|---|---|---|
 | <folder path> | <roles> | read / write | <why> |
 
+<only when there are any:> access grants on items (the app roles' scripts, workflows, prompts and reports, its process actions' task scripts and workflows and its reports' source scripts; a process
+or workflow that requires access grants; the platform role assigned to a scheduled run's service account):
+
+| Item | Type | Role | Access | Why |
+|---|---|---|---|---|
+| `<slug>` | script / workflow / prompt / report / process | <app role; for a service account, the platform role assigned to it> | view and execute / view | <why> |
+
+<only when there is a scheduled run:> *A platform role of its own, assigned only to <service account> with no app and no tenant (never an app role), holds its
+access grant and also `script_job.create` (a script) or `workflow.execute` (a workflow): its schedule's Run As
+checks ask it of the account. It is the only permission outside the access grants, and no app role holds it.*
+
 <only for the app's base folder:> *Keep <folder> to the roles above: it holds the app's source and design
 documents.*
 
@@ -121,9 +151,11 @@ documents.*
 |---|---|---|---|---|---|
 | `<name>` | setting (`env`) | scope `app` (label) | <example value> | <script, in plain words> | <what it holds> |
 | `<name>` | secret | allowed for script `<script slug>` (approved) | set in the Portal; never shown | <script> | <why> |
+| `<app_slug>-<name>` | setting (`env`) read by the app | scope `app` (label) | <example value> | <the page that reads it, in plain words> | <what it holds> |
 
 *A script reads a setting by its name whatever its scope, so two active settings with the same name make its
-value unpredictable.*
+value unpredictable.* <only when the app reads a setting:> *A setting the app reads is visible to every user of the
+app: it never holds a secret.*
 
 ### 6. Connections
 | Connection | System (connector) | Status | Used by | For |
@@ -140,6 +172,11 @@ value unpredictable.*
 |---|---|---|---|
 | <name> | `<code>` (slug `fa-<code>`) | create and publish / re-enable and publish / publish | groups <App>'s items in the Portal; ask <user's name> to tag the items afterwards |
 
+### 9. Other environments
+| Environment | File | Where it is now | Once, before the first transport | Once, right after the first transport | To do after each transport |
+|---|---|---|---|---|---|
+| <environment> | `index.<environment>.html` (<size> bytes, SHA-256 <hash>), or "not built yet: it lacks <API address / tenant>"; the tenant to use there, when the user did not know it: <tenant name, or "to be given"> | <location › folder › v<N>> in <home environment> | <for a new app or a newly added environment:> the storage location `<storage location slug>` (same slug, enabled); <only what the app has, also what was already in place here; at an amend, only what the change adds:> the connections <slugs> (same slugs); the script settings and secrets <names> (same names, its own values); the app's settings <slugs> (same slugs, its own values); the Functional Area `<code>`; the Run As accounts <names, or "as named here"> (same names and permissions); the event rules' tenant `<tenant slug>` | <only what the app has, also what was already in place here; at an amend, only what the change adds:> the data groups <names> with their data access; the app roles <names> with their permissions, each assigned, and each one's data group; the tenant roles, created bound to its tenant and assigned; the automatic runs, with the same Run As <only for a multi-tenant app:> and its tenant; the folder grants other than "Report Outputs"; `read` on "Report Outputs" once it exists | upload it to a new folder in `<storage location slug>` in <environment>, point the app at that folder, publish; a tenant "to be given": reply with it so the app is rebuilt |
+
 **The setup file for your administrator:** <file name> (<PDF / Markdown: why not PDF>). It has every table above
 with step-by-step Portal instructions.
 
@@ -153,6 +190,7 @@ with step-by-step Portal instructions.
 |---|---|---|
 | The app kit (design documents and source) | in Pivotly: <location › folder › v<N>> [<Portal folder link>]; and <your folder> | needed to change the app later |
 | The copy I gave you | <your folder> | a second copy |
+| The builds for the other environments | in Pivotly, beside the app: `index.<environment>.html` in <location › folder › v<N>> | needed in each environment after every transport |
 
 <when the kit couldn't be stored, this row moves up to "What isn't working yet" with impact "Changes later
 will be hard": **Only copy:** the app kit · <your folder> · Pivotly couldn't store it; without it, changing

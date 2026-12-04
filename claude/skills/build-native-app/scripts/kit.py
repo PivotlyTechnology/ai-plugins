@@ -19,14 +19,19 @@ pack    Checks the design set in <docset> as check_docset.py does (the 14 docume
                               pivotly-open-issues.md (nothing else from <docset>)
           src/<path>          everything under <app folder> (the folder holding package.json, not
                               <app folder>/src) except folders named node_modules, dist or .git at any
-                              depth, secret files (.env*, .npmrc, *.pem, *.key) and symbolic links;
-                              the app folder's own
-                              manifests/ travels here
+                              depth, secret files (.env, .env.local, .env.*.local, .npmrc, *.pem, *.key)
+                              and symbolic links; the env files .env.<environment> travel (D-114: they hold
+                              no secret); the app folder's own manifests/ travels here
           manifests/<path>    the working folder's manifests/ folder, when there is one (same exclusions)
           kit-manifest.json   {"kit_version": 1, "kind": "app", "app_slug", "folder_id", "built_at" (UTC,
                                ISO 8601), "files": [{"path", "size", "sha256"}], "decks": [{"path",
-                               "deck_format"}]}, deck_format "pptx" or "markdown"
-        Prints the kit's path, its size in bytes and its SHA-256.
+                               "deck_format"}], "environments": [{"name", "home", "complete", "missing"}]},
+                               deck_format "pptx" or "markdown"; environments: one per .env.<environment>
+                               file of the app folder, the home one first (home: the environment
+                               src/pivotly/environments.json names, else development); complete when its API base and
+                               app slug are set, and its data tenant when src/pivotly/surface.json lists a
+                               multi-tenant domain; missing names what an incomplete one lacks (D-114)
+        Prints the kit's path, its size in bytes, its SHA-256 and its environments.
 pack-record  For index.html mode (D-91). Refuses a record not named 00_INTAKE_RECORD.md, an empty one, and
         one that does not name the folder id (its "Version folder" line). Then writes <app_slug>-kit.zip in the
         working folder, never over an existing file:
@@ -39,7 +44,7 @@ verify  Checks that the zip opens; that kit-manifest.json exists and is well for
         holds "..", or is a link; that design/ holds the 14 documents (and a port's 00_SOURCE_ANALYSIS.md) and the tracker
         (an app kit; a kit-manifest.json without "kind" is one) or that the kit holds only record/00_INTAKE_RECORD.md
         and manifests/ (a record kit); and that folder_id equals --folder-id (case-insensitive). Reports every
-        problem; on success prints KIT OK or RECORD KIT OK.
+        problem; on success prints KIT OK or RECORD KIT OK, with an app kit's environments when it lists them.
 unpack  Runs verify's checks (the folder id too, when --folder-id is given), then restores the kit into
         <dir>, which must be new or empty:
           <dir>/design/       the design set: the <docset> for check_docset.py, check_delta.py, issues.py
@@ -76,9 +81,90 @@ SKIP_NAMES = frozenset({"node_modules", "dist", ".git"})
 SECRET_SUFFIXES = (".pem", ".key")
 
 
+ENV_FILE = re.compile(r"\.env\.([a-z][a-z0-9-]{0,30})")  # an environment's env file (D-114)
+ENV_NAME = re.compile(r"[a-z][a-z0-9-]{0,30}")
+DEFAULT_HOME = "development"  # the home environment of an app without src/pivotly/environments.json (D-115)
+REQUIRED_ENV_KEYS = ("VITE_PIVOTLY_API_BASE", "VITE_PIVOTLY_APP_SLUG")
+DATA_TENANT_KEY = "VITE_PIVOTLY_DATA_TENANT_ID"
+
+
+def is_env_file(name):
+    """An environment's env file, .env.<environment>: packed, since it holds no secret (D-114)."""
+    m = ENV_FILE.fullmatch(name)
+    return bool(m) and m.group(1) != "local"
+
+
 def is_secret(name):
     """A file that may hold a credential: never packed."""
+    if is_env_file(name):
+        return False
     return name.startswith(".env") or name == ".npmrc" or name.endswith(SECRET_SUFFIXES)
+
+
+def unquote(raw):
+    """A value as dotenv reads it: a quoted value up to its closing quote, else up to a ' #' comment."""
+    if raw[:1] in ("'", '"'):
+        end = raw.find(raw[0], 1)
+        if end > 0:
+            return raw[1:end]
+    comment = re.search(r"\s#", raw)
+    return raw[:comment.start()].rstrip() if comment else raw
+
+
+def env_values(path):
+    """{KEY: value} of one env file, read as scripts/envs.mjs reads it (KEY=value, optional quotes, ' #' comments)."""
+    values = {}
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            text = line.strip()
+            if not text or text.startswith("#") or "=" not in text:
+                continue
+            key, value = text.split("=", 1)
+            values[key.strip()] = unquote(value.strip())
+    return values
+
+
+def home_environment(src):
+    """The home environment's name from src/pivotly/environments.json, DEFAULT_HOME without a valid one (D-115)."""
+    try:
+        with open(os.path.join(src, "src", "pivotly", "environments.json"), encoding="utf-8") as fh:
+            home = json.load(fh).get("home")
+    except (OSError, ValueError, AttributeError):
+        return DEFAULT_HOME
+    return home if isinstance(home, str) and ENV_NAME.fullmatch(home) and home != "local" else DEFAULT_HOME
+
+
+def environments(src):
+    """[{"name", "home", "complete", "missing"}] for the app folder's env files, the home one first (D-114, D-115)."""
+    try:
+        with open(os.path.join(src, "src", "pivotly", "surface.json"), encoding="utf-8") as fh:
+            multi = json.load(fh).get("multi_tenant_domains") or []
+    except (OSError, ValueError, AttributeError):
+        multi = []
+    home = home_environment(src)
+    names = sorted((ENV_FILE.fullmatch(n).group(1) for n in os.listdir(src) if is_env_file(n)),
+                   key=lambda n: (n != home, n))
+    found = []
+    for name in names:
+        values = env_values(os.path.join(src, f".env.{name}"))
+        missing = [k for k in REQUIRED_ENV_KEYS if not values.get(k)]
+        if multi and not values.get(DATA_TENANT_KEY):
+            missing.append(DATA_TENANT_KEY)
+        found.append({"name": name, "home": name == home, "complete": not missing, "missing": missing})
+    return found
+
+
+def environment_lines(envs):
+    """How the environments are shown to the user."""
+    if not envs:
+        return ["  environments: none (an app built before D-114: one environment only, from its LLD-2 values)"]
+
+    def shown(e):
+        name = f"{e['name']} (home)" if e.get("home") else e["name"]
+        if e["complete"]:
+            return f"{name} complete"
+        return f"{name} incomplete: lacks {', '.join(e['missing'])}"
+    return ["  environments: " + ", ".join(shown(e) for e in envs)]
 APP_AREAS = ("design", "src", "manifests")  # an app kit's top-level folders
 AREAS = APP_AREAS + ("record",)  # every top-level folder a kit may hold
 KINDS = ("app", "record")  # kit-manifest.json "kind"; a manifest without it is an app kit
@@ -259,8 +345,9 @@ def cmd_pack(a):
     if os.path.isdir(manifests) and not os.path.islink(manifests):
         entries += tree_files(manifests, "manifests", skipped)
     built_at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    envs = environments(src)
     manifest = {"kit_version": KIT_VERSION, "kind": "app", "app_slug": a.slug, "folder_id": a.folder_id,
-                "built_at": built_at, "files": [], "decks": decks}
+                "built_at": built_at, "files": [], "decks": decks, "environments": envs}
     write_kit(out, entries, manifest)
     counts = {area: sum(1 for arcname, _ in entries if arcname.startswith(area + "/")) for area in APP_AREAS}
     print(f"KIT WRITTEN — {out}")
@@ -269,6 +356,8 @@ def cmd_pack(a):
     print(f"  app_slug: {a.slug} · folder_id: {a.folder_id} · built_at: {built_at}")
     print("  files: " + ", ".join(f"{counts[area]} {area}/" for area in APP_AREAS))
     print("  decks: " + ", ".join(f"{d['path']} ({d['deck_format']})" for d in decks))
+    for line in environment_lines(envs):
+        print(line)
     for path in skipped:
         tail = "/" if path.endswith(os.sep) else ""
         print(f"  left out: {os.path.relpath(path, root)}{tail}")
@@ -367,6 +456,7 @@ def header_problems(m):
         (is_text(m.get("built_at")), f"built_at is missing or not text: {m.get('built_at')!r}"),
         (isinstance(m.get("files"), list), "files is missing or not a list"),
         (isinstance(m.get("decks"), list), "decks is missing or not a list"),
+        (isinstance(m.get("environments", []), list), "environments is not a list"),
     )
     return [message for ok, message in checks if not ok]
 
@@ -545,6 +635,9 @@ def cmd_verify(a):
     zf.close()
     print(f"{'RECORD KIT' if kind_of(manifest) == 'record' else 'KIT'} OK — {path}")
     print(f"  {describe(manifest)}; every hash matches and the folder id equals {a.folder_id}")
+    if kind_of(manifest) == "app":
+        for line in environment_lines(manifest.get("environments") or []):
+            print(line)
 
 
 # ---- unpack --------------------------------------------------------------------------------------
@@ -611,6 +704,8 @@ def cmd_unpack(a):
         return
     print(f"KIT RESTORED — {path}")
     print(f"  {describe(manifest)}; every hash matches")
+    for line in environment_lines(manifest.get("environments") or []):
+        print(line)
     print(f"  design set (<docset>): {os.path.relpath(folders['design'], root)}/ — "
           f"{counts['design']} files")
     print(f"  app folder (<app folder>): {os.path.relpath(folders['src'], root)}/ — {counts['src']} files; "

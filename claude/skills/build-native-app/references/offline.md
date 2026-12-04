@@ -106,7 +106,7 @@ F44 point 4 (D-86, D-94):
 | Where | IndexedDB, in a database named with `appDbName(name)` from `src/pivotly/storage.js` (`pivotly.app.<app_slug>.<name>`); never `localStorage` for records, never the Cache API (P12). The scaffold ships `appDbName()` and no other offline helper: the rest is page code written to these rules. |
 | What | only data a page already reads, through the same calls and access, within F20's bounded reads; rows of a domain in `multi_tenant_domains` keep their tenant |
 | When saved | each kept set records when it was saved, and a page showing kept data says "Saved <time>" |
-| The owner | the user id from `/v3/me` (§10.15, `useMe()`), recorded while online (`/v3/me` is not kept offline, §3.7); opening the app online as another user deletes this app's kept data first |
+| The owner | the user id from `/v3/me` (§10.16, `useMe()`), recorded while online (`/v3/me` is not kept offline, §3.7); opening the app online as another user deletes this app's kept data first |
 | Never | the token |
 
 ## Offline edits
@@ -124,7 +124,7 @@ F44 point 5, in full:
 4. **Updates and deletes.** Before one is sent, the record is read and its `version_token` compared; a different
    one is a conflict the user settles (keep mine, keep theirs, edit), never sent unasked.
 5. **Sending.** Entries are sent only online, with a fresh token (§6.4), after a live check of the permission
-   (`checkMyPermission`, §10.16), one at a time in order; a failure stays queued with its message.
+   (`checkMyPermission`, §10.17), one at a time in order; a failure stays queued with its message.
 6. **What the user sees.** The layout shows the count of unsent edits; an entry of another owner is never sent or
    shown.
 7. **Never queued.** Process-engine actions, uploads, report runs and workflow, script or prompt starts.

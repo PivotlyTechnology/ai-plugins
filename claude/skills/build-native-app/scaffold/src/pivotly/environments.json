@@ -1,0 +1,4 @@
+{
+  "_note": "The home environment (D-115): the one this app is built and tested in, pivotly_server_info environment as LLD-2 \u00a76a records it. Its build is dist/index.html, the manifest's entry_file; every other environment's is dist/index.<name>.html. Written by the skill at Step 5 from LLD-2; never a secret.",
+  "home": "development"
+}

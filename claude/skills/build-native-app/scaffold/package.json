@@ -7,9 +7,9 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "node scripts/build.mjs",
     "preview": "vite preview",
-    "verify": "vite build && node scripts/verify.mjs"
+    "verify": "node scripts/build.mjs && node scripts/verify.mjs"
   },
   "dependencies": {
     "@mantine/core": "^9.7.5",

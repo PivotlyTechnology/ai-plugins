@@ -3,6 +3,13 @@
 Read at Step 8, for F28 path 1 (a replacement file's upload), at F19 step 0 (restoring the app kit) and for F28
 paths 3–4 (downloading the live `index.html`). Folder rules and permissions are in `folders.md` (D-32).
 
+**Every built file (P17, D-114).** Every built file goes into the same `v<N>/` under its own name: `dist/index.html`
+first, then each `dist/index.<environment>.html`, each with everything below (measured, uploaded and
+landing-checked as for `index.html`). `runtime_package.entry_file` stays `index.html`, the home build (P14).
+LLD-4 (or the intake record) records each file with its environment, size and SHA-256. An incomplete environment is
+not built and not uploaded. In index.html mode another environment's file comes from the user and goes beside the
+first as `index.<environment>.html`.
+
 ## The limit and approvals
 
 - **The file measured** (F16): `dist/index.html`; in index.html mode the user's file, as measured when it was
@@ -101,7 +108,8 @@ A bold **Action required** with numbered steps, ending with F37's **Next** block
 ## Landing check
 
 List the folder (`files.md` §10.4): exactly one `index.html`, its size equal to the file measured, no
-`index (1).html`, the right folder (F16).
+`index (1).html`, the right folder (F16); each `index.<environment>.html` checked the same way under its own name
+(P17).
 
 **On a pass, and only then:** record the `v<N>/` folder's id and the file's size in LLD-4's "Uploaded files" (in
 index.html mode, or for an app without a design set or source, the intake record's "Version folder" line, D-41), and
@@ -124,7 +132,7 @@ When it fails, say what is wrong.
 | A 403 (any form in (b), on creating `v<N>/` or on the upload) | Never "nothing landed" and never a reason to switch paths: the F5 blocker. One repeat of the refused call once the user says the grant is in place (for the upload, a new `request_upload` with its own card), which is not a retry. A 403 from the command is not one of them: `VERIFIER_INVALID` as below, any other is outcome (f) (D-113); a `VERIFIER_INVALID` 403 from the command is not this either: its verifier folder is deleted, a new verifier is made in a new folder and a new `request_upload` gets its own card, since the command changed (`manage-files`' `references/link-verifier.md` rule 7); a second one for the same file → the choice (D-110, D-111). |
 
 - Never `keep_both`, even when `manage-files` offers it after a 409: it saves `index (1).html`, which is never served
-  (C-11, §2.2 check 4); never overwrite.
+  (C-11, §2.2 step 5); never overwrite.
 - Never continue to the manifests before a landing check passes.
 - Never repeat an upload unchanged: "Try a new link" is a new upload on the user's answer, and a `commit_upload`
   repeat that `transfer.md` allows is not an upload repeat.
@@ -203,7 +211,7 @@ When it fails, say what is wrong.
 | Not stored ("Don't store the kit", or too large) | Record "not stored" as that kit's LLD-4 line, say that a later change then needs the user's copies (F19 step 0), and go on (F16). For a kit packed again and not stored: the older kit left in the folder is now out of date; say so. |
 
 The kit is never served: only the exact `entry_file` is (§2.2). `v<N>/` now holds the source and the design
-documents, so access to it is kept to the app's maintainers; app users need none to open the app (§2.2 check 4). The
+documents, so access to it is kept to the app's maintainers; app users need none to open the app (§2.2 steps 5 and 7). The
 kit is also given to the user (F22).
 
 ### The record kit

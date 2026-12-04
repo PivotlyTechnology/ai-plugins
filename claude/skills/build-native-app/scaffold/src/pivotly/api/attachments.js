@@ -1,4 +1,4 @@
-// Record attachments (native-apps reference §10.7 upload, §10.8 list, §10.9 download).
+// Record attachments (native-apps reference §10.8 upload, §10.9 list, §10.10 download).
 // Claims: attachment.create / attachment.view / attachment.download.
 import { post, get, request, seg, isPreview, responseError } from '../bridge';
 import { safeUrl } from '../safeUrl';
@@ -6,7 +6,7 @@ import { safeUrl } from '../safeUrl';
 /**
  * POST /v3/attachments/{coreRecordId}/{domain}/save, multipart: one file part with a non-empty name,
  * plus optional tags (array → JSON text), parent_file_id, sequence_no, derivation_type. Not retried.
- * The file name must be unique among the non-deleted files of the target folder (§10.7 rule 4): every record
+ * The file name must be unique among the non-deleted files of the target folder (§10.8): every record
  * of a domain shares that folder here, so a second file with the same name, on any record of the domain,
  * fails with 500 "Failed to save file: duplicate key …" — give files distinct names.
  */
@@ -22,7 +22,7 @@ export async function uploadAttachment(coreRecordId, domain, file, { tags, paren
   return body?.data ?? null;
 }
 
-/** Same endpoint, JSON form: { filename, content_base64, content_type? }. Same unique-name rule (§10.7). */
+/** Same endpoint, JSON form: { filename, content_base64, content_type? }. Same unique-name rule (§10.8). */
 export async function uploadAttachmentBase64(coreRecordId, domain, { filename, contentBase64, contentType }) {
   if (isPreview()) return { preview: true, name: filename };
   const json = { filename, content_base64: contentBase64 };
@@ -44,7 +44,7 @@ export async function listAttachments(domain, coreRecordId, { page = 0, pageSize
 
 /**
  * GET /v3/attachments/{attachmentId}/download → Blob. Despite the path name it takes the FILE id: pass the list
- * row's `fileId`, not its `id` (the attachment link id answers 404 Attachment not found, §10.9). The file name
+ * row's `fileId`, not its `id` (the attachment link id answers 404 Attachment not found, §10.10). The file name
  * comes from the list row (logicalName).
  */
 export async function downloadAttachment(fileId) {

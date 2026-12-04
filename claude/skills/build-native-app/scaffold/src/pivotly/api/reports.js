@@ -1,16 +1,20 @@
-// Published reports (native-apps reference §10.17 run, §10.18 run status, §10.6 file download).
-// Claims: report.execute (run and status); folder.download plus a read grant on the platform's "Report Outputs"
-// folder (§10.17) to download a PDF (§10.6; folder grants §3.4, levels §7.2). The app uses only `html`
-// reports: one published with output `html` for the preview (its htmlContent comes back inline, nothing is
-// stored) and one with output `pdf` for the download (every run stores a new file in "Report Outputs" and
+// Published reports (native-apps reference §10.18 run, §10.19 run status, §10.7 file download).
+// Claims: report.execute (run and status); folder.download plus a read grant on the platform's shared "Report
+// Outputs" folder (report.md §10.1) to download a PDF (§10.7; folder access §10.7, §10.17, levels §7.2). The app
+// uses only `html` reports: one published with output `html` for the preview (its htmlContent comes back inline,
+// with no downloadUrl) and one with output `pdf` for the download (every run stores a new file in "Report Outputs" and
 // returns its downloadUrl). An `interactive` report is never offered as a PDF: that output is rendered from
-// the report's saved definition, not from the published snapshot the other outputs use (§10.17; D-101).
-// Reports run as the signed-in user. The run, its status reads and the file download all carry the baked
+// the report's saved definition, not from the published snapshot the other outputs use (§10.18; D-101).
+// Reports run as the signed-in user; a script source runs as its script's default Run As account when it has
+// one, and is refused like a script run when that identity may not view and execute it (§10.18, §10.11, F40). A run is recorded only when the
+// user may view and execute the report itself, decided with no app (§10.18, §3.3, F40).
+// The run, its status reads and the file download all carry the baked
 // tenant as X-Tenant-Id (the run's tenant, P3), so report.execute and folder.download are checked in that tenant's
-// context on every call and the tenant role holds them; X-App-Slug only scopes the permission. A default
-// written with a macro ({{userId}}, {{tenantId}}, {{now}}, the date macros) is computed once per report
-// version and UTC day by each server process, so pass those parameters explicitly (§10.17). In wait mode a
-// failed data source, context or storage step answers a generic 500 that carries no execution id (§14.41).
+// context on every call and the tenant role holds them; X-App-Slug only scopes the permission. Defaults
+// and macros such as {{today}} and {{userId}} are filled in by the platform, but {{userId}}, {{tenantId}} and
+// {{now}} keep the values of the day's first run, so pages send them (§10.18, §14.5, F30). In wait mode a failing
+// source, context or storage step answers 500 Internal server error and a failed rendering 500 with the render
+// message; a run started without wait records the run's error, read through §10.19 (§10.18, §14.3).
 // A run is a start: never inside useQuery, never repeated automatically.
 import { post, get, fetchRaw, seg, isPreview, responseError, PivotlyError } from '../bridge';
 import { tenantHeaders } from '../config';
@@ -19,8 +23,8 @@ import { PREVIEW } from '../preview';
 
 const FINISHED = new Set(['complete', 'failed', 'cancelled']);
 
-// An execution the platform could not record answers with an empty id (§10.17): the run may still proceed,
-// but it cannot be polled (§10.18 answers 500 for a non-UUID id). Never poll it.
+// An execution the platform could not record answers with an empty id (§10.18): the run may still proceed,
+// but it cannot be polled (§10.19 answers 500 for a non-UUID id). Never poll it.
 function notRecorded() {
   return new PivotlyError('The report run could not be recorded: the result cannot be polled', { kind: 'not-recorded' });
 }
@@ -97,11 +101,11 @@ export async function followReportRun(slug, executionId, opts) {
 }
 
 // The file id and folder id in a downloadUrl (<public API base>/v3/files/<id>/download/parent-folder/<id>).
-// The request goes to the baked API base, never to the URL's own host (§10.17 builds it from deployment
-// configuration).
+// The request goes to the baked API base, never to the URL's own host (§10.18 returns an
+// absolute downloadUrl).
 const DOWNLOAD_PATH = /\/v3\/files\/([0-9a-f-]{36})\/download\/parent-folder\/([^/?#]+)/i;
 
-/** GET /v3/files/{fileId}/download/parent-folder/{folderId} for a run's downloadUrl → Blob (§10.6). */
+/** GET /v3/files/{fileId}/download/parent-folder/{folderId} for a run's downloadUrl → Blob (§10.7). */
 export async function downloadReportFile(downloadUrl, { title = 'Report' } = {}) {
   if (isPreview()) return previewPdf(title);
   const m = DOWNLOAD_PATH.exec(String(downloadUrl || ''));

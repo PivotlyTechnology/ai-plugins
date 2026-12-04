@@ -23,7 +23,7 @@ is used by `amend.md` for a source restored in an amend (F19 step 0).
 1. Unpack it into `<app folder>`.
 2. Replace each file that stays as shipped with the current scaffold's, and name each one replaced (see "Copying the scaffold: customized vs as shipped" below). Keep its layout (`src/shell/`, `src/pivotly/shell.json`); one with no `src/shell/` follows F29 (see "The layout (`src/shell/Shell.jsx`)" below). Its `src/pivotly/theme.js` is customized, so it is kept; one built before D-102 is brought up to date before the palette or a `lightText` entry is set in it (see "A `theme.js` kept from before D-102" below; F21, F35, D-102).
 3. A file that should stay as shipped but differs from the current scaffold may hold a hand change that would be lost: name it and ask before replacing it (such a change belongs in a component under `src/pages/`).
-4. Add every customized file it lacks from the scaffold: `src/pages/index.js` (with its pages registered), `src/pivotly/shell.json`, `src/pivotly/pageFields.json` (filled from LLD-1 for the pages `GenericPage` renders, D-49), and `src/pivotly/design.json`, `src/styles/fonts.css` and `src/styles/app.css` (as shipped until a handoff fills them, F34, F35).
+4. Add every customized file it lacks from the scaffold: `src/pages/index.js` (with its pages registered), `src/pivotly/shell.json`, `src/pivotly/pageFields.json` (filled from LLD-1 for the pages `GenericPage` renders, D-49), and `src/pivotly/design.json`, `src/styles/fonts.css` and `src/styles/app.css` (as shipped until a handoff fills them, F34, F35), and `src/pivotly/environments.json`, which an app built before D-115 lacks: its home is `development` until the amend writes it from LLD-2 (P17 point 13).
 5. Add every as-shipped file it lacks (such as `src/components/PageNotice.jsx` and `src/pivotly/lazyOptions.js`): the current `App.jsx` and `main.jsx` import them, so without them the source does not build.
 6. When its `dependencies` or `devDependencies` differ from the current scaffold's, F19's package-set `decision` comes first, before any merge (`amend.md`, "Packages at an amend", D-103). A ported app's library-version decision, recorded in LLD-2, settled the port only: it is shown there as context, never applied silently (F43 point 7).
 7. Then merge its `package.json` with the scaffold's (D-29). The scaffold's `scripts` and `sideEffects` always win, and the source's other dependencies are kept either way; name every difference, and ask before changing or dropping any entry of the source's. Then:
@@ -34,7 +34,7 @@ is used by `amend.md` for a source restored in an amend (F19 step 0).
    Never install before the merge (F13); a source without a `package-lock.json` runs `npm install` once and keeps the lockfile it writes (F21).
 
 From then on it skips nothing: the design set, the preview, `verify` and `check_surface.py` run as in generate
-mode, and it builds one self-contained `index.html` with the baked values (P1–P3, P14).
+mode, and it builds one self-contained file per complete environment from the env files written from LLD-2 (P1–P3, P14, P17; the env files of a kit this skill packed are the app's own, any other source's `.env*` files are named, never read, quoted or copied).
 
 **Any other source is ported first** (F43, D-66), as `port.md` says: its warning and choice come at intake, its
 study at Step 1b. Its Step 7 build follows F43 point 7: each file kept word for word whose code breaks a `verify`
@@ -64,6 +64,7 @@ calls: the analysis names it and the preview is checked for it (F43).
 | `src/pivotly/design.json` | the colour scheme, the design's values and, in generate mode, `buttonIcons` (F34, F35) |
 | `src/styles/fonts.css`, `src/styles/app.css` | the font imports and the global stylesheet (F35) |
 | `src/pages/index.js` | the page registry (F20) |
+| `src/pivotly/environments.json` | the home environment, written at Steps 5 and 7 from LLD-2 (P17 point 9, F13) |
 | new files under `src/pages/` | the app's own pages, each with its CSS module beside it when it needs one |
 | new files under `src/styles/fonts/` | the design's font files (F35) |
 | `src/shell/Shell.jsx` and the components it uses under `src/shell/` | in the handoff and source modes only: the app's own layout (F29) |
@@ -144,11 +145,11 @@ render walk fails when the page is off screen or covered, at the browser's defau
 1. **Declared** in `surface.json` `shell.reads` as `{ "kind": "domain" | "view", "slug": …, "claim": … }` and in the app's `runtime_services.data` (F17).
 2. **Read** only in `src/shell/`, through `useShellDomainList` / `useShellView` (`src/pivotly/shellData.js`), the slug written as a string literal.
 3. **The access check:** a shell read runs only when the app resolve's `data_access` entry for its source allows reading (a domain in `multi_tenant_domains` skips that test, since resolve counts no tenant role: its read decides, F20) and the claim it declares, if any, is held (`app.md` §6.4, §10.1); otherwise the hook's `allowed` is false and the layout hides what it would show.
-4. **The view's claim:** a view's entry always reads true, so a view read declares a claim, `<app_slug>.<name>`, listed in the app's `security.claims` (running the view still needs `data_view.execute`, §10.21).
+4. **The view's claim:** a view's entry always reads true, so a view read declares a claim, `<app_slug>.<name>`, listed in the app's `security.claims` (running the view still needs `data_view.execute` and Read on the view, §10.22, F40).
 5. **Published before the app:** each shell domain is published in Phase 0 (F14); an unpublished one fails the app resolve for every user (500 `DATA_SOURCE_UNRESOLVED`, `app.md` §10.1).
 6. **The preview:** `preview.js`'s `shell` part (`claims`, and one `data_access` entry per shell read) and sample rows for each (F13).
 
-The signed-in user (`useMe()`, P8; no claim needed, §10.15) is not a shell read.
+The signed-in user (`useMe()`, P8; no claim needed, §10.16) is not a shell read.
 
 **Recorded and explained.** The Technical Design's §4 records the layout (F10): in generate mode the `shell.json`
 settings; in the other build modes each element of the design's layout and where it is built, and every shell
@@ -372,7 +373,7 @@ sample data is the design's own content, and the preview is offered only after t
 (see "The visual check before the preview" above).
 
 **Showing it (F13, F23).** When the user works on the machine that holds the working folder, run `npm run dev` and
-give the local address. Otherwise build `dist/index.html` with the baked values (P1–P3: the base LLD-2 records, P1,
+give the local address. Otherwise build `dist/index.html` with the baked values (P1–P3, P17: the home environment's env file, written from LLD-2: the base LLD-2 records, P1,
 the slug from intake, P2, and the tenant as LLD-2 records it, P3) and deliver that file with the host's file-delivery capability (or show it with the host's
 own preview capability). Opened outside Pivotly it runs in preview mode on the sample data (P11).
 
@@ -385,20 +386,24 @@ persist (F13).
 
 ## Baking and `verify`
 
-**Baking (P1–P3, F15).** Bake exactly the values LLD-2 records, as `baked-values.md` lists them: the API base, the
-app slug and, when one is recorded, the tenant (`baked-values.md`, "The tenant"). Never a fresh read: a recorded
-value the build refuses is corrected in LLD-2 first, as `baked-values.md` says, never only in the build (P1).
+**Baking (P1–P3, P17, F15).** Write each env file (`.env.<name>` for every environment LLD-2 names) and
+`src/pivotly/environments.json` (the home environment) in `<app folder>` with exactly the values LLD-2 §6a records for it, every key P17 point 6 names (`baked-values.md`, "Environments",
+P17): the API base, the app slug, the tenant when one is recorded (`baked-values.md`, "The tenant") and each
+`VITE_APP_<NAME>` value. Never a
+fresh read: a recorded value the build refuses is corrected in LLD-2 first, as `baked-values.md` says, never only in
+the build (P1). Set no `VITE_` value in the shell: the build refuses one (P17).
 
 **`npm run verify` (F15, K-08)**, run in `<app folder>` as exactly this command:
 
 ```
-VITE_PIVOTLY_API_BASE="https://<host>/<prefix>/api" VITE_PIVOTLY_APP_SLUG="<app_slug>" [VITE_PIVOTLY_DATA_TENANT_ID="<uuid>"] VERIFY_REQUIRE_BROWSER=1 npm run verify
+VERIFY_REQUIRE_BROWSER=1 npm run verify
 ```
 
-Set the bracketed tenant, without the brackets, exactly as LLD-2 §6a records it, omitted when it records none. The build and `verify` fail when `multi_tenant_domains` is listed and no tenant is set, and while the retired `VITE_PIVOTLY_TENANT_ID` is set.
+Set `VITE_PIVOTLY_DATA_TENANT_ID` in each env file exactly as LLD-2 §6a records it for that environment, empty when it records none. The build and `verify` fail when `multi_tenant_domains` is listed and the home environment's env file sets no tenant (another environment without one is incomplete: not built, and a `verify` warning, P17 point 8), and while the retired `VITE_PIVOTLY_TENANT_ID` is set.
 
-It builds the single `dist/index.html` and runs `scripts/verify.mjs`: the static checks P15 lists, then a render
-walk in a browser. If no browser is found, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` (or `CHROME_PATH`) to an installed
+It builds one single-file build per complete environment, `dist/index.html` for the home environment and
+`dist/index.<environment>.html` for the others, and runs `scripts/verify.mjs`: the static checks P15 lists on each,
+then a render walk in a browser on `dist/index.html` (P17). If no browser is found, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` (or `CHROME_PATH`) to an installed
 Chrome or Edge (a Windows host usually has Edge), or install one (`npx playwright install chromium`), and run it
 again (F15, D-109). Only if
 neither is possible, run without `VERIFY_REQUIRE_BROWSER=1`: the walk is then skipped, which is not a pass; tell the
@@ -521,7 +526,7 @@ Sonar way):
 
 ## Deliverables kept for the user
 
-The copies of `dist/index.html` and the app kit `<app_slug>-kit.zip` (the one packed last, holding the source and
+The copies of every built file (`dist/index.html` and each `dist/index.<environment>.html`, P17) and the app kit `<app_slug>-kit.zip` (the one packed last, holding the source and
 the full design set, F16, D-42, D-43) are handed over after the Step 9 saves and their publishes and, in the build
 modes, the kit's landing check has passed (or the kit's LLD-4 line says "not stored": then give the copies at once
 and say they are the only ones); never right after the build (F22, D-81). Tell the user to keep the kit: a later

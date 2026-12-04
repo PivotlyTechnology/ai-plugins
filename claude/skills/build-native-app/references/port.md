@@ -32,7 +32,7 @@ When the source arrives at F19 step 0 (copies that aren't scaffold-shaped, or F2
 
 ## The study and `00_SOURCE_ANALYSIS.md`
 
-Read every file of the source, dependencies' code excepted. Secret files (`.env*`, `.npmrc`, keys) are named but never read, quoted or copied; `node_modules`, `.git` and `dist` are skipped. For an app already saved, also read its live app and page manifests and the items they name (F7, F43). Then, before any question, write `00_SOURCE_ANALYSIS.md` in `<docset>` from `skeletons/SOURCE_ANALYSIS-skeleton.md`; it comes first in the design set (F10):
+Read every file of the source, dependencies' code excepted. Secret files (`.env*`, `.npmrc`, keys) are named but never read, quoted or copied (the env files are written from LLD-2 instead, P17); `node_modules`, `.git` and `dist` are skipped. For an app already saved, also read its live app and page manifests and the items they name (F7, F43). Then, before any question, write `00_SOURCE_ANALYSIS.md` in `<docset>` from `skeletons/SOURCE_ANALYSIS-skeleton.md`; it comes first in the design set (F10):
 
 | Analysis § | Content |
 |---|---|
@@ -175,7 +175,7 @@ The lockfile the port keeps (F43 point 7, D-103):
 
 At Step 7, then Steps 8–10 (F43 point 8):
 
-1. `verify` run as `frontend.md`, "Baking and `verify`", gives it, with `VERIFY_REQUIRE_BROWSER=1` and the baked values LLD-2 records; then `check_surface.py`, run from the app folder (F27).
+1. `verify` run as `frontend.md`, "Baking and `verify`", gives it, with `VERIFY_REQUIRE_BROWSER=1` after writing the env files from LLD-2 (P17); then `check_surface.py`, run from the app folder (F27).
 2. The preview with the visual check (F34).
 3. Every check-list row that can run now, run and recorded in the analysis's §11 "After the port" column with what was observed: nothing recorded unobserved (F18); an "expected to differ" row passes when the change behaves as the user described it (D-90). A failing row is a defect, fixed before the upload or kept by the user's `decision`. Only rows that can run on the preview's sample data run here; rows that need real data or the deployed Portal (call and storage parity on real records, F44 point 8's offline rows) run in the acceptance run.
 4. **An app already saved:** keep the live app and page manifests (LLD-4's change log) and the old `v<N>/` folder's id; upload the port into a new `v<N>/` (F16); save the manifests the port needs, repoint and republish (F17, F18); then run the acceptance run on it. If a row fails, repoint back to the old folder, restore the kept manifests and republish, then fix and try again (D-23). The app is live on the port only during that run, as the warning says.

@@ -68,7 +68,8 @@ fonts, primary colour, default radius and menu width, read by `verify`, D-61).
 **Reports** (F30): each report a page previews or downloads: the pair of published `html` reports (output
 `html` for the preview, output `pdf` for the download, same template), their parameters and where each value
 comes from (never a `{{userId}}`, `{{tenantId}}` or `{{now}}` default), their data sources (a data-view source
-runs without the user's identity), who needs `report.execute`, and for the PDF `folder.download` and the `read`
+runs without the user's identity; a record source on a multi-tenant domain with its `app_slug` parameter, `enum` and
+mapping, P3), who needs `report.execute`, and for the PDF `folder.download` and the `read`
 grant on "Report Outputs" (an administrator's decision, recorded).
 
 **Dynamic picklists** (F36): each dynamic picklist a page uses, with its source type; a `data_view` one's saved

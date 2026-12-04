@@ -59,6 +59,11 @@ LLD-1 §9 (F40). Settled with the user at the design gate.
 |---|---|---|
 | <for example "Delivery team"> | <the pages they open, each detail page beside the page that opens it ("Orders, and from it Order detail"), the forms they open (new, edit or both) and the actions they use, in plain words> | <role name> |
 
+<only when the app's pages start runs:> *The app roles also hold access grants on the app's scripts, workflows,
+prompts and reports, the tasks of its process actions and the script sources of its reports, so the people in
+them can start those runs: a run is checked again when it is queued, where a grant counts from any of their
+roles (F40).*
+
 ## 9. Boundaries & assumptions
 What the app deliberately does not do, and what it assumes is already in place.
 

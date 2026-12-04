@@ -12,12 +12,17 @@ import path from 'node:path';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { environments, entryFileName } from './envs.mjs';
 
 const DIST = path.resolve('dist');
 const SRC = path.resolve('src');
 const INDEX = path.join(DIST, 'index.html');
 const fail = (msg) => { console.error('verify: ' + msg); process.exit(1); };
 if (!fs.existsSync(INDEX)) fail('dist/index.html missing — build first (npm run build).');
+// The environments (D-114, D-115): one env file each; every complete one is built and checked below, the home one
+// (src/pivotly/environments.json) as dist/index.html (the file the browser walk renders), every other one as
+// dist/index.<environment>.html.
+const ENVS = environments();
 
 // Mirror of Pivotly's serve-time config injection: replace the FIRST lowercase </head> with a config
 // <script> block. Runtime-side checks must test the INJECTED document — the raw one can render fine even
@@ -26,8 +31,6 @@ if (!fs.existsSync(INDEX)) fail('dist/index.html missing — build first (npm ru
 const CONFIG_STUB = '<script>window.__PIVOTLY_CONFIG__={verifyInjectionStub:true};</script>';
 const injectConfig = (h) => h.replace('</head>', CONFIG_STUB + '</head>');
 
-const raw = fs.readFileSync(INDEX);
-const html = raw.toString('utf8');
 const problems = [];
 const P = (m) => problems.push(m);
 
@@ -119,41 +122,49 @@ function walkSourceFiles(dir) {
 // Below that, Step 8 decides the path (the transfer upload, or the manual step), so there is no warning (D-75).
 const PLATFORM_UPLOAD_MAX = 52_428_800;
 {
-  const files = fs.readdirSync(DIST);
-  if (!(files.length === 1 && files[0] === 'index.html')) P(`dist is not a single index.html: ${files.join(', ')}`);
-  if (raw[0] === 0xEF && raw[1] === 0xBB && raw[2] === 0xBF) P('index.html starts with a UTF-8 BOM — strip it.');
-  if (raw.includes(0x00)) P('index.html contains a NUL byte — encoding corruption.');
-  if (raw.length < 5 * 1024) P(`index.html is only ${Math.round(raw.length / 1024)} KB — likely truncated.`);
+  for (const m of ENVS.problems) P(m);
+  for (const [env, missing] of Object.entries(ENVS.incomplete)) {
+    if (env !== ENVS.home) console.warn(`verify: ⚠ ${env} not built: .env.${env} lacks ${missing.join(', ')} — it is not uploaded; name it in Still to do (D-114).`);
+  }
+  const files = fs.readdirSync(DIST).sort();
+  const expected = ENVS.complete.map((env) => entryFileName(env, ENVS.home)).sort();
+  if (files.join() !== expected.join()) P(`dist holds ${files.join(', ') || 'nothing'}; expected one single-file build per complete environment: ${expected.join(', ')} (npm run build).`);
+}
+// Sections 1-5b check one built file: the home environment's dist/index.html, then every other environment's.
+function fileChecks(PF, raw, html, env, values) {
+  if (raw[0] === 0xEF && raw[1] === 0xBB && raw[2] === 0xBF) PF('index.html starts with a UTF-8 BOM — strip it.');
+  if (raw.includes(0x00)) PF('index.html contains a NUL byte — encoding corruption.');
+  if (raw.length < 5 * 1024) PF(`index.html is only ${Math.round(raw.length / 1024)} KB — likely truncated.`);
   if (raw.length > PLATFORM_UPLOAD_MAX) {
-    P(`index.html is ${raw.length} bytes, above the ${PLATFORM_UPLOAD_MAX}-byte upload limit (F16) — the skill cannot upload it; shrink the build.`);
+    PF(`index.html is ${raw.length} bytes, above the ${PLATFORM_UPLOAD_MAX}-byte upload limit (F16) — the skill cannot upload it; shrink the build.`);
   }
 }
 
 // ── 2. Document structure & injection-safety (uniqueness, not presence) ───────
-{
-  const one = (re, label) => { const n = (html.match(re) || []).length; if (n !== 1) P(`expected exactly one ${label}, found ${n} — duplicates break Pivotly's </head> config injection (never embed full HTML documents in app code).`); };
+function structureChecks(PF, raw, html, env, values) {
+  const one = (re, label) => { const n = (html.match(re) || []).length; if (n !== 1) PF(`expected exactly one ${label}, found ${n} — duplicates break Pivotly's </head> config injection (never embed full HTML documents in app code).`); };
   one(/<!doctype\s+html/gi, '<!doctype html>'); one(/<html[\s>]/gi, '<html>');
   one(/<head[\s>]/gi, '<head>'); one(/<\/head\s*>/gi, '</head>');
   one(/<body[\s>]/gi, '<body>'); one(/<\/body\s*>/gi, '</body>'); one(/<\/html\s*>/gi, '</html>');
-  if (!/<div\s+id=["']root["']/i.test(html)) P('no <div id="root"> mount node found.');
+  if (!/<div\s+id=["']root["']/i.test(html)) PF('no <div id="root"> mount node found.');
   const headSlice = html.slice(0, html.search(/<\/head\s*>/i));
-  if (!/<head[\s>]/i.test(headSlice)) P('the first </head> is not preceded by <head> — ambiguous injection point.');
-  if (/<body[\s>]/i.test(headSlice)) P('<body> appears before the first </head> — malformed document.');
-  if (!/<script\b(?![^>]*\bsrc=)[^>]*>[\s\S]*?<\/script>/i.test(html)) P('no inline <script> found — nothing boots the app.');
+  if (!/<head[\s>]/i.test(headSlice)) PF('the first </head> is not preceded by <head> — ambiguous injection point.');
+  if (/<body[\s>]/i.test(headSlice)) PF('<body> appears before the first </head> — malformed document.');
+  if (!/<script\b(?![^>]*\bsrc=)[^>]*>[\s\S]*?<\/script>/i.test(html)) PF('no inline <script> found — nothing boots the app.');
 }
 
 // ── 3. Simulated-injection script integrity (BROWSER-FREE oracle) ─────────────
 // Apply the injection, tokenize inline scripts (content runs to the first </script>), and syntax-check
 // each with `node --check`. If injection lands inside a script, the extracted code is truncated and
 // fails to parse — caught with no browser. Makes the local-build environment safe.
-{
+function injectionChecks(PF, raw, html, env, values) {
   const injected = injectConfig(html);
   const scripts = [];
   const re = /<script\b([^>]*)>/gi; let m;
   while ((m = re.exec(injected))) {
     if (/\bsrc\s*=/.test(m[1])) continue;
     const start = re.lastIndex, end = injected.indexOf('</script>', start);
-    if (end === -1) { P('an inline <script> is never closed after injection — script truncated.'); break; }
+    if (end === -1) { PF('an inline <script> is never closed after injection — script truncated.'); break; }
     scripts.push({ code: injected.slice(start, end), module: /type\s*=\s*["']module["']/i.test(m[1]) });
     re.lastIndex = end + 9;
   }
@@ -163,17 +174,17 @@ const PLATFORM_UPLOAD_MAX = 52_428_800;
       const fp = path.join(tmp, `s${i}.${s.module ? 'mjs' : 'js'}`);
       fs.writeFileSync(fp, s.code);
       try { execFileSync(process.execPath, ['--check', fp], { stdio: 'pipe' }); }
-      catch (error) { P(`inline script #${i} FAILS to parse after simulated config injection — injection corrupts/truncates it (the runtime-breaking class): ${String(error.stderr || error.message).split('\n').find((l) => /Error/.test(l)) || 'parse error'}`); }
+      catch (error) { PF(`inline script #${i} FAILS to parse after simulated config injection — injection corrupts/truncates it (the runtime-breaking class): ${String(error.stderr || error.message).split('\n').find((l) => /Error/.test(l)) || 'parse error'}`); }
     });
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
 // ── 4. Self-containment ──────────────────────────────────────────────────────
-{
+function selfContainmentChecks(PF, raw, html, env, values) {
   const push = (arr, why) => {
     if (!arr.length) return;
     const more = arr.length > 4 ? ' (+' + (arr.length - 4) + ' more)' : '';
-    P(`${why}: ${[...new Set(arr)].slice(0, 4).join(', ')}${more}`);
+    PF(`${why}: ${[...new Set(arr)].slice(0, 4).join(', ')}${more}`);
   };
   push([...html.matchAll(/\b(?:src|href)=["'`](https?:)?\/\/[^"'`]+["'`]/gi)].map((x) => x[0]), 'external/protocol-relative src/href');
   push([...html.matchAll(/@import\s+(?:url\()?["']?(https?:)?\/\/[^"')]+/gi)].map((x) => x[0]), 'CSS @import of a remote stylesheet');
@@ -184,46 +195,45 @@ const PLATFORM_UPLOAD_MAX = 52_428_800;
 }
 
 // ── 5. No dev leftovers / baked configuration ─────────────────────────────────
-{
-  if (/\blocalhost\b|\b127\.0\.0\.1\b/i.test(html)) P('references localhost/127.0.0.1 — dev URL leaked.');
-  if (/import\.meta\.env\b/.test(html)) P('literal import.meta.env present — env not statically replaced.');
-  if (/%VITE_[A-Z0-9_]+%|__vite__/.test(html)) P('unreplaced build placeholder present.');
-  let base = (process.env.VITE_PIVOTLY_API_BASE || '').trim();
+function bakedValueChecks(PF, raw, html, env, values) {
+  if (/\blocalhost\b|\b127\.0\.0\.1\b/i.test(html)) PF('references localhost/127.0.0.1 — dev URL leaked.');
+  if (/import\.meta\.env\b/.test(html)) PF('literal import.meta.env present — env not statically replaced.');
+  if (/%VITE_[A-Z0-9_]+%|__vite__/.test(html)) PF('unreplaced build placeholder present.');
+  // The values themselves are checked in scripts/envs.mjs (ENVS.problems above); here, that this file holds its
+  // environment's values, so a build is never uploaded under another environment's name.
+  let base = values.VITE_PIVOTLY_API_BASE || '';
   while (base.endsWith('/')) base = base.slice(0, -1);
-  if (!/^https?:\/\/[^/]+/i.test(base)) P('VITE_PIVOTLY_API_BASE is not set to an absolute API base — rebuild with the base from pivotly_server_info (api_base_url).');
-  else if (/\/v\d+$/i.test(base)) P(`VITE_PIVOTLY_API_BASE ends with a version segment (${base}) — the base stops before /v3; endpoint paths add it.`);
-  else if (!html.includes(base)) P('the baked API base was not found in the bundle: ' + base);
-  const slug = (process.env.VITE_PIVOTLY_APP_SLUG || '').trim();
-  if (!/^[a-z][a-z0-9_-]{0,99}$/.test(slug)) P('VITE_PIVOTLY_APP_SLUG is not set to a valid app slug (at most 100 characters).');
-  else if (!['"', "'", '`'].some((q) => html.includes(q + slug + q))) P('the baked app slug was not found in the bundle: ' + slug);
-  const tenant = (process.env.VITE_PIVOTLY_TENANT_ID || '').trim();
-  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  const multiListed = (() => { try { return (JSON.parse(fs.readFileSync(path.join(SRC, 'pivotly', 'surface.json'), 'utf8')).multi_tenant_domains || []).length > 0; } catch { return false; } })();
-  if (tenant) P(multiListed
-    ? `VITE_PIVOTLY_TENANT_ID is set (${tenant}) — it is no longer used (it sent X-Tenant-Id on every call, so the app's roles stopped counting): unset it and set VITE_PIVOTLY_DATA_TENANT_ID to that UUID.`
-    : `VITE_PIVOTLY_TENANT_ID is set (${tenant}) — it is no longer used, and this app lists no multi-tenant domain, so it needs no tenant: unset it.`);
-  const dataTenant = (process.env.VITE_PIVOTLY_DATA_TENANT_ID || '').trim();
-  if (dataTenant && !UUID.test(dataTenant)) P(`VITE_PIVOTLY_DATA_TENANT_ID is set but is not a UUID (${dataTenant}) — correct it or leave it unset.`);
-  else if (dataTenant && !['"', "'", '`'].some((q) => html.includes(q + dataTenant + q))) P('the baked data tenant was not found in the bundle: ' + dataTenant);
-  // A Core Data call to a multi-tenant domain needs parameters.tenant_id (TENANT_REQUIRED: native-apps.md §10.3, §10.4).
-  let multi = [];
-  try {
-    multi = JSON.parse(fs.readFileSync(path.join(SRC, 'pivotly', 'surface.json'), 'utf8')).multi_tenant_domains || [];
-  } catch {
-    P('src/pivotly/surface.json is missing or not valid JSON.');
-  }
-  if (multi.length && !dataTenant) P(`surface.json lists multi-tenant domains (${multi.join(', ')}) but no tenant is baked — set VITE_PIVOTLY_DATA_TENANT_ID.`);
-  if (dataTenant && !multi.length) P('VITE_PIVOTLY_DATA_TENANT_ID is set but surface.json lists no multi-tenant domain — a tenant is baked only for one (report runs would carry a tenant no role of this app holds): unset it.');
+  if (base && !html.includes(base)) PF(`the API base of .env.${env} was not found in the bundle: ${base}`);
+  const slug = values.VITE_PIVOTLY_APP_SLUG || '';
+  if (slug && !['"', "'", '`'].some((q) => html.includes(q + slug + q))) PF('the baked app slug was not found in the bundle: ' + slug);
+  const dataTenant = values.VITE_PIVOTLY_DATA_TENANT_ID || '';
+  if (dataTenant && !['"', "'", '`'].some((q) => html.includes(q + dataTenant + q))) PF(`the data tenant of .env.${env} was not found in the bundle: ${dataTenant}`);
 }
 
 // ── 5b. Frame and bridge rules (the built file) ──────────────────────────────
-{
-  if (!html.includes('</head>')) P('the closing head tag is not lowercase — Pivotly inserts its config before the exact lowercase </head>.');
-  if (!/<meta\s+charset=["']?utf-8["']?\s*\/?>/i.test(html.slice(0, 1024))) P('<meta charset="utf-8"> is missing from the top of the document (the blob: document has no charset).');
+function frameChecks(PF, raw, html, env, values) {
+  if (!html.includes('</head>')) PF('the closing head tag is not lowercase — Pivotly inserts its config before the exact lowercase </head>.');
+  if (!/<meta\s+charset=["']?utf-8["']?\s*\/?>/i.test(html.slice(0, 1024))) PF('<meta charset="utf-8"> is missing from the top of the document (the blob: document has no charset).');
   const devNames = html.match(/VITE_DEV_ACCESS_TOKEN|PIVOTLY_DEV_TOKEN|dev_token/g);
-  if (devNames) P(`dev-token name(s) in the bundle: ${[...new Set(devNames)].join(', ')} — dev-only code must sit behind import.meta.env.DEV and never read a token from env, storage or the URL.`);
+  if (devNames) PF(`dev-token name(s) in the bundle: ${[...new Set(devNames)].join(', ')} — dev-only code must sit behind import.meta.env.DEV and never read a token from env, storage or the URL.`);
   const jwt = html.match(/eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/);
-  if (jwt) P('a JWT-shaped string is in the bundle — never bake a token.');
+  if (jwt) PF('a JWT-shaped string is in the bundle — never bake a token.');
+}
+function checkBuild(env, raw, html) {
+  const values = ENVS.values[env] || {};
+  const PF = (m) => problems.push(env === ENVS.home ? m : `${entryFileName(env, ENVS.home)}: ${m}`); // this file's problems
+  for (const check of [fileChecks, structureChecks, injectionChecks, selfContainmentChecks, bakedValueChecks, frameChecks]) check(PF, raw, html, env, values);
+}
+for (const env of ENVS.complete) {
+  const file = path.join(DIST, entryFileName(env, ENVS.home));
+  if (!fs.existsSync(file)) continue; // named by the dist listing above
+  const bytes = fs.readFileSync(file);
+  checkBuild(env, bytes, bytes.toString('utf8'));
+}
+try {
+  JSON.parse(fs.readFileSync(path.join(SRC, 'pivotly', 'surface.json'), 'utf8'));
+} catch {
+  P('src/pivotly/surface.json is missing or not valid JSON.');
 }
 
 // ── 5c. Packages (D-103): the lockfile matches package.json; the Node version the scaffold pins ─────────────
@@ -460,6 +470,11 @@ function securityProblems(rel, code) {
     if (/\bindexedDB\s*\.\s*databases\s*\(/.test(code)) P(`${rel}: lists every IndexedDB database — the origin is shared with the Portal and other apps; open only this app's databases, by appDbName() (F44).`);
     if (/\bnavigator\s*\.\s*serviceWorker\b|\bServiceWorkerRegistration\b/.test(code)) P(`${rel}: uses the service worker API — the Portal's own service worker controls this origin; an app never registers, unregisters or messages one (F44).`);
     if (/(?<![\w$])caches\s*\.\s*(?:open|delete|keys|match|matchAll|has)\s*\(/.test(code)) P(`${rel}: uses the Cache API — the Portal's service worker deletes every cache it does not know when it updates; keep offline data in IndexedDB through appDbName() (F44).`);
+    // Environment values (D-114): an absolute URL or a UUID is read from import.meta.env (the env files), never written here.
+    const url = code.match(/["'`]https?:\/\/(?!www\.w3\.org\/)[^"'`\s]*/);
+    if (url) P(`${rel}: writes the absolute URL ${url[0].slice(1)} — a value tied to an environment goes in every env file as VITE_APP_<NAME> and is read as import.meta.env.VITE_APP_<NAME> (D-114).`);
+    const uuid = code.match(/\b(?!00000000-0000-0000-0000-)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i);
+    if (uuid) P(`${rel}: writes the UUID ${uuid[0]} — an id differs per environment: put it in every env file as VITE_APP_<NAME> and read it as import.meta.env.VITE_APP_<NAME> (D-114; sample data uses 00000000-0000-0000-0000-… ids).`);
     if (/\bancestorOrigins\b|\bdocument\.referrer\b|\bapiBaseUrl\b/.test(code)) P(`${rel}: reads a run-time source for the API base (ancestorOrigins / referrer / injected apiBaseUrl) — the baked VITE_PIVOTLY_API_BASE is the only source.`);
     if (!BRIDGE.test(f) && /__PIVOTLY_RUNTIME_CONFIG__/.test(code)) P(`${rel}: reads the injected runtime config — only bridge.js may, and only to detect preview mode.`);
     if (!BRIDGE.test(f) && /(?<![\w$.])fetch\s*\(/.test(code)) P(`${rel}: calls fetch() directly — use the bridge (request/get/post/… or fetchRaw), which owns the token and the headers.`);
@@ -749,7 +764,7 @@ function checkShellSettings(settings, pageSlugs) {
   checkShellSettings(readJson(path.join(SRC, 'pivotly', 'shell.json')), pageSlugs);
 }
 
-// ── 6h. Reports (§10.17, §10.6) ───────────────────────────────────────────────
+// ── 6h. Reports (§10.18, §10.7) ───────────────────────────────────────────────
 // A report's HTML is shown only in a sandboxed frame with no tokens (no scripts, no access to the app); every
 // report slug the code names is declared as a page read ({ "kind": "report", "slug" } in surface.json) and has
 // a sample in preview.js.
@@ -1264,7 +1279,7 @@ function reportRuntimeFinding(f, accepted) {
 }
 
 if (problems.length) fail('STATIC CHECKS FAILED:\n - ' + problems.join('\n - '));
-console.log('verify: static checks OK — single self-contained index.html within the upload size limit; one lowercase </head>; utf-8 charset; injection-safe (browser-free); no external refs, dev leftovers, tokens or document tokens in src/; frame rules (no modal dialogs, no history routing, prefixed storage and IndexedDB names, no service worker or Cache API, no run-time base); bridge rules (sender check, X-App-Slug, USER_NOT_IN_IAM); every page registered; field specs for every GenericPage page that writes; the layout contract, its settings and its declared reads; report frames sandboxed and report slugs declared; every page opened by navigate / detailPage / formPage is an app page; refused writes in app code shown with the permission message and forms wired as surface.json declares them; no direct picklist resolve in page code; no external @import or url() in the app CSS and only subset @fontsource imports; data-layer and UI-primitive discipline; API base, app slug and tenant baked and valid; lockfile in step with package.json; no raw-HTML sink, code from text, unchecked link or code loaded from elsewhere in src/; no unaccepted high or critical advisory in the packages that ship (npm audit).');
+console.log('verify: static checks OK — one self-contained index.html per complete environment, each within the upload size limit; one lowercase </head>; utf-8 charset; injection-safe (browser-free); no external refs, dev leftovers, tokens or document tokens in src/; frame rules (no modal dialogs, no history routing, prefixed storage and IndexedDB names, no service worker or Cache API, no run-time base); bridge rules (sender check, X-App-Slug, USER_NOT_IN_IAM); every page registered; field specs for every GenericPage page that writes; the layout contract, its settings and its declared reads; report frames sandboxed and report slugs declared; every page opened by navigate / detailPage / formPage is an app page; refused writes in app code shown with the permission message and forms wired as surface.json declares them; no direct picklist resolve in page code; no external @import or url() in the app CSS and only subset @fontsource imports; data-layer and UI-primitive discipline; every env file valid and each build holding the API base, app slug and tenant of its environment (D-114); no absolute URL or UUID written in src/; lockfile in step with package.json; no raw-HTML sink, code from text, unchecked link or code loaded from elsewhere in src/; no unaccepted high or critical advisory in the packages that ship (npm audit).');
 
 // ── 6l. Typed fields in page code (D-74) ──────────────────────────────────────
 // A date, a time, a number or an amount gets its typed input (components/TypedInput.jsx), styled to match the
@@ -1357,7 +1372,7 @@ try {
   }
 }
 
-const injectedHtml = injectConfig(html);
+const injectedHtml = injectConfig(fs.readFileSync(INDEX, 'utf8')); // the walk renders the home environment's build
 // Serves only the injected index.html: dist/ holds that one file (checked in §1), so no request path
 // ever reaches the file system.
 const server = http.createServer((req, res) => {
