@@ -30,7 +30,7 @@
    - any other error → section 6; no card.
 8. **P15 checks** on the answer (downloads too):
    - **expected origin**, from the client's settings, never the answer:
-     - **trusted URLs:** `https://dev.mcp.pivotly.com/mcp`, `https://app-jfbrennan-dev-mcp-server-cus-001.azurewebsites.net/mcp`. `(none)` or a placeholder in double braces (unstamped copy): no link can be checked, section 7;
+     - **trusted URLs:** `https://dev.mcp.pivotly.com/mcp`, `https://app-jfbrennan-dev-mcp-server-cus-001.azurewebsites.net/mcp`, `https://app-ocp-dev-mcp-server-cus-001.azurewebsites.net/mcp`. `(none)` or a placeholder in double braces (unstamped copy): no link can be checked, section 7;
      - **session URL:** in SKILL.md's P15 rule (Claude Code's `mcp_url`); empty, or still starting with a dollar sign and a brace: not known;
      - **origin** (scheme and host in any case): known session URL → its origin, only if that URL is exactly a trusted one (trailing `/` ignored), else section 7; not known → any trusted URL's origin (weaker: another trusted environment passes);
    - `method` is `PUT` (upload) or `GET` (download);

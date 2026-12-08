@@ -1,9 +1,10 @@
 {
-  "plugin_version": "0.1.73",
+  "plugin_version": "0.1.74",
   "plugin_id": "pivotly@pivotly",
   "allowed_urls": [
     "https://dev.mcp.pivotly.com/mcp",
-    "https://app-jfbrennan-dev-mcp-server-cus-001.azurewebsites.net/mcp"
+    "https://app-jfbrennan-dev-mcp-server-cus-001.azurewebsites.net/mcp",
+    "https://app-ocp-dev-mcp-server-cus-001.azurewebsites.net/mcp"
   ],
   "pivotly_tools": [
     "admin_data-access-control",

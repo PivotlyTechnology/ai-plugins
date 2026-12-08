@@ -26,7 +26,7 @@ with a dollar sign and a brace, which means "not available here"):
 - **Server URL:** `${user_config.mcp_url}`
 - **Environment name:** `${user_config.environment_name}`
 
-**Server URLs this build trusts, in every client:** `https://dev.mcp.pivotly.com/mcp`, `https://app-jfbrennan-dev-mcp-server-cus-001.azurewebsites.net/mcp`. A URL is trusted only
+**Server URLs this build trusts, in every client:** `https://dev.mcp.pivotly.com/mcp`, `https://app-jfbrennan-dev-mcp-server-cus-001.azurewebsites.net/mcp`, `https://app-ocp-dev-mcp-server-cus-001.azurewebsites.net/mcp`. A URL is trusted only
 when it is exactly one of these (the scheme and host in any case, a trailing `/` ignored). No
 wildcards and no subdomains; a local server is trusted only when it is listed.
 
