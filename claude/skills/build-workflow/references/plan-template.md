@@ -55,9 +55,9 @@ How far: <No run (Portal test sheet) / Steps: `<id>`, `<id>` / Steps: `<id>`, `<
 | --- | --- | --- | --- | --- |
 
 ### Portal test sheet (every step not tested here)
-In the Portal, open the workflow, right-click the step, choose **Execute step**, paste its Test Input in the **Test Input** tab, and click **Test step**. Go in this order; paste each output back here to use it for the next step.
+In the Portal, open the workflow, right-click the step and choose **Execute step** (a step in the older form: **Refresh** in its data panel). Go in this order: the Portal takes each step's input from the steps before it. Paste each output back here.
 
-**`<id>`**: <what it does> · <method or "may write"> · Test Input:
+**`<id>`**: <what it does> · <method or "may write"> · Should receive:
 ```json
 { "trigger_data": { ... }, "<upstream id>": { ... } }
 ```

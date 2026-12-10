@@ -18,7 +18,7 @@ All names and values are made up. Connector facts come from the cards; what a ca
 | --- | --- | --- | --- | --- |
 | 1 | `find-deals` | HubSpot · `search_deals` (POST): closedwon, closed since go-live, 50 | retry ×2 | start |
 | 2 | `alert-ops` | Teams · `send_channel_message` to Sales Ops | continue | find-deals fails |
-| 3 | `has-deals` | condition `${len(find-deals.results) > 0}` (a loop over an empty `${…}` list fails) | — | find-deals succeeds |
+| 3 | `has-deals` | condition `${len(find-deals.results) > 0}` (a loop over a `${…}` path that may not resolve to a list fails) | — | find-deals succeeds |
 | 3.1 | `each-deal` | for each `${find-deals.results}`, max 50 | — | in has-deals, yes |
 | 3.1.1 | `check` | Pivotly data · `read`, `hubspot_deal_id` = `${item.id}` | stop | in each-deal |
 | 3.1.2 | `is-new` | condition `${not check}` | — | in each-deal |
@@ -42,4 +42,4 @@ Data flow: `find-deals.results`, `item.id` and `item.properties.*` are "card sha
 
 **Hand-off (W10):** in the Portal, data access in system `hubspot`, and the HubSpot connection's scopes.
 
-**When running from Claude is off:** say so once, save and publish with the schedule off, and hand over the Portal test sheet: `find-deals` with `{ "trigger_data": {} }`; `check` with find-deals' output and `"item"` set to one deal; `save` and `post` last, to the test channel. The schedule goes on (an update and a publish) only after the user says the Portal tests passed.
+**When running from Claude is off:** say so once, save and publish with the schedule off, and hand over the Portal test sheet: `find-deals` first; then `check`, its input taken from `find-deals`' last test and the selected `each-deal` iteration; `save` and `post` last, to the test channel. The schedule goes on (an update and a publish) only after the user says the Portal tests passed.

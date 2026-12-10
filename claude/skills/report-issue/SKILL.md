@@ -29,13 +29,13 @@ opens the form already filled in. The user only checks it and presses **Submit**
    | Feature or skill request | `4-feature-or-skill-request.yml` | Something new, or a change to how something works |
 
 2. **Fill in what you already know** from the conversation: the skill or tool used, the exact error,
-   a request ID, what the user asked. The plugin version is `0.1.74`. The client is the
+   a request ID, what the user asked. The plugin version is `0.1.75`. The client is the
    app you're running in.
 3. **Ask for the rest**, a few questions at a time. Skip optional ones the user doesn't know. For
    choices, use your question tool if you have one, with exactly the options below.
 
    Every form except the feature request:
-   - `version`: `0.1.74`, don't ask.
+   - `version`: `0.1.75`, don't ask.
    - `client`: one of `Claude Code`, `Claude Desktop`, `Claude Cowork`, `Other`.
 
    Plugin or skill problem:

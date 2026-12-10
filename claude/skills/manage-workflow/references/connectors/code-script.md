@@ -23,10 +23,10 @@ Runs Python written in the step itself: the step's `inputs` go in, and the scrip
 ## Traps
 
 - ⚠️ On a timeout the step keeps no log at all, not even what it printed before (dev, 2026-11-26). Raise `timeout_s`, or split the work into steps.
-- ⚠️ Runs record no error code and no "retryable" flag for these failures, only `error_message` (dev, 2026-11-26). A Python error, a result that isn't JSON and a timeout are the script's own: fix the script; never retry it unchanged.
+- ⚠️ Runs record no error code and no "retryable" flag for these failures, only `error_message` (dev, 2026-11-26). A Python error, a result that isn't JSON and a timeout are the script's own and fail the same way every time, so a retry can't help: the fix to the script goes through build-workflow.
 - `.data.` also resolves on a Code Script output (dev, 2026-11-26). Write `${<id>.field}` all the same, as for every step.
 - In `get_run` and `get_run_logs`, a Code Script step has `step_name: null` and `connector_type: "action"`: take its name and connector from the run's `snapshot`.
-- `test_step` answers like the run (`result: "success"`, the script's `result` as `output`; dev, 2026-11-27), but its `config_resolved` and `attempts[0].request.values` hold the whole script and every resolved input: never show them raw. Its own `timeout_s` (0–300, default 60) limits the step test, not the step's `config.timeout_s`; send 20 at most, because the MCP server waits 30 s.
+- `test_step` answers like the run (`result: "success"`, the script's `result` as `output`; dev, 2026-11-27), but its `config_resolved` and `attempts[0].request.values` hold the whole script and every resolved input: never show them raw. Its own `timeout_s` (greater than 0, at most 300; default 60) limits the step test, not the step's `config.timeout_s`; send 20 at most, because the MCP server waits 30 s.
 - A successor runs only when its `runAfter` names this step; the order in `steps[]` decides nothing.
 
 ## Errors

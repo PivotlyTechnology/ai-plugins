@@ -9,7 +9,7 @@ First verified on the dev tenant on 2026-10-28; the plain operations were rechec
 | Operation | What happens (dev, 2026-11-17) | So |
 |---|---|---|
 | `test_step` | Works. It runs one step through the engine, stores nothing, and answers HTTP 200 with `result`, `output`, `error` and `config_resolved`, among others. A failed step is `result: "failed"`, still HTTP 200. When the step-test service isn't configured or doesn't answer, the call fails with 503 or 504. The MCP server waits 30 s for the answer, so a step test that takes longer ends in `downstream call failed: portal_unreachable` (2026-11-27): the step test didn't answer in time; nothing was saved, though a step that writes or sends may still have done so | Use it, one card per step, with `timeout_s` 20 at most. On 503 or 504, use the sandbox run below. On `portal_unreachable`, never send it again on your own: offer one new card or the sandbox run |
-| `cancel_run` on a run that is executing | Answers `complete` / `canceled` at once, but the run keeps going: its writes and sends continue, and its result is overwritten when it ends (it ended `success`) | A cancel only marks the record. Tell the user the work may continue. For long or looping runs, build the stop switch below beforehand |
+| `cancel_run` on a run that is executing | Answers `complete` / `canceled` at once, but the run keeps going: its writes and sends continue, and its result is overwritten when it ends (it ended `success`) | A cancel only marks the record. Tell the user the work may continue. Long or looping runs need a stop switch built in beforehand (below) |
 | `cancel_run` on a run that never started | Works (`complete` / `canceled`; 2026-10-28) | — |
 | `retry_run` | Works. It starts a new run that the engine picks up. The run executes the workflow's **current** publication, not the version the original run used, and re-sends the original run's input | Use it, saying which version runs (below) |
 
@@ -30,14 +30,9 @@ Verified: a sandbox with a mocked list upstream ran the real `foreach` → `pivo
 
 ## Stop a run that is executing: the stop switch
 
-`cancel_run` can't stop an executing run: on 2026-11-17 the engine went on to the end, and the run's `canceled` turned into `success`. Turning the workflow off (`update` with `enabled: false`) doesn't stop it either: it only makes webhooks refuse new runs. A run's deadline is 30 minutes after it is created; what happens then is up to the engine and hasn't been checked. For workflows that loop or run long, build a stop switch in **before** it's needed:
+`cancel_run` can't stop an executing run: on 2026-11-17 the engine went on to the end, and the run's `canceled` turned into `success`. Turning the workflow off (`update` with `enabled: false`) doesn't stop it either: it only makes webhooks refuse new runs. A run's deadline is 30 minutes after it is created; what happens then is up to the engine and hasn't been checked.
 
-1. Choose a flag the user can set without editing the workflow, e.g. a record in a domain they can write (`source` = `stop-<workflow slug>`).
-2. In each loop round, first read the flag (`pivotly_data` `read` with that filter, `limit` 1), then `variable` `set` `stop` = `${len(steps['<read step id>'])}`.
-3. Make the loop condition check it: `do_while` `condition` `${var.n < 100 and var.stop == 0}`. For a `foreach`, put the work inside a `condition` on `${var.stop == 0}`.
-4. To stop: the user (or you, with their OK) adds the flag record; the loop finishes the round in progress and exits; the run ends `success`. Afterwards delete the flag, or the next run stops at once.
-
-Verified: a flag added during round 3 ended the loop after round 5 of 8 (`rounds=5 stopped=1`).
+A stop switch has to be built into the workflow before it's needed; build-workflow writes it.
 
 ## Run a failed run again
 

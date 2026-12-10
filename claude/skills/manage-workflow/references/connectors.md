@@ -37,7 +37,7 @@ Live runs on the dev tenant on 2026-10-26/28 confirmed everything here; rows dat
 | `ps_script_slug` (`pivotly_script` `run`) | `config-item_script` `list` |
 | `wf_workflow_slug` (`pivotly_workflow`) | `config-item_workflow` `list` |
 
-**Placement.** The cards list no operations or fields: a step's fields are read live with `get_operation_schema` (which are required, each field's `source.location` and `runtime_schema.location`), and build-workflow places each `config` key by the storage rule (§6.4.1). When fixing a failed step, check its keys against the rule:
+**Placement.** The cards list no operations or fields: a step's fields are read live with `get_operation_schema` (which are required, each field's `source.location` and `runtime_schema.location`), and build-workflow places each `config` key by the storage rule (§6.4.2). When fixing a failed step, check its keys against the rule:
 - A field's location is `source.location`, else `runtime_schema.location`.
 - `path` or `query` always nest: `config.path.<field_slug>`, `config.query.<field_slug>`.
 - Another location nests when several of the operation's fields share it (`config.<location>.<field_slug>`); used by one field it is `config.<location>` (a lone `body` field → `config.body`). No location → `config.<field_slug>`.

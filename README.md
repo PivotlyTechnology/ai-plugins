@@ -138,4 +138,4 @@ In Claude Code, run this, then restart:
 
 ---
 
-@pivotly/plugin 0.1.74
+@pivotly/plugin 0.1.75

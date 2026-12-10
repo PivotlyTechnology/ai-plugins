@@ -9,7 +9,7 @@ Step-by-step fixes, in plain language, for the access and sign-in errors a workf
 - **Plain words.** Say "the account the workflow signs in as", not "identity" or "principal". Say "permission to read and write this data", not "DAC grant". Use the Portal's own button names in **bold**.
 - **Say who can do it.** Portal admin steps (secrets, roles, data access) need an admin. If the user isn't one, give them the exact request to send to their admin.
 - **Never ask for secret values.** To check a key, compare the first characters the Portal shows (the key's hint) or its client id, never the value itself.
-- **After each fix,** rerun only what failed, report what changed, and move to the next error if any.
+- **After each fix,** offer to rerun only what failed, each run on its own card (P17); report what changed, and move to the next error if any.
 - Portal labels below come from live use in October 2026 and may differ slightly between releases; if a label isn't there, ask the user what they see.
 
 ## Pick the playbook
@@ -48,7 +48,7 @@ B, C, D and G are for saved scripts (a Pivotly Script step). A Code Script step 
    5. Give the role to the account that needs it (here the run's identity: the workflow's Run As account, or the user who starts the run).
    6. **System → Maintenance Tools → Clear Data Access Cache → Clear Cache**, or wait up to 15 minutes.
 
-*Verify:* `admin_data-access-control` `get_data_group_effective_access` with the data group id shows the domain with `read`, `insert`, `update` and `write` true. Then rerun the step.
+*Verify:* `admin_data-access-control` `get_data_group_effective_access` with the data group id shows the domain with `read`, `insert`, `update` and `write` true. Then offer to rerun the step (its own card).
 
 ## B. Script sign-in fails (401 at the token URL)
 
@@ -58,7 +58,7 @@ B, C, D and G are for saved scripts (a Pivotly Script step). A Code Script step 
 
 *User steps:*
 1. Portal **Users** → open the service account the script should run as → note its **Client ID**. Tell me the Client ID (it isn't secret).
-2. If it differs from the script's `client_id`: that's the cause. I update `client_id` in the script (an `update`, with its own confirmation).
+2. If it differs from the script's `client_id`: that's the cause. The fix is in the script: manage-script and write-script change it.
 3. If it matches: the key in the secret is wrong or expired. On that same account, **generate a new key** (client secret), copy it immediately (it's shown once), and paste it into the secret the script names (**Variables** → the secret → edit value).
 
 *Verify:* test-run the script; the 401 is gone when the error moves on or the run succeeds.
@@ -69,7 +69,7 @@ B, C, D and G are for saved scripts (a Pivotly Script step). A Code Script step 
 
 *Agent checks:* the exact name in `get_privileged_secret("…")`.
 
-*User steps:* Portal **Variables** → check a **secret** variable exists with exactly that name. If not, create it (value: the account's key from B), or tell me the existing name and I'll update the script to use it.
+*User steps:* Portal **Variables** → check a **secret** variable exists with exactly that name. If not, create it (value: the account's key from B), or tell me the existing name, and the script's owner (manage-script) changes it.
 
 ## D. Secret is not allowed to be used
 
@@ -83,7 +83,7 @@ B, C, D and G are for saved scripts (a Pivotly Script step). A Code Script step 
 
 **What it means:** "Pivotly runs in the cloud and can't reach the address saved in the connection."
 
-*Agent checks:* add a `test_connection` step (databases) and read `${<id>.connected}`; it reports `false` without failing the step.
+*Agent checks:* a `test_connection` step (databases) reports `${<id>.connected}` `false` without failing; adding one to the workflow is build-workflow's (its short change path).
 
 *User steps:* the connection's host must be reachable from the internet (or the company network Pivotly is on), never `localhost`, `host.docker.internal` or a Docker container name. For a database on someone's own machine, a TCP tunnel's public host and port go in the connection, and a tunnel that restarts can get a new port, which then has to be updated in the connection. The Portal's own **test connection** button can time out even when workflows connect fine; trust the `test_connection` step.
 
