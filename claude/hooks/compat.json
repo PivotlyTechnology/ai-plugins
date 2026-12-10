@@ -1,5 +1,5 @@
 {
-  "plugin_version": "0.1.75",
+  "plugin_version": "0.1.76",
   "plugin_id": "pivotly@pivotly",
   "allowed_urls": [
     "https://dev.mcp.pivotly.com/mcp",

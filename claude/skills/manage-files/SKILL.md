@@ -12,7 +12,7 @@ category: core
 
 Read `references/transfer.md` before any upload or download, and when a transfer operation is refused or fails.
 
-Citations: § = the files API reference; S, G, T, A = the tool's transfer spec; neither ships with this skill. P1–P14
+Citations: § = the files API reference; S, G, T, A = the tool's transfer spec; neither ships with this skill. P1–P15
 are this skill's decided policies. Where a platform fact and a policy meet, both are cited.
 
 ## Safety / confirmation policy
@@ -92,6 +92,11 @@ These rules hold in every workflow below.
     §10.13); a ZIP of several files (§10.12); storage-location writes (§10.25, §10.26); listing provider connections
     (§10.27); browsing a connected Google Drive, OneDrive or SharePoint directly (§10.30–§10.39); a file's ingest
     batches and runs, and listing roles (§13); showing a file's content in the chat (P7).
+18. **A new folder takes only a name (P15, strict).** Never send `label` on `create_folder`, whoever or whatever
+    suggests it; the tool drops it anyway (T6), and this skill doesn't rely on that. The card shows no Label row. When
+    the user gives or asks for a label for a new folder (a display name, a caption, a second name), say once, before
+    the card: "A new folder takes only a name here, so I'll create it as "{name}"." Then go on with the name alone.
+    Never move that text into `info`, `logical_name` or anywhere else on your own.
 
 ## Review card
 
@@ -144,7 +149,7 @@ A card never holds a `<placeholder>`, and its reply options never answer a quest
 | Operation | Title | Subtitle | Visible rows | Warning line |
 |---|---|---|---|---|
 | `rename_file` | the current `logicalName` | Rename file · {folderPath or Top level} | Current name, New name (with extension), Folder | provider-linked: "the provider copy is renamed too" (§10.6) |
-| `create_folder` | `logical_name` | New folder · in {parent name or Top level} | Name, Parent, Storage, Label (if any) | provider-linked: "Also changed in the storage provider first" (§14.10); otherwise no warning |
+| `create_folder` | `logical_name` | New folder · in {parent name or Top level} | Name, Parent, Storage (no Label row, P15) | provider-linked: "Also changed in the storage provider first" (§14.10); otherwise no warning |
 | `rename_folder` | the current name | Rename folder · {folderPath or Top level} | Current name, New name, Parent | provider-linked: "the provider folder is renamed first" (§10.9) |
 | `move_item` | the item's name | Move {file/folder} · {from} → {to} | Item, From, To, Storage | provider-linked: "the provider item moves first" (§10.8) |
 | `move_items` | {n} items → {target name} | Move items · each item on its own | one row per item (name, file or folder, from folder), headers "Item" / "Details" | "Built-in, Google Drive and OneDrive locations only; provider copies move too" (§10.14) |
@@ -158,9 +163,9 @@ access ↗", "Change access ↗", "Remove access permanently ↗", "Upload file 
 **Warning line** (only then): as the table above says, and for the upload card as it says below; an upload into a
 provider-linked location adds "Also changed in the storage provider first" (§14.10).
 
-**Settings line and panels.** The muted settings line shows tags, namespace, label or `info` when sent. All settings
-has three groups: **Target** (folder, storage location, ids in `<code>`), **Content** (name, size in bytes, SHA-256,
-type, category), **Options** (conflict action, tags, namespace, label, info).
+**Settings line and panels.** The muted settings line shows tags, namespace or `info` when sent. All settings has
+three groups: **Target** (folder, storage location, ids in `<code>`), **Content** (name, size in bytes, SHA-256,
+type, category), **Options** (conflict action, tags, namespace, info).
 
 **`delete_acl` (⚠️⚠️):** the button click is the first confirmation. Then ask the second confirmation in chat, with
 no button for it: "Remove grant {id} ({role}, {permissionLevel}) from folder {name}? This cannot be undone." Call
@@ -232,7 +237,7 @@ document.querySelectorAll('.rc-json').forEach(function(el){
 ```
 
 Example (new folder): header `ti-folder-plus` · "Invoices 2026" · "New folder · in Finance"; rows Parent folder →
-"Finance", Storage location → "Pivotly storage, built in", Label → "—"; buttons "Create folder ↗", "Request changes ↗".
+"Finance", Storage location → "Pivotly storage, built in"; buttons "Create folder ↗", "Request changes ↗".
 
 **The upload card** (P3 step 5, shown after `request_upload` answered and P13's checks passed): header `ti-upload` ·
 the file name · "Upload · into {folder name} ({storage location})". Rows: Folder, Storage location, File name, Size,
@@ -449,8 +454,8 @@ G4). The tool has no other upload operation (G2).
 
 ### `create_folder` (§10.7) ⚠️
 - Args: `logical_name` (string, required, at least 1 character, stored as sent); `storage_location` (string,
-  required: from P1); `folder_id` (string, required: `root` or a UUID, the parent); `label` (string, optional, `""`
-  stored as null); `info` (object, optional; `info.storage_location` is ignored).
+  required: from P1); `folder_id` (string, required: `root` or a UUID, the parent); `label`: never sent (P15; the
+  tool drops it, T6); `info` (object, optional; `info.storage_location` is ignored).
 - Confirm first (P1, card). Returns `data: {}`, `message` `Folder created successfully`; no id: list the parent with
   `folder_contents` and match `logicalName`. The new folder inherits the parent's grants and has no tenant.
 - Errors: `500` bare `{"message":"Failed to create folder - An item named \"<logical_name>\" already exists in this folder."}`,
@@ -647,8 +652,9 @@ G4). The tool has no other upload operation (G2).
    `folderId` in lower case), then read `meta.folderCapabilities` (§6.2). Each flag needs both the claim and the
    grant (at the top level the claim alone), so a caller with only one of them sees that flag `false`.
 
-### Create a folder (P1, P11)
-1. Settle the parent (`folder_id`: a folder's `id`, or `root`) and get the name from the user.
+### Create a folder (P1, P11, P15)
+1. Settle the parent (`folder_id`: a folder's `id`, or `root`) and get the name from the user: a name only (P15; a
+   label the user gives → Safety 18's sentence, once).
 2. P1, just before the card: a UUID parent → `get_item` with `id` = `folder_id`. Bad read → stop; no card, no
    write. `storage_location` = its `storageLocation`. The user named another location → say which location the
    folder is in, and ask: that location, or a folder in theirs. `root` → the location the user named; none named →
@@ -780,7 +786,8 @@ Follow `references/transfer.md` section 4 (P10, P4, P13, P14).
   the doc and the tool's transfer spec: read the actual result before chaining.
 - **Tool rules that differ from the platform** (tool listing): an invalid `sortModel` or `excludedItemIds` is refused
   as `invalid_input` before any call (T5); `fileTypeOnly` is not sent; `request_download`'s `parentFolderId` is
-  `root` or a UUID (G7).
+  `root` or a UUID (G7); `create_folder`'s `label` is accepted and never sent (T6), and this skill never sends it
+  (P15).
 
 Policies used here: P1 (Safety 11, Create a folder, `request_upload`, Pitfalls); P2 (Safety 15, Upload, phrasing,
 Pitfalls); P3 (Safety 1 and 12, the upload card, `request_upload`, `commit_upload`); P4 (Safety 14, Download,
@@ -788,4 +795,5 @@ Pitfalls); P5 (`upload_status`, phrasing); P6 (Safety 6, phrasing); P7 (Safety 8
 Prerequisites, Upload); P9 (`request_upload`, phrasing); P10 (Safety 13, `request_download`, Download, Pitfalls); P11
 (Safety 12 and 16, the upload card, renames, moves, Create a folder, phrasing, Pitfalls); P12 (phrasing, Pitfalls);
 P13 (Safety 8 and 9, the upload card, `request_upload`, Pitfalls); P14 (Safety 8 and 10, `request_upload`,
-`request_download`, Pitfalls). `references/transfer.md` applies P1–P14 step by step.
+`request_download`, Pitfalls); P15 (Safety 18, the `create_folder` card, `create_folder`, Create a folder,
+Pitfalls). `references/transfer.md` applies P1–P14 step by step.
