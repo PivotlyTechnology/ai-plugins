@@ -1,5 +1,7 @@
 # Pivotly
 
+**Version** `0.1.77` · **Commit** `305ae92` · **Build** `af9986e2a8a7`
+
 Build and manage your Pivotly workspace by chatting with your AI assistant. Ask in plain
 language and it creates domains, forms, apps, scripts and reports, and reads or writes
 your data.
@@ -34,6 +36,21 @@ the connector gives the tools only.
 A plugin added in Claude Desktop also shows up in Claude chat, Cowork and Claude Code
 on the same account. In Claude Desktop, chat and Cowork the plugin brings the Pivotly
 skills; the tools come from your organization's Pivotly connector (see **Connector only**).
+
+</details>
+
+<details>
+<summary><b>Plugin file (no marketplace)</b></summary>
+
+1. Download [`pivotly.plugin`](https://github.com/PivotlyTechnology/ai-plugins/releases/download/plugin--v0.1.77/pivotly.plugin)
+   from the plugin--v0.1.77 release.
+   Use this file, not **Source code (zip)**: that one wraps the
+   plugin in an extra folder and Claude cannot install it.
+2. Open **Settings** and choose **Plugins** under **Customize**.
+3. Click **+ Add**, then **Upload plugin**, and choose `pivotly.plugin`.
+
+Updates do not arrive on their own this way: upload the `.plugin` file from the newest release
+on the repository's **Releases** page again.
 
 </details>
 
@@ -138,4 +155,4 @@ In Claude Code, run this, then restart:
 
 ---
 
-@pivotly/plugin 0.1.76
+@pivotly/plugin 0.1.77
