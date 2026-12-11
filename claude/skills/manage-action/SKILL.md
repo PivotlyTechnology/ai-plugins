@@ -1,6 +1,6 @@
 ---
 name: manage-action
-description: Find, read, list, create, update, disable (soft_delete) and run Pivotly actions (config items of item_type action that define a button on a record governed by a process, with its look, claims, preconditions, stage change, derived writes and tasks), and publish the process that makes them live, through the Pivotly MCP tool config-item_action, checking every save with validate_schema first. Use it whenever someone mentions a Pivotly action, an act- slug, a record button, a stage transition or running an action on a record, even without naming Pivotly, e.g. add an Approve button that moves requests to approved, only finance may approve, block approval above 10,000, publish the request process, why is my action not showing, approve this record, try the action without saving anything, disable that action, preconditions_not_met, action_no_longer_valid, DUPLICATE_ACTION_KEY.
+description: "Find, read, list, create, update, permanently delete (soft_delete) and run Pivotly actions (config items of item_type action: one button on a record governed by a process, with its look, claims, preconditions, stage change, derived writes and tasks), and publish the process that makes them live, through the MCP tool config-item_action, with a Review card and a yes before every write, publish and real run. Use it whenever someone mentions a Pivotly action, a process button or running an action on a record, even without saying action, e.g. add an Approve button to service requests, make Submit move the request to review, only managers may approve over 10000, why is the Approve button missing, run approve on this record, dry-run submit first, publish the process so the button shows up, delete the old reject action for good, action_no_longer_valid, preconditions_not_met, persist_failed."
 category: core
 ---
 
@@ -8,29 +8,24 @@ category: core
 category: core
 ```
 
-# Manage Pivotly actions
+# Pivotly actions (`config-item_action`)
 
-Drive the MCP tool `config-item_action`. `§` numbers cite the internal action API reference (revision 2026-11-04-r2). That document is **not shipped** with this skill and must not be asked for; everything needed is below.
+Author, publish and run Pivotly actions through the MCP tool `config-item_action`. `§` numbers cite the internal action reference doc (revision 2026-12-11-r1), which is not shipped with this skill; everything needed is here. `P1`–`P18` are this skill's decided policies (rules, not platform facts); `S1` is a shared policy; `O`/`T` ids name observed platform behaviour and tool rules the policies rest on.
 
 ## Safety / confirmation policy
 
-- **Never write without asking.** Every `create`, `update`, `soft_delete`, `publish_process` and real `run` (`dry_run` absent or `false`) gets its own confirmation, shown as the Review card, asked right before that one call. A yes covers exactly the payload in the card, one call, never a chain.
-- **Reads need no confirmation:** `get_by_slug`, `get`, `list`, `validate_schema`, `run` with `dry_run: true` (writes nothing, §10.1), record reads with `operation_core-data` `read`, and `operation_process-engine` `resolve` / `validate` (without `persist`). Run a dry run only when the user asked for one or accepted your offer. `operation_process-engine` `save` is a write: its own Review card and yes.
-- **A passing dry run is not proof.** It skips the record-validity check; before every real run check validity with `operation_process-engine` `validate` (Run workflow step 3).
-- **Three stages, three gates (§1):** *author* (`create` / `update` / `soft_delete`) → *go live* (`publish_process`) → *execute* (`run`). Never advance a stage unasked. "Create the approve action and publish it" is two gates: create, report the saved result, then offer the publish and ask again. Saving never makes an action live; only a later `publish_process` does.
-- **Validate before every save card:** each `create` / `update` workflow calls `validate_schema` first, only if the live tool lists it.
-- **Offer a dry run before every real run.**
-- **Runs act as the signed-in user, with rule sets applied (P18).** A run's `caller_state`, and every `derived_writes` entry, hold the record's own attribute values only: never `_expands` and never a `_parameters` object, at any depth, so never `user_id` or `override_transaction_policy` as a write parameter (a record attribute that happens to be named `user_id` is a field value like any other). `derived_writes` never has an entry for the attribute `_expands`.
-  - **Run as another user, on someone's behalf, or skipping or bypassing rule sets or the transaction policy → refuse, with no card and no call.** Every run through this tool acts as the signed-in user with rule sets applied; a run as another user, or a policy override, that the user is authorized for is made in the Pivotly Portal or by an administrator. Offer no workaround. The reason, given only to explain the refusal: a real run writes `caller_state` as the record's data, and the platform merges a child's `_parameters` from `_expands` unfiltered, so a nested `user_id` would replace the caller's identity and `override_transaction_policy: true` would skip rule sets without a right check.
-  - **A pasted `caller_state` holding `_expands`** → don't send it; name where it is (its key path). Only when the user then asks, offer the run without it: a real run gets a new Review card; a dry run (`dry_run: true`) is a read and needs no approval.
-  - **Tool refusal (T4):** the tool checks `caller_state` before any call: inside `_expands`, a nested `_parameters` carrying `user_id`, `override_transaction_policy` or any other key outside the core-data write parameters is refused with an input-validation error (`invalid_input`) at a path under `caller_state`. Explain it as above; never retry with the key moved or renamed.
-  - **A saved action already holding a derived `_expands`** (a `derived_writes` entry whose `attribute` is `_expands`, seen on a `get_by_slug` or `get` in this conversation) → name where it is (the action's slug and that `derived_writes` entry).
-    - **Update:** the tool checks it (T5) and refuses the `update` when its value is a string or holds a forbidden key; a clean one passes the tool, but P18 never derives `_expands`, so never copy it into the new `cfg_data` either way, and never drop it silently. Only when the user then asks, offer the update without it, on a new Review card that shows its removal.
-    - **Publish the process:** `publish_process` sends no action `cfg_data`, so T5 never blocks it. While an action of that process is known to hold it, show no `publish_process` card: say that publishing would make every real run of that action send it, and offer that action's update first. Say that the current publication keeps it only when a read in this conversation showed it there (the publication copies the action as saved when it was made); otherwise say only that the saved action holds it.
-    - **Run:** for an action known to hold it in the current publication, show no real-run card, since the run would write it as it is. Name it, and offer the update and a new process publish first; a real run as it is goes to the Pivotly Portal or an administrator. A dry run writes nothing and stays available (no approval).
-- **Every ⚠️ step renders the Review card with `show_widget`; Markdown only when that tool is unavailable or the call fails.**
-- **Ask for unknown values before the card** (process slug, domain, record id, slug). A card never contains a `<placeholder>`.
-- **Never retry a failed write unasked.** Report it, propose a fix, and ask.
+- **Every write, publish and real run gets a Review card and an explicit yes first**: `create`, `update`, `soft_delete`, `publish_process`, `run` without `dry_run: true`, and the cross-tool writes this skill reaches (`config-item_rule-set` `update` / `publish`, `operation_process-engine` `save`, record writes). Every ⚠️ step renders the Review card with `show_widget`; Markdown only when that tool is unavailable or the call fails. One yes covers exactly one call with exactly the payload on the card. Never call before the reply; never retry a failed write unasked.
+- **Reads need no card**: `get_by_slug`, `get`, `list`, `validate_schema`, `run` with `dry_run: true` (writes nothing, §10.1), `pivotly_check_slug`, `operation_process-engine` `resolve` and `validate` (leave `persist` out, so no report is stored), `operation_core-data` `read`, and `get_by_slug` / `list` on other tools.
+- **One stage, one gate; never advance a stage unasked.** The stages are: save the action (one save per tab, P9) → add it to a rule set → publish that rule set → publish the process → trial run → real run. "Create X" ends at the create: report the saved result and offer the next step. "Create and publish it" or "add it and run it" said in one breath is still one card per step, each shown after the previous result is on screen.
+- **Irreversible calls (`confirm_irreversible`, MCP-02).** The server refuses `soft_delete` (a permanent delete, despite its name), and a real `run` whose `caller_state` has an `_expands` item that purges or sets `hard_delete: true`, unless `confirm_irreversible: true` sits next to `operation` (top level, beside `operation` and `args`, never inside `args`). The flag goes only on the one call the user approved on its card; leave it out of every other call (the tool refuses it where it does not apply). A refusal that names `confirm_irreversible` means nothing was sent: show the card again and send the call with the flag only on a new yes. Under P18 this skill never sends `_expands` in `caller_state`, so in practice only `soft_delete` carries the flag.
+- **Runs write as the caller, with rule sets applied (P18; T4, T5).** A run's `caller_state`, and every `derived_writes` entry, hold the record's own attribute values only: never `_expands` and never a `_parameters` object, at any depth, so never `user_id` or `override_transaction_policy` as a write parameter (a record attribute that happens to be named `user_id` is a field value like any other). The user asks to run an action as another user or on someone's behalf, or to skip or bypass rule sets or the transaction policy → refuse, with no card and no call: every run through this tool acts as the signed-in user with rule sets applied, and a run as another user, or a policy override, that they are authorized for is made in the Pivotly Portal or by an administrator. Offer no workaround. Why (give it only as the reason): a real run writes `caller_state` as the record's data, and the platform merges a child's `_parameters` from `_expands` unfiltered, so a nested `user_id` would replace the caller's identity and `override_transaction_policy: true` would skip rule sets without a right check.
+  - A pasted `caller_state` holding `_expands` → don't send it; name where it is; only when the user then asks, offer the run without it: a real run on a new card, a dry run (`dry_run: true`) with no approval.
+  - A tool `invalid_input` naming `_expands`, `_parameters`, `user_id` or `override_transaction_policy` (T4/T5) → explain it as above; never retry with the key moved or renamed.
+  - **A saved action already holding a derived `_expands`** (a `derived_writes` entry whose `attribute` is `_expands`, seen on a `get_by_slug` or `get` in this conversation): name where it is. **Update:** the tool refuses the `update` when that value is a string or holds a forbidden key (T5); a clean one passes the tool, but never copy it into the new `cfg_data` either way, and never drop it silently: only when the user asks, offer the update without it, on a new card that shows its removal. **Publish the process:** while an action of that process is known to hold it, show no `publish_process` card: say that publishing would make every real run of that action send it, and offer that action's update first. Say a current publication keeps it only when a read in this conversation showed it there; otherwise say only that the saved action holds it. **Run:** for an action known to hold it in the current publication, show no real-run card; offer the update and a new process publish first; a real run as it is goes to the Pivotly Portal or an administrator. A dry run writes nothing and stays available.
+- **Preconditions and rule sets are not a security boundary (P2, O1).** `caller_state` is laid over the record before the visibility check and the preconditions, so a caller can supply the stage or the values a precondition reads, even with `persist_record: false`. When the user asks for a limit or a control, say so and suggest enforcing it in the domain's rule set too.
+- **Delete is permanent (⚠️⚠️).** `soft_delete` removes the item for good, with every item grant on it (§8.7). The delete endpoint does not check the item type: the id of any config item deletes that item (§8.7), so only ever pass an id that this tool's `get_by_slug` or `get` just returned for an action.
+- **Update an id you just read.** An `update` with an unknown id creates a new item with that id (§8.6); take `args.id` only from a `get_by_slug` / `get` of this conversation.
+- **No app context.** The tool sends no `x-app-slug`; only platform roles assigned without an app or tenant count for every permission code (tool description, §3.1). The tenant comes from the MCP request.
 
 ## Review card
 
@@ -38,38 +33,55 @@ Every ⚠️ step shows this card and waits for the reply. Never call the tool b
 
 **Render procedure (required, in this order):**
 1. If `mcp__visualize__read_me` / `mcp__visualize__show_widget` are deferred, load both in one call: `ToolSearch` → `select:mcp__visualize__read_me,mcp__visualize__show_widget`.
-2. Once per conversation, call `read_me` with modules `["elicitation"]` (platform `desktop` unless the client is mobile), silently.
-3. Call `show_widget` with the HTML card below and a specific `title` such as `review_create_action_act_approve`.
+2. Once per conversation, call `read_me` with modules `["elicitation"]`, platform `desktop` unless the client is mobile (silently).
+3. Call `show_widget` with the HTML card below and a specific snake_case `title`, e.g. `review_create_action_submit_for_review`.
 4. End the turn. Don't restate the card in prose (one short line at most). Call the tool only after a button click or a reply.
 5. Only if those tools are neither loaded nor deferred, or `show_widget` fails, use the Markdown fallback. Never put `<details>` or HTML in the fallback.
+
+**Lifecycle bar (P10)** on every card, under the subtitle: `1 Create · 2 Behavior · 3 Preconditions · 4 Effects · 5 Tasks · 6 Add to rule set · 7 Publish rule set · 8 Publish process · 9 Trial run · 10 Run`, the current step marked, then `Live: …` (e.g. "Live: not yet", "Live: process prc-service-request v4, before this change"). Every save card keeps All settings, Markdown preview and JSON; an `update` JSON holds the complete `cfg_data`, never shortened (P10).
+
+**Gate per tab and go-live step (P9, P10, P13)**
+
+| Step | Call | Icon · proceed button | Visible summary ("Setting" \| "Value", or "Condition" \| "Rule") |
+|---|---|---|---|
+| 1 Create | `create` | `ti-click` · Create action ↗ | Slug, Name, Area (always shown, P12), Type, Enabled |
+| 2 Behavior | `update` | `ti-click` · Save behavior ↗ | Action key (and the key check, P17), Moves to stage, Stage attribute, Button style, Permissions needed, Saves unsaved values, Ignores missing fields; Modal target for `modal` |
+| 3 Preconditions | `update` | `ti-click` · Save preconditions ↗ | One row per condition (plain words, its mode); logic; Pre-test results (P11) |
+| 4 Effects | `update` | `ti-click` · Save effects ↗ | One row per derived write (attribute → value); after-run effects (`on_complete`) |
+| 5 Tasks | `update` | `ti-click` · Save tasks ↗ | One row per task (type, slug, found or not, P5) |
+| 6 Add to rule set | `config-item_rule-set` `update` | `ti-list-check` · as the `manage-rule-set` skill says | The rule naming this action |
+| 7 Publish rule set | `config-item_rule-set` `publish` | `ti-list-check` · as `manage-rule-set` says | Rule set, domain |
+| 8 Publish process | `publish_process` | `ti-rocket` · Publish process ↗ | Process, domain, actions its rule sets name, from-stage test record found or not |
+| 9 Trial run | `run` with `dry_run: true` | no card (a read) | — |
+| 10 Run | `run` | `ti-player-play` · Run action ↗ | Record, action, stage now → after, each `caller_state` value, validate result (P14) |
+| — Delete | `soft_delete` | `ti-trash` · Delete permanently ↗ | Slug, name, id; warning line |
+| — Store derived values | `operation_process-engine` `save` | `ti-table` · Save record ↗ | Record, values to store |
+
+Warning lines (one line, `--text-warning`): Delete → "Permanent: the item and its grants are removed; the live process keeps its copy until the next publish, which then fails while a rule still names it." Publish process → "Replaces the domain's published process; if publish-time validation fails, the domain is left with none until a publish succeeds." Run → "Writes the record now; tasks are queued; cannot be undone by this tool." Run, P3: when `caller_state` sets the stage attribute or a field a precondition reads, add "Unsaved values decide whether this action is offered and whether its checks pass."
 
 **Plain words** (visible summary and All settings only; Markdown preview and JSON keep exact names)
 
 | Source value | Say |
 |---|---|
-| `type: standard` (or absent) | Runs on the server |
-| `type: modal` / `custom` | Shown by the app only · cannot be run here |
-| `to_stage: x` | Moves the record to stage x |
-| `stage_attribute: s` | Stage kept in field s |
-| `claims: ["a.b"]` | Needs permission a.b |
-| precondition `mode: block` | blocks the run |
-| precondition `mode: warn` | runs with a warning (needs a note if `require_override_note`) |
-| precondition `mode: info` | informational only |
-| `precondition_logic: all` / `any` | every check on its own mode (any behaves like all) |
-| `precondition_logic: expression` | decided by the expression |
-| `derived_writes` entry | Sets field `attribute` |
-| `tasks` entry | Queues a `type` job `slug` |
-| `persist_record: false` | Unsaved values used for checks only |
-| `override_field_state: true` | Ignores required-field and related-record violations |
-| `confirmation_required: true` | App asks the user to confirm |
-| `enabled: false` | Disabled (still publishes and runs) |
-| `on_complete` entry | App follow-up `type` |
+| `type: standard` / `modal` / `custom` | Runs on the server / Opens a modal (not run by the server) / Custom (not run by the server) |
+| `to_stage` | Moves the record to {stage} |
+| `stage_attribute` | Stage kept in {attribute} (default: the process's primary stage attribute) |
+| `action_key` | Action key {key} (one per process) |
+| `variant`, `color`, `icon` | Button style {variant} · {color} · icon {icon} (display only) |
+| `confirmation_required` + `confirmation_message` | Asks "{message}" before running (display only) |
+| `persist_record: true` / `false` | Saves the user's unsaved values / Saves only the stage change and derived writes |
+| `override_field_state: true` | Runs even with missing required fields or related records |
+| `claims` | Permissions needed: {claims} |
+| precondition `mode` `block` / `warn` / `info` | Blocks the run / Warns (blocks only when it requires a note and none is given) / Info only |
+| `precondition_logic` `all` / `any` / `expression` | Every condition must hold / Same as all / An expression decides |
+| `op` `eq` `ne` `gt` `gte` `lt` `lte` | equals · is not · more than · at least · less than · at most |
+| `op` `in` `not_in` `is_null` `is_not_null` `contains` `starts_with` | is one of · is none of · is empty · is filled · contains · starts with |
+| `derived_writes` entry | Sets {attribute} to {value} |
+| task `type` `workflow` / `script` / `notification` | Queues workflow / script / notification {slug} after the save |
+| `area` | Functional area {codes}, or Unassigned |
+| `enabled` | On / Off (runs and publish don't read it) |
 
-Values the table doesn't cover (`variant`, `color`, `icon`, precondition `op`) are shown under their own names and values.
-
-**Icon per object type** (Tabler outline): action → `ti-click`; process publish → `ti-rocket`; action run → `ti-player-play`; disable → `ti-ban`.
-
-**Summary column headers:** "Setting" | "Value" (actions have no field list).
+**Summary column headers**: "Setting" | "Value" (tabs 1, 2, 4, 5, publish, delete, run); "Condition" | "Rule" (tab 3).
 
 **HTML card** (the `widget_code` for `show_widget`; theme colors only through CSS variables, font weights 400/500 only). Keep the `<style>` block and the closing `<script>` exactly as written; fill only the `{…}` parts:
 ```html
@@ -93,12 +105,13 @@ Values the table doesn't cover (`variant`, `color`, `icon`, precondition `op`) a
     <div>
       <p style="margin:0;font-weight:500">{Target display name}</p>
       <p style="margin:0;font-size:13px;color:var(--text-secondary)">{What happens} · {description}</p>
+        <p style="margin:4px 0 0;font-size:12px;color:var(--text-muted)">{lifecycle bar: 1 Create · 2 Behavior · 3 Preconditions · 4 Effects · 5 Tasks · 6 Add to rule set · 7 Publish rule set · 8 Publish process · 9 Trial run · 10 Run, the current step in <span style="font-weight:500">…</span>} · Live: {…}</p>
     </div>
   </div>
   <div style="border-top:0.5px solid var(--border);margin:14px 0 12px"></div>
   <div style="display:grid;grid-template-columns:1fr 1fr;row-gap:8px;font-size:13px">
-    <span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">Setting</span><span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">Value</span>
-    <span style="color:var(--text-secondary)">{Setting label}</span><span style="font-weight:500">{Plain value}</span>
+    <span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">{Column 1 header, e.g. Field}</span><span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">{Column 2 header, e.g. Type · options}</span>
+    <span style="color:var(--text-secondary)">{Field label}</span><span style="font-weight:500">{Plain type} · {flags}</span>
   </div>
   <p style="font-size:13px;color:var(--text-secondary);margin:14px 0 0">{notable settings, joined with ·}</p>
   {only if permanent / irreversible / affects existing data:}
@@ -109,12 +122,12 @@ Values the table doesn't cover (`variant`, `color`, `icon`, precondition `op`) a
   </div>
 </div>
 <details class="rc-panel"><summary>All settings</summary>
-  {repeat per group, e.g. Identity, Look, Access, Checks, Effects:}
-  <p class="rc-group">{Group}</p>
+  {repeat per group:}
+  <p class="rc-group">{Group, e.g. Identity}</p>
   <div class="rc-kv"><span class="k">{Label}</span><span>{plain value, or <code>exact_id</code>}</span>{…one label/value pair per setting}</div>
 </details>
 <details class="rc-panel"><summary>Markdown preview</summary>
-  {one table per list, e.g. preconditions, derived_writes, tasks, on_complete:}
+  {one table per list in the payload, e.g. one row per attribute:}
   <table class="rc-md"><thead><tr><th>{exact key}</th>{…}</tr></thead><tbody><tr><td><code>{exact value}</code></td>{… "—" when unset}</tr></tbody></table>
   {then the remaining scalar keys:}
   <table class="rc-md"><thead><tr><th>{object} key</th><th>value</th></tr></thead><tbody><tr><td><code>{exact.key.path}</code></td><td><code>{exact value}</code></td></tr></tbody></table>
@@ -132,32 +145,16 @@ document.querySelectorAll('.rc-json').forEach(function(el){
 });
 </script>
 ```
-
-Per gate (visible part). Every card for one action carries the **lifecycle bar** under the header (below), and every save card keeps the three panels of the HTML card (All settings, Markdown preview, JSON). On an `update` the JSON panel always holds the **complete** `cfg_data` that will be stored, written out in full (no "as before" shortcuts): the save replaces the stored object whole, so it is where the user checks that earlier tabs survive.
-
-| Gate | Header (icon · title · subtitle) | Summary rows | Warning line | Proceed button |
-|---|---|---|---|---|
-| `create` (step 1 · Create) | `ti-click` · name · "New action · {description}" | Name, Slug, Description, Area (chips: name · code · published; "Unassigned" when empty), Shows on (domain · process); muted line "Area affects inherited access (ACL / DAC). Empty = Unassigned." | — | Create action ↗ |
-| `update` · Behavior (step 2) | `ti-adjustments` · name · "Behavior · version {n} → {n+1}" | Every Behavior field, set or "(default)": Type, Action key ("no clash in {process}"), To stage (+ stage attribute), Button (icon · variant · color), Require confirmation + message, Persist record, Override field state, Authorization claims ("you have it" / "you don't"), On complete; then a **button preview** pill "{ACTION_KEY} → {to_stage}" | "Not live until the process is published again" | Save behavior ↗ |
-| `update` · Preconditions (step 3) | `ti-filter` · name · "Preconditions · version {n} → {n+1}" | Logic (and expression); one row per condition in plain words · mode; then the **pre-test** table (Pre-test, below) | "Not live until the process is published again" · "Checks read unsaved run values; they are not a security boundary" | Save preconditions ↗ |
-| `update` · Effects (step 4) | `ti-pencil-bolt` · name · "Effects · version {n} → {n+1}" | One row per derived write: "Sets {attribute}" = value in plain words (`${now()}` time of the click, `${current_user_id()}` the clicker); "Fields exist: …" from the domain read; "No derived writes" when empty | "Not live until the process is published again" | Save effects ↗ |
-| `update` · Tasks (step 5) | `ti-list-check` · name · "Tasks · version {n} → {n+1}" | One row per task: "{Type} {slug}" = parameter names · "found, published v{n}" or **NOT FOUND**; "No tasks" when empty | "Not live until the process is published again"; "{slug} does not exist: it will be skipped silently" per missing target | Save tasks ↗ |
-| `update` (any other edit) | `ti-click` · name · "Update action · version {n} → {n+1}" | only the settings that change, "old → new", grouped under their Portal tab | "Not live until the process is published again" | Update action ↗ |
-| Rule set step (go live 6–7) | `ti-world-upload` · rule set slug · "{Edit / Publish} rule set · via config-item_rule-set" | Rule changed, "Offers at {stage}: {old list} → + {slug}", Rule set version | "Still not live: the process must be published next" | Edit rule set ↗ / Publish rule set ↗ |
-| `soft_delete` | `ti-ban` · name · "Disable action · version {n} → {n+1}" | Slug, Id, Enabled → No, Still offered by (rule set · rule), To really stop it | "Disabling does not take it out of use: it still publishes and runs" | Disable action ↗ |
-| `publish_process` (go live 8) | `ti-rocket` · processSlug · "Publish process · version {n} → {n+1}" | Rule set (published, from step 7), Saved vs live per action ("{slug}: v{live} → v{saved}", "none → v{n}"), Action keys (no duplicate), Record to test on ("{k} {stage} records found" / none: offer to add one) | "If a publish-time check fails, the current publication is removed and the domain has no live process until a publish succeeds" | Publish process ↗ |
-| Trial run (go live 9, read, no approval) | `ti-flask` · action slug · "Trial run · nothing is saved" | Record, Result (stage now → after, or the refusal), Would set / queue, Validity (`validate` for the current stage: "valid" or each violation; the dry run itself skips this check) | — | Continue to real run ↗ |
-| `run` (go live 10) | `ti-player-play` · action slug · "Run action · writes {record title}" | Stage now → after, Sets · Queues, Unsaved values (each `caller_state` key), Notes (`override_notes` keys), Trial run (result, when), Validity (`validate` result for the current stage), Record read ("{when} · token not enforced on this domain" for last-writer-wins, "token current" for first-writer-wins) | "Writes the record and queues tasks; there is no undo"; add "Unsaved values decide whether this action is offered and whether its checks pass" when `caller_state` sets the stage attribute or a field a precondition reads | Run action ↗ |
-
-**Lifecycle bar** (every card above): ten segments, done `--text-secondary`, current `--text-accent`, the rest `--border`; caption "Step {n} of 10 · {step}" left and "Live: {no | after this | v{x} in process v{y}}" right. Steps: 1 Create · 2 Behavior · 3 Preconditions · 4 Effects · 5 Tasks · 6 Add to rule set · 7 Publish rule set · 8 Publish process · 9 Trial run · 10 Run. A later edit of one tab shows that tab's step as current.
+For ⚠️⚠️ delete, the button reads "Delete permanently ↗"; no second confirmation is asked (the doc requires none).
 
 **Markdown fallback (only when the render procedure can't run):**
 > **{Target display name}**
 > {What happens} · {description}
+> {lifecycle bar} · Live: {…}
 >
 > | Setting | Value |
 > |---|---|
-> | {Setting label} | **{Plain value}** |
+> | {Label} | **{plain value}** |
 >
 > {notable settings, joined with ·} · {warning, if any}
 >
@@ -167,327 +164,353 @@ On request: settings as a two-column Markdown table (Setting | Value), markdown 
 
 ## Mental model
 
-- An **action** is a config item (`item_type` = `action`) defining a button on a record governed by a process: its look, who may run it (`claims`), when (`preconditions`), and what it does (stage change, derived writes, queued tasks, completion effects) (§1).
-- `cfg_data.type`: `standard` runs on the server; `modal` and `custom` are rendered by the client and the run refuses them (§6.2, §10.1).
-- **Lifecycle (§1):** 1) author with `create` / `update` (each save stores a new version); 2) a rule set of the target domain references the action (rule with `topic` `action_selection` whose `output` lists action slugs; rule sets are another config item type, not handled by this tool); 2b) **the rule set is published on its own** with `config-item_rule-set` `publish` (skill `manage-rule-set`). A saved but unpublished rule set is still listed in `publish_process` `data.rule_sets` and the publish succeeds, but no action is offered on any record (every run: `action_no_longer_valid`) until the rule set is published and the process published again (observed); 3) **publish the process** for that domain (`publish_process`), which copies every referenced action into the publication; there is no publish for a single action; 4) **run** the action on a record, which uses the copy made at the last process publish.
-- **Three run-time gates (§1):** *Visible* (a published `action_selection` rule matches the record), *Authorized* (caller holds every claim in `claims`), *Eligible* (preconditions, data-extension gates, related-record gate, record validity).
-- Identity: `id` (UUID, server-generated) and `slug` (unique across **all** config items, immutable). `act-` prefix is customary, not enforced (§6.1).
+- An **action** is a config item (`item_type: "action"`) that defines one button on a record governed by a process: its look, the permissions (`claims`) it needs, its preconditions, the stage it moves the record to (`to_stage`), the values it writes (`derived_writes`) and the jobs it queues (`tasks`) (§1).
+- Identity: `id` (UUID, for `get` / `update` / `soft_delete`) and `slug` (unique across every config item type, never changes after create) (§6.1).
+- **An action has no publish of its own** (§1, §9). Lifecycle: create the item → reference its slug from an action selection rule of a rule set for the target domain → **publish that rule set on its own** (`config-item_rule-set` `publish`, skill `manage-rule-set`; P1, P13, O3) → publish the process (`publish_process`) → run it (`run`) (§1).
+- Publishing the process takes a frozen copy of every action the domain's saved rule sets name (published or not); runs offer the actions the domain's **published** rule sets select, taken from that copy, never the live item (§1). So an `update` or `soft_delete` changes nothing at run time until the next process publish (§1, §14.1).
+- A run re-selects the actions offered for the record, matches the requested one, checks permissions, preconditions and the record's validity, applies the stage change and derived writes, saves the record, queues tasks and logs the run (§1, §10.1).
+- This skill builds an action tab by tab in the Portal's order (P9): **Create → Behavior → Preconditions → Effects → Tasks**, then **Go live** (steps 6–10).
 
 ## Prerequisites
 
-- The Pivotly MCP server is connected and the tool `config-item_action` is listed. The tool authenticates the caller; you never send `Authorization: Bearer <JWT>` or any token yourself.
-- The tenant comes from the MCP request's `x-tenant-id` header; request headers are not tool inputs (tool description). The tool never sends `X-App-Slug`, so every `run` uses the app scope `core` (§10.1) for claim checks and data access.
-- Record lookups (record id, current stage, `version_token`) use the plugin's `operation_core-data` tool (skill `transact-core-data`), operation `read` — a read, no confirmation:
-  `{ "operation": "read", "args": { "parameters": { "domain": "requests", "system": "core", "limit": 10, "filters": { "stage": "receiving" } } } }`
-  Each returned record carries `id`, the stage attribute and `version_token`. Omit `select_cols` (a `select_cols` naming `core_record_id` was refused with `READ_COL_NOT_AUTHORIZED`); add `tenant_id` when the domain is multi-tenant.
-- Record runtime checks use `operation_process-engine` (skill `build-process-engine` owns simulation; this skill uses three operations):
-  - `resolve` `{ "operation": "resolve", "args": { "domain": "requests", "recordId": "<id>" } }` (read) → `stage` and `actions[]` (`slug`, `action_key`, `to_stage`, `eligible`, `authorized`): the actions offered on the record that exist in the publication.
-  - `validate` `{ "operation": "validate", "args": { "domain": "requests", "recordId": "<id>", "stage": "<current stage>" } }` (read; never send `persist`) → `valid`, `violations[]` with the same check the real run applies (`required`, `derived_value_missing`, data-extension and related-record types). Without `stage` it checks every stage: always send the current one.
-  - `save` ⚠️ `{ "operation": "save", "args": { "domain": "requests", "recordId": "<id>", "caller_state": {}, "version_token": "<token>" } }` (write) → stores `caller_state` and every resolved, pending, non-deferred derived value. Values from a workflow or script source are deferred and not written.
-- Platform permissions (§3; any one per row): reads `action` / `view` or `list`; `create` `action` / `create`; `update` `action` / `change`; `soft_delete` `action` / `delete`; `publish_process` `process` / `publish` or `form` / `publish`; `run` `action` / `run` or `simulator` / `run`. A run also needs every claim in the action's `claims`, checked in the run's tenant and app scope.
-- Before `publish_process`: the target domain is published, and no other process is published for it (§9.1).
-- Before `run`: the domain has a published process, and the record exists in it (§10.1).
-
-## The tool: `config-item_action`
-
-Input: `{ operation, validate_schema_as?, args }`. `operation` (required) is one of `get_by_slug` | `get` | `list` | `create` | `update` | `soft_delete` | `publish_process` | `run` | `validate_schema`. `validate_schema_as` is required with `validate_schema` (`create` | `update`) and not allowed with any other operation. `args` omitted = `{}`; unknown keys are rejected. Results start with `upstream_status: <n>`, followed by the raw API response (envelope in Shared mechanics).
-
-| Operation | Endpoint (§) | Side effects |
-|---|---|---|
-| `get_by_slug` | GET by slug (§8.2) | read-only |
-| `get` | GET by id (§8.3) | read-only |
-| `list` | grid list (§8.4) | read-only |
-| `validate_schema` | none, runs the checks of `create` / `update` | read-only, writes nothing |
-| `create` | POST (§8.5) | ⚠️ creates an action, version 1 |
-| `update` | PATCH (§8.6) | ⚠️ replaces `cfg_data` whole, version +1; unknown id **creates** |
-| `soft_delete` | DELETE (§8.7) | ⚠️ sets `enabled` = `false`, version +1 |
-| `publish_process` | process publish (§9.1) | ⚠️ go-live for every action of the domain's process |
-| `run` | action run (§10.1) | ⚠️ writes the record, may create related records, queues tasks, logs; `dry_run: true` writes nothing |
-
-### `args` (mirror of the input schema)
-
-| Name | Type | Used by | Notes |
-|---|---|---|---|
-| `id` | string | `get`, `update`, `soft_delete` (required) | Action item id, a UUID; a non-UUID fails with 500 |
-| `slug` | string | `get_by_slug` (required) | Matched exactly, case-sensitive |
-| `fetchType` | `list` \| `paginated` | `list` | Default `paginated`; `list` returns every match and ignores `page` / `pageSize` |
-| `page` | integer ≥ 0 | `list` | Zero-based, default `0` |
-| `pageSize` | integer 1–100 | `list` | Default `25` |
-| `slugContains` | string | `list` | Case-insensitive substring of slug; `%` and `_` are wildcards |
-| `search` | string | `list` | Case-insensitive substring of name or slug; `%` and `_` are wildcards |
-| `sortModel` | string (JSON) | `list` | `[{"field":"<column>","sort":"asc"\|"desc"}]`; default `createdAt` desc; invalid → silently ignored |
-| `filterModel` | string (JSON) | `list` | See Shared mechanics; invalid → silently ignored |
-| `parameters` | object `{ id? }` | `create`, `update`, `soft_delete` | `id` UUID pattern. create: `id` **forbidden**; update: must equal `args.id`; soft_delete: overwritten. Normally omit |
-| `data` | object | `create`, `update` (required); `soft_delete` (optional, don't send) | Item data, below |
-| `processSlug` | string | `publish_process` (required) | Slug of the process of the domain that uses the actions |
-| `domain` | string | `run` (required) | Domain with a published process |
-| `recordId` | string | `run` (required) | Record id, a UUID (8-4-4-4-12 hex, any case); the `id` from an `operation_core-data` `read` |
-| `action_slug` | string | `run` (required) | Action to run; may be substituted by an available action with the same `action_key` (observed: an action outside the current publication is not substituted) |
-| `caller_state` | object | `run` | Unsaved field values overlaid on the record; **written** unless the action has `persist_record: false`. Overlaid **before** the visibility check and the preconditions: a stage or checked field sent here changes whether the action is offered and whether its checks pass (observed), also with `persist_record: false`. Record attribute values only: never `_expands` or `_parameters`, at any depth (P18, Safety). Tool rule (T4): an `_expands` in it is checked as a core-data nested write; `user_id`, `override_transaction_policy` and any other key in a nested `_parameters` are refused (`invalid_input`) |
-| `override_notes` | object | `run` | Notes acknowledging `warn` checks, keyed by the precondition operand name or id, or `precondition_expression` |
-| `context` | object | `run` | Values for `${context:…}` tokens; `user_id`, `tenant_id`, `column_types` are overwritten by the platform |
-| `dry_run` | boolean | `run` | `true` evaluates without writing; `data` then holds the merged record state |
-| `version_token` | string | `run` | The record's version token (from an `operation_core-data` `read`); required in practice on first-writer-wins domains. Not checked on a dry run. Protects first-writer-wins attributes only: on a last-writer-wins domain a stale or foreign token is accepted and the write goes through (observed) |
-
-**`args.data`** (§6.1; `additionalProperties: false`):
-
-| Name | Type | Required | Notes |
-|---|---|---|---|
-| `slug` | string 1–255 | create, update | `^[a-z][a-z0-9_-]{0,127}$`, not `sys_…`, unique across all config items. update: the **current** slug (immutable) |
-| `item_type` | string 1–100 | create, update | Exactly `"action"` |
-| `cfg_data` | object | create, update | The **complete** `cfg_data` (next section); update replaces the stored one whole |
-| `name` | string ≤ 255 | no | create: omitted or `""` → the slug. update: absent = keep; `""` / whitespace fails `REQUIRED`; `null` → 400 |
-| `description` | string ≤ 1000 or null | no | update: absent = keep; `null` / `""` clears |
-| `parent_item_id` | string (UUID) | no | No existence check; `null` → 400. Reads back as `null` even when stored: never copy it from a read |
-| `full_path` | string ≤ 500 | no | create: omitted or `""` → the slug. update: `""` fails (409 `23502`); `null` → 400 |
-| `enabled` | boolean or null | no | create: null/absent → `true`. update: `null` fails (409 `23502`). Not checked by publish or run |
-| `version` | integer > 0 | no | **Ignored**; never send. No optimistic lock |
-| `id` | string (UUID) | no | create: **forbidden**. update: must equal `args.id`. Normally omit |
-
-### `cfg_data` (§6.2; unknown keys are stored and ignored)
-
-| Key | Type / values | Default | Notes |
-|---|---|---|---|
-| `slug` | string | — | When non-empty must equal `data.slug` (`SLUG_DENORM_MATCH`) |
-| `type` | `standard` \| `modal` \| `custom` | `standard` | `INVALID_ACTION_TYPE`; only `standard` runs |
-| `action_key` | string | — | Two actions of one process must not share it (`DUPLICATE_ACTION_KEY`, at publish only) |
-| `to_stage` | string | — | Target stage. Ignored for `modal` / `custom` |
-| `stage_attribute` | string | process's primary stage attribute | Record attribute holding the stage |
-| `icon` | string | — | Client display |
-| `variant` | `outlined` \| `contained` \| `text` | — | `INVALID_VARIANT` |
-| `color` | `primary` \| `secondary` \| `success` \| `warning` \| `error` \| `info` | — | `INVALID_COLOR` |
-| `confirmation_required`, `confirmation_message` | boolean, string | — | Client display; not checked |
-| `persist_record` | boolean | `true` | Not checked at save; a value not readable as boolean fails the run |
-| `override_field_state` | JSON boolean | `false` | `INVALID_OVERRIDE_FIELD_STATE_TYPE` |
-| `claims` | array of `"<object>.<verb>"` | none | Each non-empty entry matches `^[a-z_*][a-z0-9_*]*\.[a-z_*][a-z0-9_*]*$` (`INVALID_CLAIM_FORMAT`) |
-| `preconditions` | array of objects | `[]` | Below. Not an array → `TYPE` |
-| `precondition_logic` | `all` \| `any` \| `expression` | `all` | `INVALID_PRECONDITION_LOGIC`; `any` runs exactly like `all` |
-| `precondition_expression` | string | — | Required non-empty with `expression` logic (`EXPRESSION_REQUIRED_FOR_EXPRESSION_LOGIC`). Precondition ids with `AND`, `OR`, `NOT`, `&&`, `\|\|`, `!`, parentheses; an id-less entry is `c1`, `c2`, … by position; an expression that doesn't evaluate cleanly counts as not met |
-| `precondition_mode` | `block` \| `warn` \| `info` | `block` | `INVALID_PRECONDITION_MODE`; used only with `expression` logic |
-| `precondition_message` | string | — | Never returned by the run |
-| `require_override_note` | boolean | `false` | Expression logic with `warn`: run refused unless `override_notes.precondition_expression` is present |
-| `derived_writes` | array of `{ attribute, value }` | `[]` | `${…}` tokens resolved at run time; not checked at save. Tool rule (T5): an entry whose `attribute` is `_expands` has its `value` checked as a core-data nested write (a string value is refused); never write one (Safety, P18) |
-| `tasks` | array of `{ type, slug, parameters }` | `[]` | Non-empty `type` ∈ `workflow` \| `script` \| `notification` (`INVALID_TASK_TYPE`). Unknown `slug` is skipped silently at run time, so check each slug exists first (`config-item_script` / `config-item_workflow` `get_by_slug`). Script tasks run on queue `pe_action_tasks` (job message `PE action <slug> on <domain>.<recordId>`) |
-| `modal` | `{ domain, process_slug, form_slug?, record_id?, template? }` | — | Required with `type: modal`, `domain` and `process_slug` non-empty (`MODAL_REQUIRED_WHEN_TYPE_MODAL`) |
-| `parameters` | object | — | Not read by the run |
-| `on_complete` | array of `{ type, … }` | `[{"type":"refresh"}]` | Must be an array (`LEGACY_ON_COMPLETE_OBJECT` for a single object); each entry needs a non-empty `type` (`MISSING_ON_COMPLETE_TYPE`), no `kind` key (`LEGACY_ON_COMPLETE_KIND`). Open values, e.g. `set_stage` with `to`. Not returned by the run |
-| `_runtime` | object | — | Never send |
-
-**Preconditions need two shapes (§6.3).** The save checks `attribute` / `op` / `value`; the run evaluates **`left` / `op` / `right`** and ignores `attribute` / `value`. An entry without `left` is never met at run time (with `block`, the action can never run), so the tool refuses an entry without `left` (`PRECONDITION_LEFT_REQUIRED`), or without `right` for every op except `is_null` / `is_not_null` (`PRECONDITION_RIGHT_REQUIRED`); the platform itself would accept both. Always write both:
-
-```json
-{ "id": "c1", "attribute": "amount", "op": "lte", "value": 10000,
-  "left": { "source": "record", "attribute": "amount" },
-  "right": { "source": "literal", "value": 10000 },
-  "mode": "block", "message": "Amount must be 10,000 or less." }
-```
-
-- `op` ∈ `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `not_in`, `is_null`, `is_not_null`, `contains`, `starts_with` (`INVALID_PRECONDITION_OP`). `value` present, non-null, non-empty for `eq`…`lte`, `contains`, `starts_with` (`VALUE_REQUIRED_FOR_OP`); a JSON array for `in` / `not_in` (`VALUE_MUST_BE_ARRAY_FOR_OP`); not needed for `is_null` / `is_not_null`.
-- `attribute` and `op` non-empty (`PRECONDITION_ATTRIBUTE_REQUIRED`, `PRECONDITION_OP_REQUIRED`). `id` required with `expression` logic (`PRECONDITION_ID_REQUIRED_FOR_EXPRESSION`); non-empty ids unique, case-sensitive (`DUPLICATE_PRECONDITION_ID`). Each entry must be an object (`INVALID_PRECONDITION_SHAPE`).
-- `mode` `block` | `warn` | `info`, default `block`. `message` supports `${…}` and is returned in a refusal's `meta.preconditions[]` (every entry, met or not: show only the unmet ones); `info` results are **not** returned on a successful run (observed). `require_override_note` on a `warn` entry: the run is refused unless `override_notes` has the operand name (`left.attribute`, else `left.element`, else `id`).
-- Operand `source` (complete): `literal` (uses `value`), `expression`, `record` (the merged record's `attribute`, dot paths allowed), `target`, `input`, `changes`, `transition` (`element` + `attribute`), `settings` (`attribute`), `refkey` (always null); any other source is null. In a run, `target`, `input`, `settings`, `changes` and `transition` read what the caller puts under those keys in `context`.
-- **Preconditions are not a security boundary.** `record` operands read the record **after** `caller_state` is overlaid, so a caller can send the very values a check reads (observed: `caller_state: { amount: 4000 }` passed `amount <= 10000` on a record stored at 12,000). Say so when the user asks for a limit or a control, and suggest enforcing it with a rule of the domain's rule set as well.
-
-**`${…}` tokens (§6.5)**, in `derived_writes[].value`, literal `right.value` and precondition `message`: `${now()}` (not `${now}`), `${current_user_id()}`, or `<namespace>:<key.path>` with namespaces `record`, `context`, `stage`, `env`, `settings`, `process`, `template`. A value that is exactly one token keeps its type; an unbalanced `${` makes the value null; failures give null, never an error.
+- The Pivotly MCP server with `config-item_action`. Related tools: `pivotly_check_slug` (S1); `config-item_rule-set` (steps 6–7, skill `manage-rule-set`); `config-item_process` `list` (find the process slug); `config-item_script` / `config-item_workflow` `get_by_slug` (P5); `operation_process-engine` `resolve` / `validate` (reads) and `save` (a write with its own card) (P14, P16); `operation_core-data` `read` (P11; skill `transact-core-data`); `config-item_domain` `get_by_slug` and `config-item_functional-area` `list_published` (P12).
+- Permission codes, from platform roles (§3, §3.1, §10): `action.view`, `action.create`, `action.edit`, `action.delete`; publish: `process.publish` or `form.publish`, and view and publish on the process; run: `process.view` and `process.execute` on the published process, plus every `claims` entry of the action.
+- To go live the target domain must be published and have a process (§9.1).
 
 ## Operations
 
-### `get_by_slug` / `get` (read-only)
-`{ "operation": "get_by_slug", "args": { "slug": "act-approve" } }` or `{ "operation": "get", "args": { "id": "<uuid>" } }`. Result `data` = one item with **camelCase** keys: `id`, `itemType`, `isDeleted`, `version`, `enabled`, `parentItemId` (always `null`), `name`, `description`, `slug`, `fullPath`, `depth`, `cfgData`, `createdAt`, `createdBy`, `createdByIdentity`, `modifiedAt`, `modifiedBy`, `modifiedByIdentity`, `deletedAt`. Disabled items are returned too. `data.id` feeds `update` / `soft_delete`; `slug` and `cfgData` feed an update.
-Errors: 404 `action with slug "<slug>" not found` → check the slug or `list` with `search`; 404 `Config item not found` / `Config item type mismatch: expected action, got <item_type> not found` → wrong id; 500 `Failed to fetch config item` → id is not a UUID.
+Input: `{ operation, validate_schema_as?, args, confirm_irreversible? }`. Results are the raw API response (§4): `{ data, meta, status, error, message?, pagination? }`; errors add `details` and `error_code`. No output schema is published; read the result before chaining.
 
-### `list` (read-only)
-`{ "operation": "list", "args": { "search": "approve", "pageSize": 20, "sortModel": "[{\"field\":\"slug\",\"sort\":\"asc\"}]" } }`. Result `data` = array of items (shape above), `pagination` = `{ page, page_size, total_records }` (page values `null` with `fetchType: list`). Disabled items are included; filter with `enabled` to hide them. Exact-column lookups (e.g. one `fullPath`) use `filterModel` with `equals`. Error 500 `Failed to fetch config items` → a filter `value` that doesn't fit its column.
+| Operation | Doc | What it does | Side effects |
+|---|---|---|---|
+| `get_by_slug` | §8.2 | One action by slug, with `access` | read |
+| `get` | §8.3 | One action by id | read |
+| `list` | §8.4 | Paged, sorted, filtered list | read |
+| `validate_schema` | — | Runs `create`'s input checks on `args`, writes nothing | read |
+| `create` | §8.5 | New action item | ⚠️ write |
+| `update` | §8.6 | Change an action item | ⚠️ write |
+| `soft_delete` | §8.7 | Removes the item for good, with its grants | ⚠️⚠️ permanent; `confirm_irreversible: true` |
+| `publish_process` | §9.1 | Publishes the domain's process with frozen copies of its actions | ⚠️ go-live |
+| `run` | §10.1 | Runs a standard action on one record | ⚠️ write (real); read (`dry_run: true`) |
 
-### `validate_schema` (read-only, writes nothing)
-Runs the input checks of `create` or `update` on the `args` that operation would be sent.
-- Inputs: `operation: "validate_schema"`, `validate_schema_as: "create"` or `"update"`, and **exactly** the `args` of that write. No other tool-level parameters.
-- **Only if the live tool lists it**: check the `operation` enum the client shows now. If it's absent, or a call is rejected because `operation` doesn't accept it, skip validation for the rest of the conversation and go straight to the Review card; never report that as a payload problem.
-- **Passed** (result text starts with `validation: passed`): show the card for the same args; the card may carry one muted line from the result's `not_checked`.
-- **Rejected:** the tool refuses before any API call with an MCP input-validation error listing every violation at once (no `upstream_status:` line), e.g. `Input validation error: Invalid arguments for tool config-item_action: operation "update": args.data.cfg_data.type: INVALID_ACTION_TYPE: … (doc §6.2, §6.4) at args.data.cfg_data.type`. No card. Fix mechanical issues yourself (a missing `item_type: "action"`, `cfg_data.slug` ≠ `data.slug`, a missing `left` / `right` reported as `PRECONDITION_LEFT_REQUIRED` / `PRECONDITION_RIGHT_REQUIRED`, `on_complete` given as an object). A fix that changes a value the user gave or what they asked for is shown and asked first. After 3 failed rounds, stop and report the remaining issues.
-- `create` / `update` with a bad payload are refused by the tool the same way, before any API call; nothing is written.
-- A pass never replaces the yes, and the write can still fail (uniqueness, slug conflicts, permissions). Also check the payload against the rules in the `cfg_data` section before validating.
+**Top-level inputs**
 
-### `create` ⚠️ (confirm first)
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `operation` | string enum: `get_by_slug`, `get`, `list`, `create`, `update`, `soft_delete`, `publish_process`, `run`, `validate_schema` | yes | |
+| `validate_schema_as` | string enum: `create` | with `validate_schema` only | Not allowed with any other operation |
+| `args` | object | no (omitted = `{}`) | Below |
+| `confirm_irreversible` | boolean | must be `true` for `soft_delete` (and a real `run` with a purging / `hard_delete: true` `_expands` item, which P18 never sends) | Refused on every other call |
+
+**`args`** (one object for every operation; send only the keys of the chosen operation)
+
+| Name | Type | For | Notes |
+|---|---|---|---|
+| `id` | string (UUID) | `get`, `update`, `soft_delete` (required) | A non-UUID is refused before any call |
+| `slug` | string | `get_by_slug` (required) | Matched exactly |
+| `fetchType` | `list` \| `paginated` | `list` | Default `paginated`; `list` returns every match, `pagination.page` / `page_size` null |
+| `page` | integer ≥ 0 | `list` | Zero-based, default 0 |
+| `pageSize` | integer 1–100 | `list` | Default 25 |
+| `sortModel` | string (JSON) | `list` | `[{"field":"name","sort":"asc"}]`; default `createdAt` desc; invalid JSON is silently ignored |
+| `filterModel` | string (JSON) | `list` | `{"items":[{"field","operator","value"}],"logicOperator":"and","quickFilterValues":[…],"quickFilterLogicOperator":"and"}` or a bare array of items; operators in Shared mechanics; invalid JSON or an unknown operator is silently ignored |
+| `slugContains` | string | `list` | Case-insensitive slug substring |
+| `search` | string | `list` | Case-insensitive name or slug substring |
+| `area` | string | `list` | Items whose `area` holds this code |
+| `unclassified` | boolean | `list` | `true`: items with no area |
+| `include_locked` | boolean | `list` | Also list restricted items you may not view, as locked rows `{ id, slug, name, item_type, area, access }` |
+| `parameters` | object `{ id? }` (UUID) | `create`: `id` forbidden; `update`: `id` = `args.id`; `soft_delete`: never sent | Usually leave out |
+| `data` | object | `create`, `update` (required); `soft_delete`: optional, checked, never sent | Below |
+| `processSlug` | string | `publish_process` (required) | The process of the domain whose rules reference the action |
+| `domain` | string | `run` (required) | A domain with a published process |
+| `recordId` | string (UUID) | `run` (required) | |
+| `action_slug` | string | `run` (required) | May be substituted by an offered action with the same `action_key` (§10.1); an action outside the current publication is not substituted (O5) |
+| `caller_state` | object | `run` | Unsaved values laid over the record **before** the visibility check and the preconditions (O1, P2); saved when `persist_record` is `true`. Holds the record's own attribute values only: never `_expands` or `_parameters` (P18, T4) |
+| `override_notes` | object | `run` | Notes for warn-mode preconditions, keyed by the precondition's `left.attribute` (or `left.element`, else its `id`), or `precondition_expression` in expression mode |
+| `context` | object | `run` | Extra values for `${context:…}`; `user_id`, `tenant_id` and column types are added by the platform |
+| `dry_run` | boolean | `run` | Default `false`. `true`: checks and computes only, writes nothing; **skips the record-validity check** (P14, O8) |
+| `version_token` | string (UUID) | `run` | The record's version token as last read (`record.version_token` of an `operation_process-engine` `resolve`). Protects first-writer-wins attributes only; on last-writer-wins a stale token is accepted (P4, O2) |
+
+**`args.data`** (§6.1). Write keys are snake_case; read rows come back camelCase (Shared mechanics).
+
+| Name | Type | Required | Default | Notes |
+|---|---|---|---|---|
+| `slug` | string 1–255 | create, update | — | `^[a-z][a-z0-9_-]{0,127}$`, no `sys_` prefix, unique across all config items; update: the CURRENT slug |
+| `item_type` | string | create, update | — | Exactly `action` |
+| `cfg_data` | object | create | — | Below; on `update` a sent `cfg_data` replaces the stored one whole: send all of it |
+| `name` | string ≤ 255 | no | the slug | Not null; blank refused on update |
+| `description` | string ≤ 1000 or null | no | null | Update: null or blank clears it |
+| `enabled` | boolean (null on create = true) | no | `true` | Update: null refused. Not read by publish or run (§14.2) |
+| `full_path` | string ≤ 500 | no | the slug | Not null; blank refused on update |
+| `parent_item_id` | string (UUID) | no | — | Reads return `parentItemId` as null even when set |
+| `area` | string[] | no | `[]` | Codes of published, active functional areas (`FA_NOT_PUBLISHED`); `[]` clears; null refused |
+| `acl_required` | boolean | no | `false` | `true` refused on create; a change needs ACL manage |
+| `acl_grant` | object `{ role_id, view, execute, edit, publish, delete, manage }` | no | — | Each verb `allow` \| `deny` \| null; used when an update sets `acl_required: true` (`manage` must be `allow`); ignored on create |
+| `id` | string (UUID) | no | — | Create: forbidden; update: = `args.id` |
+| `version` | integer > 0 | no | — | Ignored, never sent; no optimistic lock |
+
+**`cfg_data`** (§6.2). All keys optional; unknown keys are stored. "Checked" = save (validation, `INVALID`), publish, run or nowhere.
+
+| Key | Values / default at run | Checked | Notes |
+|---|---|---|---|
+| `slug` | = `data.slug` | save (`SLUG_DENORM_MATCH`) | |
+| `type` | `standard` (default) \| `modal` \| `custom` | save, publish, run (`INVALID_ACTION_TYPE`) | Only `standard` runs. `modal` / `custom` with `to_stage`, `derived_writes`, `tasks` save and publish silently and ignore them (P8, O4) |
+| `action_key` | string | publish (`DUPLICATE_ACTION_KEY`) | At most one action per key in a process (P17) |
+| `to_stage` | string | nowhere | Target stage |
+| `stage_attribute` | default: the process's primary stage attribute | nowhere | |
+| `icon` | string | nowhere | Display only |
+| `variant` | `outlined` \| `contained` \| `text` | save (`INVALID_VARIANT`) | |
+| `color` | `primary` \| `secondary` \| `success` \| `warning` \| `error` \| `info` | save (`INVALID_COLOR`) | |
+| `confirmation_required`, `confirmation_message` | boolean, string | nowhere | Display only |
+| `persist_record` | boolean, default `true` | nowhere | `false`: only the stage change, derived writes and derived values are saved |
+| `override_field_state` | boolean, default `false` | save (`INVALID_OVERRIDE_FIELD_STATE_TYPE`) | `true`: missing required fields and related records don't refuse the run |
+| `claims` | `["object_type.action"]` | save (`INVALID_CLAIM_FORMAT`) | `^[a-z_*][a-z0-9_*]*\.[a-z_*][a-z0-9_*]*$`; the caller must hold each |
+| `preconditions` | array (`TYPE`) | save, run | Precondition entry below |
+| `precondition_logic` | `all` (default) \| `any` \| `expression` | save (`INVALID_PRECONDITION_LOGIC`) | `any` runs like `all` |
+| `precondition_expression` | string | save (`EXPRESSION_REQUIRED_FOR_EXPRESSION_LOGIC`) | Required with `expression`; boolean expression over the entries' `id`s |
+| `precondition_mode` | `block` (default) \| `warn` \| `info` | save (`INVALID_PRECONDITION_MODE`) | Only with `expression` |
+| `precondition_message` | string, default `Preconditions not met.` | nowhere | Not returned to the caller |
+| `require_override_note` | boolean, default `false` | nowhere | With `expression` + `warn` |
+| `derived_writes` | `[{ "attribute", "value" }]` | nowhere (tool: `_expands`, T5) | Applied in order; `${…}` in string leaves resolves to text (§6.4). Never the attribute `_expands` (P18) |
+| `tasks` | `[{ "type": "workflow"\|"script"\|"notification", "slug", "parameters" }]` | save (`INVALID_TASK_TYPE`, type only) | Each queues one job after the save. An unknown slug is skipped silently and the run still succeeds (O6): check each slug first (P5) |
+| `modal` | `{ domain, process_slug, form_slug?, record_id?, template? }` | save, publish (`MODAL_REQUIRED_WHEN_TYPE_MODAL`) | Required with `type: "modal"` |
+| `parameters` | object | nowhere | Free-form |
+| `on_complete` | `[{ "type": … }]` | save (`TYPE`, `MISSING_ON_COMPLETE_TYPE`, `LEGACY_ON_COMPLETE_OBJECT`, `LEGACY_ON_COMPLETE_KIND`) | An array, each with a non-empty `type`, no `kind`; not returned by the run |
+
+**Precondition entry** (§6.3). The save checks `attribute`, `op`, `value`; the run evaluates only `left`, `op`, `right`. Always send both shapes, naming the same attribute and value. The tool refuses an entry without `left` (`PRECONDITION_LEFT_REQUIRED`), or without `right` for every `op` but `is_null` / `is_not_null` (`PRECONDITION_RIGHT_REQUIRED`) (T1, T2); adding them is a mechanical fix this skill makes itself (P6): `left` `{ "source": "record", "attribute": <attribute> }`, `right` `{ "source": "literal", "value": <value> }`.
+
+| Key | Rule |
+|---|---|
+| `id` | Required and unique with `expression` (`PRECONDITION_ID_REQUIRED_FOR_EXPRESSION`, `DUPLICATE_PRECONDITION_ID`) |
+| `attribute` | Required at save (`PRECONDITION_ATTRIBUTE_REQUIRED`); not read by the run |
+| `op` | `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `not_in`, `is_null`, `is_not_null`, `contains`, `starts_with` (`PRECONDITION_OP_REQUIRED`, `INVALID_PRECONDITION_OP`) |
+| `value` | Required at save for `eq` … `lte`, `contains`, `starts_with` (`VALUE_REQUIRED_FOR_OP`); an array for `in` / `not_in` (`VALUE_MUST_BE_ARRAY_FOR_OP`); not read by the run |
+| `left`, `right` | Operands `{ source, attribute?, element?, value? }`; `source` `literal`, `record` (record with `caller_state` laid over), `expression`, `settings`, `input`, `changes`, `transition`, `target` (the last five read the request's `context` only) |
+| `mode` | `block` (default) \| `warn` \| `info` |
+| `require_override_note` | With `warn` and `true`, unmet refuses the run unless `override_notes` has its key |
+| `message` | Shown when unmet; `${…}` resolved |
+
+Run comparison (§6.3): both sides as text; `gt`/`gte`/`lt`/`lte` numeric only when both are plain decimals; `starts_with` treats `%` and `_` as wildcards; `is_null` / `is_not_null` ignore `right`. Entry an object, else `INVALID_PRECONDITION_SHAPE`.
+
+```json
+{ "id": "p2", "attribute": "amount", "op": "lte", "value": 10000, "left": { "source": "record", "attribute": "amount" }, "right": { "source": "literal", "value": 10000 }, "mode": "block", "message": "Amounts over 10000 need a manager." }
+```
+
+### get_by_slug / get / list
+
+- `get_by_slug` `{ "slug" }` → `data`: the row plus `published_area` (always null) and `access` `{ acl_required, can_view, can_edit, can_execute, can_publish, can_delete, can_manage }`. 404 `NOT_FOUND` = no action with that slug, or not viewable; 403 `ACCESS_DENIED` `You don't have access to this item.` = restricted (`meta.restricted_by` says who manages it).
+- `get` `{ "id" }` → as `get_by_slug`. 404 `Config item type mismatch: expected action, got <item_type> not found` = the id is another type's.
+- `list` → `data` rows, `pagination` `{ page, page_size, total_records }`. Rows: `id`, `itemType`, `isDeleted`, `version`, `enabled`, `parentItemId`, `name`, `description`, `slug`, `fullPath`, `depth`, `cfgData`, `createdAt`, `modifiedAt`, `createdBy`, `modifiedBy`, `createdByIdentity`, `modifiedByIdentity`, `deletedAt`, `area`, `aclRequired`.
+
+```json
+{ "operation": "list", "args": { "search": "approve", "pageSize": 25, "sortModel": "[{\"field\":\"name\",\"sort\":\"asc\"}]" } }
+```
+
+### create
 
 **Slug check before create (S1).** Once the slug is chosen, and before `validate_schema` and the create Review card, call `pivotly_check_slug` with `{ "slug": "<slug>" }`. It is a read: no card, no approval. Slugs are unique across every config item type, and a deleted item keeps its slug, so a `get_by_slug` on this type alone is not enough. `taken` → name each holder (item type, name, deleted or not), propose a free slug and check it again; no create card. `unknown` → say which types could not be checked (`not_checked`) and add that as a warning line on the card. `available` → go on. The create can still be refused as a duplicate; then follow the error table.
 
-`{ "operation": "create", "args": { "data": { "slug": "act-approve", "item_type": "action", "name": "Approve request", "cfg_data": { "slug": "act-approve", "type": "standard", "action_key": "approve", "to_stage": "approved", "claims": ["requests.approve"], "preconditions": [ … ], "derived_writes": [ { "attribute": "approved_at", "value": "${now()}" } ], "on_complete": [ { "type": "set_stage", "to": "approved" } ] } } } }`
-Success 201: `data` = stored item in **snake_case** (`id`, `item_type`, `version`, `enabled`, `slug`, `cfg_data`, …); `meta` = `{ action: "insert", id, slug, version, item_type }`. Not idempotent. Not live until the process is published.
+⚠️ Write; Review card first. Required: `data.item_type` (`action`), `data.slug`, `data.cfg_data`. → 201, `message: "success"`, `data` the stored item in snake_case (`id`, `version` 1, `cfg_data`, …), `meta` `{ action: "insert", id, slug, version, item_type }`.
 
-### `update` ⚠️ (confirm first)
-`{ "operation": "update", "args": { "id": "<uuid>", "data": { "slug": "<current slug>", "item_type": "action", "cfg_data": { <complete object> } } } }`
-Full resubmission: `cfg_data` replaces the stored one whole, there is no merge. Top-level fields absent = keep. `meta.action` = `update` (`insert` if the id didn't exist: an unknown id **creates** a new action, so always take `id` from a read). Clears any soft-delete flag. Changes reach records only after the process is published again.
+```json
+{ "operation": "create", "args": { "data": { "item_type": "action", "slug": "submit-for-review", "name": "Submit for review", "cfg_data": { "type": "standard" } } } }
+```
 
-### `soft_delete` ⚠️ (confirm first)
-`{ "operation": "soft_delete", "args": { "id": "<uuid>" } }`. Send only the id: a `data.cfg_data` sent here **replaces** the stored `cfg_data`. Effect: `enabled` = `false`, version +1; `isDeleted` stays `false`, the item stays listed and readable, **still publishes and still runs** (§8.7). Can fail with `Validation failed` if the stored item breaks a newer rule. To really take an action out of use: remove it from the rule sets' `action_selection` outputs and publish the process again (rule sets are outside this tool). Re-enable with `update` (`enabled: true`).
-
-### `publish_process` ⚠️ (go-live; confirm first)
-`{ "operation": "publish_process", "args": { "processSlug": "prc-request" } }`. Publishes the **whole** process of the domain: every action referenced by the domain's `action_selection` rules is checked and copied, together with forms, picklists and more. Each success creates a new publication version, even with no changes.
-- **Success:** `data.status` = `valid`; `data.component_manifest.actions` = published action slugs; `data.publish_response.status` = `succeeded` | `succeeded_with_warnings`, with `publication_id`, `summary`, `issues` (warnings/infos); `message` = `Process "<processSlug>" published successfully (version <n>).`
-- **Failure is HTTP 200** with `data.failed: true`, `data.error_message`, and for cross-reference failures `data.errors[]`. Always check `data.failed`.
-
-| `message` / `data.errors[].code` | Meaning → next action |
+| Error | Next action |
 |---|---|
-| `Process definition not found in <internal store>.` | No process with that slug → ask for the right `processSlug` |
-| `Domain must be published before its process.` | Publish the domain first (outside this tool) |
-| `One process per domain constraint violated.` | Another process is published for the domain → ask the user |
-| `target_domain is required.` | The process has no target domain → fix the process (outside this tool) |
-| `Cross-reference validation failed.` | Read `data.errors[]`: `DUPLICATE_ACTION_KEY` (two or more actions share `action_key`; the message names only the key and count → find the pair: read the domain's rule sets, `get_by_slug` every action their `action_selection` rules name at any stage, list the slugs sharing the key, then propose which one to change with `update`), `MODAL_ACTION_MISSING_MODAL` / `MODAL_ACTION_MISSING_DOMAIN` (fix `modal`), `Referenced action slug "<slug>" not found …` (rule set names a missing action). `info` items (`MODAL_ACTION_DOMAIN_NOT_FOUND`, `MODAL_ACTION_EXEC_FIELDS_POPULATED`, `CUSTOM_ACTION_EXEC_FIELDS_POPULATED`, …) don't fail it alone; observed: a modal action with `to_stage`, `derived_writes` and `tasks` published with `issues: []`, so don't rely on these |
-| `Publish-time validation failed; see data.publish_response.issues for details.` | ⚠️ The previous publication **has already been removed**; the domain has no live process. The issues are not returned. Tell the user plainly |
-| a database message | Rolled back; e.g. a `modal` / `custom` action whose `derived_writes` or `tasks` is not an array → fix and ask before publishing again |
+| 400 `INVALID` `Validation failed`, `details[]` `{ path, code, detail, remediation }` | Fix per code (cfg_data table); mechanical → fix, the user's values → ask; new card |
+| 409 `23505` / 400 `22023` slug exists | Propose another slug; check it (S1) |
+| 403 `ACCESS_DENIED` `action.create is required…` | Caller lacks `action.create` from platform roles; stop |
+| 400 `FA_NOT_PUBLISHED` | Pick a published area (P12) |
+| 400 `ACL_MANAGE_GRANT_REQUIRED` | Leave `acl_required` out on create |
+| tool `PRECONDITION_LEFT_REQUIRED` / `PRECONDITION_RIGHT_REQUIRED` | Add `left` / `right` yourself (P6) |
 
-### `run` ⚠️ (execute; dry run offered first, real run confirmed)
-`{ "operation": "run", "args": { "domain": "requests", "recordId": "3c2b1a09-8f7e-4d6c-9b5a-0f1e2d3c4b5a", "action_slug": "act-approve", "caller_state": { "approval_note": "Within budget" }, "override_notes": { "amount": "Approved by finance" }, "dry_run": true } }`
-- Sequence (§10.1): published process and record loaded → `caller_state` overlaid (so everything after it sees the caller's values) → **visible** (by slug, else same `action_key`) → `type` `standard` → **claims** → **preconditions** → data-extension gate → related-records gate (only with `to_stage`) → record validity (skipped on dry run) → execute (stage, `derived_writes`, derived values, related records, write, `tasks`, action log).
-- Runs the **published copy**: edits saved after the last process publish have no effect.
-- **Dry run:** same refusals except the validity check; nothing written, no tasks; `data` = merged record state. It does **not** check `version_token` (no record write), so a passing dry run doesn't prove the token is current. It **skips the validity check**, so it can pass where the real run is refused `validity_gate_blocked` (typically `derived_value_missing` on a record created by a direct insert, which never had its derived values written; observed). Pair every dry run with `operation_process-engine` `validate` for the current stage. Resolve / render `validity` never holds `derived_value_missing`: don't use it for this.
-- **Real run success:** `data` = `{}`, `message` = `Action "<executed slug>" executed successfully.` (names the action actually run, which differs after an `action_key` substitution). The updated record and `on_complete` are not returned: re-read the record with `operation_core-data` `read` to show the new stage.
-- Not idempotent: a repeat runs again (or is refused because the stage moved). Never retry.
-- **Actions offered on a record:** `operation_process-engine` `resolve` lists them (`actions[]`, with `eligible` and `authorized`; a read). `eligible` doesn't predict the validity check: use `validate`.
-- **Refusals:** the platform sends every refusal with `meta.reason` as HTTP 500; the tool returns it as a normal result (not an error) whose text starts `refused: true` and `reason: <meta.reason>`, then `upstream_status: 500` and the raw body. It is an answer about the record: report it with the table below, never as a server or tool failure. Other failures stay error results; branch on `reason` / `message` / `error_code`, not the status:
+### update
 
-| `meta.reason` / message | Next action |
+⚠️ Write; Review card first. `args.id` + `data` with the CURRENT `slug` and `item_type`; a key left out keeps its stored value; a sent `cfg_data` replaces the stored one whole (P10: always send the complete `cfg_data`); `area` replaces the list. → 200, `meta.action: "update"`. `message: "Saved. You no longer have access to this item."` with `meta.access_lost: true` = saved, but you can no longer view it.
+
+```json
+{ "operation": "update", "args": { "id": "3f2c9a40-5b1e-4c7a-9d2e-1a2b3c4d5e6f", "data": { "item_type": "action", "slug": "submit-for-review", "cfg_data": { "type": "standard", "action_key": "submit", "to_stage": "review", "variant": "contained", "color": "primary" } } } }
+```
+
+| Error | Next action |
 |---|---|
-| `action_no_longer_valid` | One refusal for three causes (`meta` holds only `reason` and `requested_slug`). Diagnose with reads, in order, and say which case it is: 1) `get_by_slug` the slug → 404: unknown or misspelled slug → `list` with `search` for close matches. 2) `operation_process-engine` `resolve` the record → show its `stage` and `actions[]`; the action isn't listed → it isn't offered at this stage (name the stage and the offered actions), or it isn't in the publication → if the user expects it here, check the rule set's `action_selection` rule for this stage (skill `manage-rule-set`) and publish the process. 3) `actions[]` empty on every record, or right after a first publish → the rule set isn't published → publish it (`config-item_rule-set` `publish`), then the process again (observed). A same-`action_key` action outside the publication is not substituted (observed) |
-| `action_type_not_executable` | `type` is `modal` / `custom` → can't run here |
-| `unauthorized` | Caller lacks `meta.failed_claim` → stop; the user needs that permission |
-| `preconditions_not_met` | Show `meta.preconditions[]` (attribute, op, met, message, mode); `requires_override: true` → ask the user for a note in `override_notes` |
-| `dex_gates_not_met` | Show `meta.dex_gates[].fields` with `met: false` → fill the data-extension fields |
-| `related_records_not_met` | Show `meta.related_records_gate[]` |
-| `validity_gate_blocked` | Show `meta.violations` in plain words. `derived_value_missing` → the derived value was never stored → offer `operation_process-engine` `save` with `caller_state: {}` and the fresh `version_token` (its own card) and run again after it; a workflow / script value is deferred and save won't write it → say so. `required` → ask for the value (save, or `caller_state`) |
-| `persist_failed` (**400**, `error_code` `P0001`; `details` = free-text failure) | Write failed and rolled back: stale or missing `version_token` **on a first-writer-wins attribute** (on last-writer-wins a stale token is accepted, observed), data access refusal or invalid values → re-read the record for a fresh token, then ask |
-| `regression_cleanup_failed` (**400**, `P0001`) | Backwards-stage cleanup failed, rolled back → report |
-| another database message (`error_code` = database error state, status by class) | Rolled back; e.g. a non-boolean `persist_record` → 400 → fix the action, report |
-| `No published process found for domain "<domain>".` / `Record not found: <recordId> in domain "<domain>".` | Wrong domain / record, or publish the process |
+| 400 `INVALID` | As create |
+| 400 `22023` `Slug mismatch…` / `Item type conflict…` | Re-read; send the stored slug; the slug cannot change |
+| 404 `NOT_FOUND` `No live configuration item…` | Deleted item; stop |
+| 403 `ACCESS_DENIED` (restricted / Edit denied / no `action.edit`) | Report the message; stop |
+| 409 `CFG_ITEM_LOCKED` | Came from a configuration transport: change it where the message says, or override the lock there (`enabled`, `area`, `full_path`, ACL changes pass) |
+| 409 `23502` | `enabled: null` or blank `full_path`: fix |
+
+### soft_delete
+
+⚠️⚠️ Permanent: removes the item for good (no soft delete), with every item grant on it (§8.7). Needs `confirm_irreversible: true` next to `operation`, only on the call the user approved on its card. → 200, `message: "delete"`, `data` `{ id, item_type, slug, version }`. The published process keeps its frozen copy until the next process publish, which then fails while a rule still names the action (§8.7).
+
+```json
+{ "operation": "soft_delete", "args": { "id": "3f2c9a40-5b1e-4c7a-9d2e-1a2b3c4d5e6f" }, "confirm_irreversible": true }
+```
+
+Errors: 404 `NOT_FOUND` (gone or not viewable); 403 `ACCESS_DENIED` `action.delete (and the item's resource ACL delete when restricted) is required`; 409 `CFG_ITEM_LOCKED` (override the lock first); a tool refusal naming `confirm_irreversible` = nothing sent.
+
+### publish_process
+
+⚠️ Go-live; its own card. `{ "processSlug" }`. Validates the domain's saved rule sets and every item they name, then **replaces** the domain's published process with a new version holding a frozen copy of each referenced action (§9.1). **Failures answer 200 too: always check `data.failed`.**
+
+```json
+{ "operation": "publish_process", "args": { "processSlug": "prc-service-request" } }
+```
+
+- Success: `message` `Process "<slug>" published successfully (version <n>).`; `data` `{ status: "valid", component_manifest, rule_sets, stage_attributes, related_domains, publish_response }`.
+- Failure: `data` `{ process_slug, error_message, failed: true, errors? }`.
+
+| `data.error_message` / code | Next action |
+|---|---|
+| `Cross-reference validation failed.` + `errors[]` | Show each `{error}` or `{code, message, severity}`; `Referenced action slug "<slug>" not found …` → a rule names a missing action |
+| `DUPLICATE_ACTION_KEY` (error; names only the key and count) | P17: read the domain's rule sets, `get_by_slug` each action they name (every stage), list the slugs sharing the key, then propose which one to change |
+| `MODAL_ACTION_MISSING_MODAL`, `MODAL_ACTION_MISSING_DOMAIN` (error) | Fix the modal action's `modal` |
+| `MODAL_ACTION_DOMAIN_NOT_FOUND`, `MODAL_ACTION_EXEC_FIELDS_POPULATED`, `CUSTOM_ACTION_EXEC_FIELDS_POPULATED` (info) | Listed only beside a failed publish; never rely on them (P8, O4) |
+| `Publish-time validation failed; see data.publish_response.issues for details.` | Issues are not returned, and the domain now has **no** published process: runs fail until a publish succeeds. Say so plainly |
+| `process.publish (and the item's resource ACL publish when restricted) is required.` / process not found | Needs view and publish on the process from platform roles (§14.7) |
+| `target_domain is required.` / `Domain must be published before its process.` / `One process per domain constraint violated.` | Fix the process or domain (skills `manage-process`, `manage-domain`) |
+| 403 `You do not have the process.publish, form.publish permissions.` | Stop |
+
+A rule set saved but not published on its own is still listed in `data.rule_sets`, the publish succeeds, and every run then returns `action_no_longer_valid` (P1, O3).
+
+### run
+
+⚠️ A real run writes (its own card); `dry_run: true` is a read. Only `type: "standard"` runs. Never send `confirm_irreversible` on a run (P18 keeps `_expands` out of `caller_state`).
+
+```json
+{ "operation": "run", "args": { "domain": "service_request", "recordId": "7d1e2f30-4a5b-4c6d-8e9f-0a1b2c3d4e5f", "action_slug": "submit-for-review", "caller_state": { "title": "Broken laptop" }, "version_token": "0b7c1d2e-3f40-4a5b-9c6d-7e8f9a0b1c2d" } }
+```
+
+- Real run success: `data` `{}`, `meta` `{}`, `message` `Action "<matched slug>" executed successfully.` No stage, precondition, substitution or `on_complete` outcome: read the record again (§14.3). Info-mode precondition results are not returned (P7, O7).
+- Dry run success: `data` is the record as the run would save it.
+- **Refusals are results, not failures (P15, T3).** The seven refusals (HTTP 500 upstream) come back as a normal result whose text starts `refused: true` and `reason: <meta.reason>`, then the raw body. Report them as an answer about the record, with this table, never as a tool or server error. `meta.preconditions[]` lists every entry, met or not: show only `met: false` (P7).
+
+| Reason / error | Meaning | Next action |
+|---|---|---|
+| `action_no_longer_valid` (`meta` `{reason, requested_slug}` only) | Not offered for the record: wrong stage, not in the publication, unknown slug or an unpublished rule set all look the same (O5, O9) | Diagnose (P16, workflow below); suspect an unpublished rule set first after a first publish (P1) |
+| `action_type_not_executable` | `type` is `modal` / `custom` | Only `standard` runs on the server |
+| `unauthorized` (refusal, `meta.failed_claim`) | Caller lacks a claim | No tool here grants roles; an administrator does |
+| `preconditions_not_met` (`meta.preconditions[]`, `requires_override?`, `expression?`) | A block precondition, or a warn one missing its note | Show `met: false` entries; for a required note ask the user for it, then `override_notes` keyed by `left.attribute` (or `left.element`, else `id`) on a new card |
+| `dex_gates_not_met` (`meta.dex_gates`) | Required data-extension fields empty | Ask for the values |
+| `related_records_not_met` (`meta.related_records_gate[]`) | Target stage's related-record requirements unmet | Report them |
+| `validity_gate_blocked` (`meta.violations[]`) | Record validity violations | P14: `derived_value_missing` → offer `operation_process-engine` `save` or values in `caller_state` |
+| error 403 `ACCESS_DENIED` `unauthorized` (`meta.reason: "access_denied"`) | No execute right on the published process | Stop |
+| error 400 `P0001` `persist_failed` | Save failed, rolled back. `details`: `FWW_LOCK_REQUIRED` (token missing or stale), `COMPOUND_FAILED`, `TENANT_REQUIRED`, or no update access | Re-read the record (P4), new card; `persist_failed` happens on first-writer-wins attributes only (O2) |
+| error 400 `P0001` `regression_cleanup_failed` | Invalidating a spawned record failed | Report |
+| error 500 `No published process found for domain "<domain>".` | No published process, or not viewable | Go live (steps 6–8) |
+| error 500 `Record not found: …` | Wrong `recordId` | Ask |
+| tool `invalid_input` on `caller_state` (T4) | `_expands` / `_parameters` / `user_id` / `override_transaction_policy` | P18; never retry with the key moved |
+
+### validate_schema
+
+Read-only; writes nothing; no card. Use it only if the live tool's `operation` enum lists `validate_schema`; it checks only operations its live `validate_schema_as` enum lists (today `create` only). Send exactly the `args` the write will get, without `confirm_irreversible`.
+
+```json
+{ "operation": "validate_schema", "validate_schema_as": "create", "args": { "data": { "item_type": "action", "slug": "submit-for-review", "cfg_data": { "type": "standard" } } } }
+```
+
+Passed (text starts `validation: passed`) → show the card for the same `args`; one muted line may come from its `not_checked` ("Checked before saving · uniqueness, references and permissions are checked when it saves"). Rejected (each issue with its path, e.g. `operation "create": args.data.slug: …`) → no card; fix mechanical issues yourself (a documented default, `left` / `right` from `attribute` / `value` (P6), your own type mistakes); a fix that changes a value the user gave or what they asked for is shown and asked first; values only the user knows are asked. Validate again; after 3 failed rounds, stop and report. Not offered, or `operation` refuses it → skip validation for the rest of the conversation and go straight to the card; never report that as a payload problem. A pass never replaces the yes, and the write can still fail on uniqueness, references or permissions.
 
 ## Shared mechanics
 
-- **Result text:** every result that reached the API starts with `upstream_status: <n>` (the HTTP status), followed by the raw API envelope. An HTTP error arrives as an error result (isError) in that same form, except a `run` refusal: a normal result with `refused: true` and `reason: <meta.reason>` lines before `upstream_status: 500`. A refusal by the tool's own input checks has no `upstream_status:` line (see `validate_schema`).
-- **Envelope (§4):** success `{ data, meta, status, error: false, message?, pagination? }`; error `{ data: null, meta, status, error: true, message, details?, error_code? }`. `details` is an array (request validation, §6.4 violations) or a free-text diagnostic string (possibly empty; never parse it). 403 refusals are `{"error":"Authorization failed. You don't have access to perform this action."}`, not the envelope. Branch on `message`, `error_code`, `meta.reason`, `data.failed`, not the status alone.
-- **Status nuance (§4, §11):** save refusals are **400** (`INVALID`, `22023`) or **409** (`23505`, `23502`); run refusals with `meta.reason` are **500** (returned by the tool as `refused: true` results); run failures with an `error_code` take their status from it; publish failures are **200** with `data.failed: true`. A five-character database error state sets the status by class: `P0` / `22` → 400, `23` / `40` → 409, `42501` → 403, other → 500.
-- **App scope:** the tool never sends `X-App-Slug`, so every `run` uses app scope `core` for claim checks and data access (§10.1).
-- **Mixed key styles, reproduced as the API uses them:** reads return camelCase (`cfgData`, `fullPath`, `itemType`); saves take and return snake_case (`cfg_data`, `full_path`, `item_type`); `list` args are camelCase (`pageSize`, `slugContains`, `sortModel`, `filterModel`, `fetchType`); `run` args mix (`recordId`, `processSlug` vs `action_slug`, `caller_state`, `dry_run`). When building an update from a read, copy `cfgData` into `data.cfg_data`.
-- **Save failure (§6.4):** **400**, `message` `Validation failed`, `error_code` `INVALID`, `details[]` of `{ path, code, detail, severity, remediation, current?, proposed? }`, all violations together. Other save errors (`details` a free-text string): **409** `23505` `Slug "<slug>" already exists. …` (pick another slug or update the existing id); **400** `22023` slug used by another type / `Slug mismatch …` / `Item type conflict …`; **409** `23502` (`enabled: null` or empty `full_path`); 400 `ID should not be provided for creation. Use PATCH for updates.`; 400 `ID mismatch between URL and body.`
-- **filterModel (§5):** JSON string, `{"items":[{"field","operator","value"}],"logicOperator":"and"|"or","quickFilterValues":[…],"quickFilterLogicOperator":"and"|"or"}` or a bare array of items. Operators: `contains`, `doesNotContain`, `startsWith`, `endsWith`, `equals`, `is`, `=`, `doesNotEqual`, `not`, `!=`, `>`, `>=`, `<`, `<=`, `after`, `onOrAfter`, `before`, `onOrBefore`, `isEmpty`, `isNotEmpty`, `isAnyOf`. Columns are the read keys (`id`, `slug`, `name`, `enabled`, `isDeleted`, `fullPath`, `createdAt`, …); an unknown field is ignored. `quickFilterValues` terms must each appear in `name`, `slug`, `description` or `fullPath`. Example: `"{\"items\":[{\"field\":\"enabled\",\"operator\":\"is\",\"value\":true}]}"`.
+- **Mixed case is the API's own**: write bodies are snake_case (`cfg_data`, `full_path`, `parent_item_id`); `list` / `get` rows are camelCase (`cfgData`, `fullPath`, `parentItemId`, `isDeleted`); the create / update response `data` is snake_case; list paging args are camelCase (`pageSize`, `sortModel`, `filterModel`, `fetchType`, `slugContains`) next to snake_case `include_locked`; `run` mixes `recordId` with `action_slug`, `caller_state`, `version_token`. Copy each as written.
+- **`filterModel` operators** (§5): text `contains`, `doesNotContain`, `equals`, `doesNotEqual`, `startsWith`, `endsWith`, `isEmpty`, `isNotEmpty`; boolean / select `is`, `not`, `isAnyOf`; number `=`, `!=`, `>`, `>=`, `<`, `<=`; date `after`, `before`, `onOrAfter`, `onOrBefore`. Quick-filter values match `name`, `slug`, `description`, `fullPath`.
+- **Errors** (§4): `{ data: null, meta, status, error: true, message, details?, error_code? }`. Request-schema issues: 400 with `details[]` `{ field, message, code }`. Unknown body keys are dropped silently. Not-found messages end in an appended ` not found`.
+- **`${…}` in `derived_writes`** (§6.4): a resolved leaf is always text (a number becomes `"42"`) or `null`; references `record:<attribute>`, `context:<key>`, `env:<slug>`, `settings:<key>`; functions `now()`, `current_user_id()`, `coalesce`, `round`, `lower`, `date_part`, `date_trunc`, `to_char`; casts such as `::numeric`. A block that cannot be evaluated writes `null` and the run does not fail. Examples: `"${now()}"`, `"${record:amount * 2}"`, `"Reviewed by ${context:user_id}"`.
 
 ## Workflows
 
+Every ⚠️ step ends in → Review card (render, then wait). A step boundary is a hard stop: report the result, then a separate yes.
+
 ### Find or read an action
-1. Slug known → `get_by_slug`. Id known → `get`. Otherwise `list` with `search` / `slugContains` / `filterModel`.
-2. Report name, slug, `enabled`, `version`, and the `cfgData` in plain words (Mental model terms). Mention that what runs is the copy from the last process publish.
+1. By name → `list` `search`; by slug → `get_by_slug`; by id → `get`. Show slug, name, `enabled`, `area`, `cfgData` in plain words.
+2. "Which actions does record X offer?" → this tool has no such operation: use `operation_process-engine` `resolve` (P16).
 
-### Build an action (tab-guided, the Portal's order)
-Follow the Portal's action editor (Properties, then the tabs **Behavior · Preconditions · Effects · Tasks**) so no setting is missed: **Create → Behavior → Preconditions → Effects → Tasks**, then **Go live**. Each tab is its own question round (one elicitation form showing every field of the tab with its default), its own validated Review card and its own save (`create` for step 1, `update` for steps 2–5). Never merge two tabs into one card and never skip one: a tab the user doesn't need still gets one line ("No preconditions: keep it that way?") and is saved only if something changed. After each save, report the new version in one line and go straight to the next tab's questions.
+### Build an action (tab-guided, P9)
+One question round, one validated card and one save per tab, in this order; no tab merged or skipped (an unneeded tab gets one confirming line: "Effects: none — skip?"). After each save: STOP, report the saved result, offer the next tab.
+1. **Create.** Ask: domain, slug, name, description, type (default `standard`). **Area (P12):** read the domain (`config-item_domain` `get_by_slug`) and suggest its areas: one → preselected; several → ask (multi-select); none → Unassigned plus a search of published areas (`config-item_functional-area` `list_published`). Never silent; the card always shows it. Send `area` while the live tool's `args.data` lists it; otherwise it is set in the Portal Properties dialog as its own step. Then S1 (`pivotly_check_slug`) → validate as `create` (only if the live tool lists `validate_schema`) → ⚠️ card → `create` with `cfg_data` `{ "type": … }`. → Review card (render, then wait)
+2. **Behavior.** `action_key`, `to_stage`, `stage_attribute`, button look (`variant`, `color`, `icon`, `confirmation_required`, `confirmation_message`), `persist_record`, `override_field_state`, `claims`; `modal` for a modal action. **Key check (P17):** read the domain's rule sets (`config-item_rule-set` `list` / `get_by_slug`), `get_by_slug` each action their `action_selection` rules name, and list any slug with the same `action_key`. Then build the complete `cfg_data` → validate (only if the live `validate_schema_as` enum lists `update`) → ⚠️ card → `update`. → Review card (render, then wait)
+3. **Preconditions.** Ask for each condition in plain words; build both shapes (P6). Pre-test (P11): read up to 5 records at the from-stage (`operation_core-data` `read`), evaluate each condition yourself and show the outcome per record, labelled "Preview by Claude, not the platform"; when the action is already live, also a real `run` with `dry_run: true`. No records → offer a test record (its own write and card). Say that preconditions are not a security boundary (P2). → validate as above → ⚠️ card → `update`. → Review card (render, then wait)
+4. **Effects.** `derived_writes` (attribute → value, `${…}` allowed) and `on_complete`. No derived write sets the attribute `_expands` (P18, T5; see Safety). → validate as above → ⚠️ card → `update`. → Review card (render, then wait)
+5. **Tasks.** For each `script` / `workflow` task, `get_by_slug` its slug (`config-item_script` / `config-item_workflow`); an unknown slug would be skipped silently at run time (P5, O6): show it as "not found" and ask. → validate as above → ⚠️ card → `update`. → Review card (render, then wait)
+6. Offer **Go live**.
 
-1. **Create (step 1).** Ask name, slug (suggest `act-<name>`; a slug the user gives is kept as given), description, **area**, and the domain and process the button belongs to. Read the domain (`config-item_domain` `get_by_slug`) to confirm it is published and to learn its stage values, attributes and `area`.
-   - **Area** (functional area codes, a list): suggest the domain's area(s); one → preselect it and say why; several, or several named by the user → ask which (multi-select: one, several or none); none → default "Unassigned" plus a search over `config-item_functional-area` `list_published`. Only published, active codes. Never assign silently: the card always shows Area, "Unassigned" included. With more than one area, show the combined inherited access and suggest the fewest that fit.
-   - **Sending it:** only if the live tool's `args.data` lists `area` (check the tool listing). Otherwise keep `area` out of the payload, show the Area row as "set in the Portal after create", and after the create set it in the Portal (Properties dialog, Area, Save; through Chrome when available) as its own step with its own yes.
-   - Validate a minimal `create` (`type: standard`, `cfg_data.slug`, `on_complete: [{ "type": "refresh" }]`). Card → `create`.
-2. **Behavior (step 2).** One form, every field with its default: Type (standard), Action key (suggest the slug in snake_case; read the actions every `action_selection` rule of the domain's rule sets names, at every stage, as the publish check does, and check none shares it), To stage (offer the process's stages) and Stage attribute (the primary one), Icon, Variant, Color, Require confirmation + message (`${record:<field>}` allowed), Persist record (true), Override field state (false), Authorization claims (`<object>.<verb>`; check with `admin_roles-permissions` `list_my_claims` whether the user would pass, deny beating `*.*`), On complete (refresh). Card with the button preview → `update`.
-3. **Preconditions (step 3).** Ask: none, or each condition in plain words; write both shapes (`attribute`/`op`/`value` and `left`/`right`); ask logic (all, or an expression), the mode per condition (block / warn / info), its message, and for `warn` whether a note is required. Run the **pre-test** and put its table on the card. Card → `update`.
-4. **Effects (step 4).** Ask which fields the click sets and to what; offer `${now()}` for a time field, `${current_user_id()}` for a "who" field, a literal, `${record:<field>}`. Check each attribute exists in the domain (step 1 read). No derived write sets the attribute `_expands` (P18, T5; Safety). Card → `update`.
-5. **Tasks (step 5).** Ask: none, or each task's type (workflow / script / notification), slug and parameters. Read every slug (`config-item_script` / `config-item_workflow` `get_by_slug`); the card shows found / published or NOT FOUND, and a missing one is saved only if the user confirms. Card → `update`.
-6. Offer **Go live** in one line: the action is on no record until then.
+### Update an action (grouped by tab)
+1. `get_by_slug` (or `get`) → `id`, stored `slug`, `item_type`, the complete `cfgData`. If it holds a `derived_writes` entry with `attribute` `_expands`, name it and follow P18's update clause (never copy it, never drop it silently).
+2. Ask what changes, by tab; one card and one `update` per tab touched. Rebuild the **complete** `cfg_data` from the stored one plus the change. A changed `action_key` → re-run the key check (P17).
+3. Validate (only if the live `validate_schema_as` enum lists `update`) → ⚠️ card with the full `cfg_data` JSON → `update`. → Review card (render, then wait)
+4. Report the new `version`, and that runs still use the old copy until the process is published again (offer Go live step 8).
 
-#### Pre-test (step 3)
-A real trial run uses the **published** copy, so new checks can't be trial-run until the process is published again. The pre-test is a preview:
-- Read up to 5 records of the domain at the from-stage (`operation_core-data` `read`, `filters: { <stage attribute>: <from stage> }`, `limit: 5`); none → read 5 of any stage and say so.
-- Evaluate each condition yourself per record (`left.attribute` vs `right.value`, the op, null rules) and the logic or expression. Table: record (title · key value) · each condition met / not met · result (Runs / Needs a note / Blocked by c1).
-- Label it **"Preview by Claude, not the platform"**. If the action is already live in the published process, also `run` with `dry_run: true` and `operation_process-engine` `validate` (current stage) on one of those records and show the platform's answers beside the preview.
-- No records → "Nothing to pre-test on"; offer to add a test record (`operation_core-data` `write`, its own card).
-
-### Go live (steps 6–10)
-6. **Add to rule set** with `config-item_rule-set` (skill `manage-rule-set`): read the domain's rule set, add the slug to the `output` of the `action_selection` rule for the from-stage (or a new rule), `update` with the complete `cfg_data` after its `validate_schema`. Rule set step card.
-7. **Publish the rule set** with `config-item_rule-set` `publish` (keep its `pub_id` and `version`: no endpoint reads them back). Rule set step card.
-8. **Publish the process** (`publish_process` card, Publish workflow). Confirm the slug is in `component_manifest.actions`. No record at the from-stage → say so on the card and offer to add one.
-9. **Trial run** (read): `run` with `dry_run: true` on a from-stage record, plus `operation_process-engine` `validate` for that stage (the dry run skips validity); trial-run card shows both, no approval needed. A `derived_value_missing` violation → offer the `save` from the Run workflow before step 10.
-10. **Run** (`run` card, Run workflow), then re-read the record.
-
-### Update an action
-1. Read it (`get_by_slug` / `get`) to get `id`, the current `slug` and `cfgData`. A `derived_writes` entry with `attribute` `_expands` → name it; never copy it into `cfg_data` or drop it silently; remove it only when the user asks, on a card that shows its removal (P18, Safety).
-2. Build `data`: current `slug`, `item_type: "action"`, the complete `cfg_data` (stored `cfgData` + the requested changes). Omit `parent_item_id`, `version`, `id`; send other top-level fields only when changing them. A changed `action_key` gets the Behavior key check again (every action the domain's rule sets name, every stage); a clash goes on the card.
-3. Validate, only if the live tool lists `validate_schema` (otherwise go to step 4): `validate_schema` with `validate_schema_as: "update"` and the exact `update` args. Rejected → fix mechanical issues yourself; changes to the user's values: ask first. Validate again; after 3 rounds, stop and report. Passed → step 4.
-4. ⚠️ Preview → Review card showing only what changes, grouped under its Portal tab (Behavior, Preconditions, Effects, Tasks); a precondition change also gets the pre-test table and a task change the target reads (render, then wait). Change requested → back to step 3.
-5. Call `update` with exactly that payload. Check `meta.action` = `update`. Never retry unasked.
-6. Report the new version and that it is not live until the process is published. Offer: **Publish the process**. Stop here.
-
-### Disable an action
-1. Read it for `id`. Explain first that disabling doesn't stop it from publishing or running; the real way out is removing it from the rule sets and publishing the process.
-2. ⚠️ If the user still wants it: Review card for `soft_delete` with only `args.id` (render, then wait).
-3. Call `soft_delete`; report `enabled: false` and the new version.
-
-### Publish the process
-1. Get `processSlug` from the user (this tool can't look up a domain's process). Show what was saved in this conversation (slugs, versions) that will go live. An action of this process known to hold a derived `_expands` → no card; offer that action's update first (P18, Safety).
-2. ⚠️ Review card for `publish_process` with the publish warning line (render, then wait).
-3. Call `publish_process`. Then verify: `data.failed` true → report the failure table row, stop. Otherwise report the version from `message`, `publish_response.status`, the actions in `component_manifest.actions` (confirm the user's action is listed), and any warnings/infos in `issues`. `data.rule_sets` lists the rule sets found, published or not; if the first runs afterwards all return `action_no_longer_valid`, the rule set isn't published (Lifecycle 2b).
-4. Offer: **Run an action** on a record. Stop here.
+### Go live (steps 6–10, P13)
+6. ⚠️ **Add to rule set**: add an action selection rule naming this slug to the domain's rule set with `config-item_rule-set` `update`, following the `manage-rule-set` skill (its validation and card). → Review card (render, then wait). STOP.
+7. ⚠️ **Publish rule set** on its own: `config-item_rule-set` `publish` (P1). → Review card (render, then wait). STOP.
+8. ⚠️ **Publish the process.**
+   1. Find the process slug (ask, or `config-item_process` `list` with `search`). If an action of this process is known to hold a derived `_expands`, show no card (P18) and offer that action's update first.
+   2. Check for a record at the action's from-stage to test on (`operation_core-data` `read`); say on the card whether one exists (P13).
+   3. ⚠️ Card → `publish_process`. → Review card (render, then wait). Then check `data.failed`; on success confirm that `data.rule_sets` lists the rule set from step 7, and that every listed rule set was published on its own (P1, O3). Report the version. STOP.
+9. **Trial run** (reads, no card; P14): `run` with `dry_run: true` on the test record, then `operation_process-engine` `validate` with `stage` = the record's current stage. A passing dry run is not proof: it skips the validity check (O8). Report both. STOP.
+10. ⚠️ **Run** → "Run an action", from step 3.
 
 ### Run an action on a record
-1. Gather `domain`, `action_slug`, and any `caller_state` (the record's own attribute values only, never `_expands` or `_parameters`: P18, Safety), `override_notes`. Find the record with `operation_core-data` `read` (`system: "core"`, `filters` from what the user said, no `select_cols`; a read, no confirmation): take its `id` as `recordId`, its current stage, and its `version_token`. Optionally read the action to describe what it will do, noting the run uses the published copy. If `caller_state` would set the stage attribute or a field a precondition reads, say so before the card: those values decide whether the action is offered and whether its checks pass, and are written unless `persist_record` is `false`.
-2. Unsure which action applies, or the user names one the record may not offer? `operation_process-engine` `resolve` the record and show its `stage` and `actions[]` (`eligible`, `authorized`). The requested action isn't listed → diagnose with the `action_no_longer_valid` row before any run.
-3. Check validity (read): `operation_process-engine` `validate` with `stage` = the current stage. Offer a dry run too: "Try it as a dry run first? Nothing is written." On yes → `run` with the same args plus `dry_run: true`; report the merged state (stage, derived writes) or the refusal and its next action, **and** the `validate` result beside it. A dry-run pass with validate violations means the real run will be refused `validity_gate_blocked`: say so plainly. `derived_value_missing` → ⚠️ offer `operation_process-engine` `save` (`caller_state: {}`, fresh `version_token`; its own card naming the derived values it will store), then `validate` again; a deferred (workflow / script) value isn't written by save → say so. A pass proves neither validity nor a current `version_token`.
-4. ⚠️ Real run: the action is known to hold a derived `_expands` → no real-run card; offer its update and a new process publish first, a dry run stays available (P18, Safety). Otherwise, just before it, re-read the record if time has passed (or after a save) so `version_token` is fresh (on a last-writer-wins domain a stale token is not refused, so a fresh read is the only protection against overwriting newer changes). Review card with the exact args and `dry_run` absent or `false`, the current stage → target stage, the `validate` result ("valid" or the violations), the run warning line (render, then wait).
-5. Call `run` once. Report `message` (the action actually run). `data` is `{}`: re-read the record with `operation_core-data` `read` (same filter or its `id`) and show the new stage. On refusal use the run table; never retry unasked.
+1. Gather `domain`, `recordId`, `action_slug`, and any unsaved values for `caller_state`: the record's own attribute values only (P18). Run-as or rule-skipping requests → refuse (Safety).
+2. `operation_process-engine` `resolve` the record → `stage`, `actions[]`. If the action is not listed, diagnose (P16) before going on.
+3. **Validity (P14):** `operation_process-engine` `validate` with `stage` = the record's current stage (a read). Violations go on the card. `derived_value_missing` → offer `operation_process-engine` `save` with `caller_state` `{}` (its own ⚠️ card, a write) to store pending derived values, or the values in this run's `caller_state`; a value from a workflow or script source is deferred and not written by save: say so. Optionally a `run` with `dry_run: true` (a read; it skips validity).
+4. Real run: re-read the record (`operation_process-engine` `resolve`) just before the card, for current values and `record.version_token` (P4: the token does not protect last-writer-wins fields). If the action is known to hold a derived `_expands` in the current publication, show no real-run card (P18). ⚠️ Card (P3 line when it applies) → `run` with exactly those `args`. → Review card (render, then wait)
+5. Verify: a real run returns no outcome; `resolve` the record again and report its stage and the changed values.
+
+### Diagnose `action_no_longer_valid` (P16; reads only, in order)
+1. `get_by_slug` the requested slug → 404: unknown or misspelled; offer close matches (`list` `search`).
+2. `operation_process-engine` `resolve` the record → its `stage` and `actions[]` (the offered actions that exist in the publication): show them. The action not listed → not offered at this stage, or not in the publication.
+3. `actions[]` empty on every record, or right after a first publish → the rule set isn't published (P1).
+Say which case it is; never guess.
+
+### Delete an action permanently
+1. `get_by_slug` → `id`, name. Check whether rule sets still name it: the next process publish fails while one does (§8.7); suggest removing it from the rules first. To stop an action without deleting it, remove it from the action selection rules and publish the process; `enabled: false` does not stop runs (§14.2).
+2. ⚠️⚠️ Card (`ti-trash`, "Delete permanently ↗", warning line) → `soft_delete` with `args.id` and `confirm_irreversible: true`. → Review card (render, then wait)
+3. Verify: `get_by_slug` → 404. Remind that the live process keeps its copy until the next publish.
 
 ## User phrasing → call
 
 | User says | Call |
 |---|---|
-| "show me act-approve", "what does the approve button do" | `get_by_slug` `{ slug }` |
-| "which actions do we have", "find actions about approval" | `list` `{ search: "approv" }` |
-| "show only enabled actions" | `list` `{ filterModel: "{\"items\":[{\"field\":\"enabled\",\"operator\":\"is\",\"value\":true}]}" }` |
-| "create an action named X", "add an Approve button that moves requests to approved" | Build workflow (Create → Behavior → Preconditions → Effects → Tasks → Go live), `to_stage: "approved"` in Behavior |
-| "put it in the HR area", "which area is this action in" | Area: Build step 1 (create), or the Portal Properties dialog while the tool has no `area` |
-| "make it live", "show the button on records" | Go live workflow (rule set, publish rule set, publish process, trial run, run) |
-| "only finance may approve" | `cfg_data.claims` (ask for the exact `<object>.<verb>`) |
-| "block approval above 10,000" | precondition `op: "lte"`, both shapes, `mode: "block"` |
-| "warn but allow with a note" | precondition `mode: "warn"`, `require_override_note: true` |
-| "is this valid?", "check this before saving" | `validate_schema` with `validate_schema_as: "create"` / `"update"` |
-| "change the color to success" | Update workflow, `cfg_data.color: "success"` |
-| "make it live", "publish the request process" | Publish workflow, `publish_process` `{ processSlug }` |
-| "why is my change not showing" | Explain publish copy; offer Publish workflow |
-| "try approving this record without saving" | `run` with `dry_run: true` |
-| "which actions can I run on this record?" | `operation_process-engine` `resolve` → `actions[]` (`eligible`, `authorized`) |
-| "why can't I run approve on this record", `action_no_longer_valid` | Diagnosis in the run table (`get_by_slug`, then `resolve`) |
-| "will the real run pass?", "the dry run passed but the run failed" | `operation_process-engine` `validate` (current stage); `derived_value_missing` → offer `save` |
-| "find the request from ACME", "what stage is it in" | `operation_core-data` `read` with `filters` |
-| "approve record 3c2b…" | Run workflow (dry run offered, then card) |
-| "run approve as user X", "do it on someone's behalf" | P18 refusal (Safety): no card, no call; runs act as the signed-in user; a run as another user is made in the Pivotly Portal or by an administrator |
-| "run it but skip the rules", "bypass the transaction policy" | P18 refusal (Safety): no card, no call; rule sets always apply; a policy override is made in the Pivotly Portal or by an administrator |
-| "disable / delete that action" | Disable workflow (explain the limits first) |
+| "show me the approve action", "what does submit do" | `get_by_slug` |
+| "which actions do we have", "find actions about review" | `list` `search` |
+| "add an Approve button to service requests" | Build (tab-guided), from Create |
+| "make Submit move the request to review" | Update, Behavior tab (`to_stage`) |
+| "only managers may approve over 10000" | Preconditions tab and `claims`, plus the P2 note (rule set too) |
+| "is this valid?", "check before saving" | `validate_schema` with `validate_schema_as: "create"` |
+| "publish the process", "make the button show up" | Go live steps 6–8 |
+| "dry-run submit on this record" | `run` `dry_run: true` (+ `operation_process-engine` `validate`) |
+| "run approve on this record" | Run workflow |
+| "why is the Approve button missing", `action_no_longer_valid` | Diagnose (P16) |
+| "run approve as user X", "run it but skip the rules" | Refuse, no card, no call (P18) |
+| "turn this action off" | Remove from the rules and publish (§14.2); `enabled` alone does nothing |
+| "delete the old reject action for good" | Delete workflow, `soft_delete` + `confirm_irreversible` |
 
 ## Pitfalls
 
-- **Preconditions in the save shape only never pass at run time** (§6.3, §14). Always include `left` / `right`.
-- **Saved ≠ live.** Runs use the copy made at the last process publish (§1, §14).
-- **`soft_delete` doesn't delete or stop anything** (§8.7). `enabled` isn't honoured by publish or run.
-- **`update` with an unknown id creates** a new action (§8.6). Always take `id` from a read.
-- **`update` replaces `cfg_data` whole.** Missing keys are lost.
-- **`parentItemId` reads back `null`** even when stored; never send `parent_item_id: null` (400).
-- **A failed publish-time check can leave the domain with no live process** (`PUBLISH_FAILED`, §9.1).
-- **Status codes:** publish failures are HTTP 200 (`data.failed: true`); run refusals with `meta.reason` are 500, returned as `refused: true` results, not errors; save refusals are 400 / 409; `persist_failed` and `regression_cleanup_failed` are 400 (`P0001`).
-- **`action_no_longer_valid` usually means "not offered at this stage"**, not "not published"; an unknown slug looks the same. Diagnose (`get_by_slug`, then `resolve`); never guess.
-- **A dry run skips the validity check.** It passed while the real run was refused `validity_gate_blocked` / `derived_value_missing` (observed 2026-11-05). Check with `operation_process-engine` `validate`; resolve / render `validity` never shows `derived_value_missing`.
-- **`DUPLICATE_ACTION_KEY` doesn't name the actions.** Find the pair by reading every action the domain's rule sets name.
-- **A dry run skips the `version_token` check**; a real run can still fail with `persist_failed`, but only for first-writer-wins attributes: on a last-writer-wins domain a stale or foreign token is accepted and the write overwrites newer changes (observed).
-- **`caller_state` comes before visibility and preconditions.** A caller-supplied stage made an action run on a record whose stored stage doesn't offer it, and a caller-supplied value passed a `block` check, also with `persist_record: false` (observed). Neither the rule set nor preconditions is a security boundary; real limits need domain rules.
-- **A rule set has its own publish.** Saved but unpublished, it is listed by `publish_process`, the publish succeeds, and no action is offered (`action_no_longer_valid`) until it is published (`config-item_rule-set` `publish`) and the process published again (observed).
-- **`info` precondition results aren't returned on success**, and a refusal lists every precondition's message, met or not: show only `met: false` ones.
-- **`precondition_logic: any` behaves like `all`** at run time.
-- **Some rule conditions can be dropped silently at publish** (§9.1); publish success doesn't prove every rule condition is active.
-- **`modal` / `custom` with `to_stage`, `derived_writes` or `tasks`:** the save and the publish succeed silently (no warning, no info item, observed); the fields are ignored. Non-array `derived_writes` / `tasks` on these types fail the publish.
-- **`${now}` is not a token**; use `${now()}`. Unknown tokens resolve to null silently.
-- **A task with an unknown slug is skipped silently**; the run still succeeds.
-- **Run app scope is always `core`:** the tool never sends `X-App-Slug`, so claims and data access are evaluated for app `core` (§10.1), whatever app the user works in.
-- **Record reads:** `operation_core-data` `read` with a `select_cols` naming `core_record_id` is refused (`READ_COL_NOT_AUTHORIZED`); omit `select_cols`.
-- **The column-filter endpoint (§8.1) is not in the tool;** use `list` with `filterModel` `equals`.
-- **Platform message vs field name:** the duplicate-slug message says `Provide _parameters.id …`; the tool field is `args.parameters.id`.
+- **Edits reach runs only after a process publish** (§14.1); `enabled` is not read by runs or publish (§14.2).
+- **Rule set publish (P1, O3):** a saved but unpublished rule set is listed by `publish_process`, the publish succeeds, and every run returns `action_no_longer_valid`.
+- **Preconditions need `left` to run** (§6.3, §14.12): an entry saved with `attribute` alone is never met; a `block` one refuses every run.
+- **`caller_state` order (P2, O1):** laid over before visibility and preconditions; not a security boundary.
+- **Dry run skips validity (P14, O8):** check with `operation_process-engine` `validate`; resolve / render `validity` never holds `derived_value_missing`, so never use it for this.
+- **Version token (P4, O2):** protects first-writer-wins attributes only; on last-writer-wins a stale token is accepted, so re-read before a real run.
+- **`info` results** are not returned on success (P7, O7); a real run returns no outcome (§14.3).
+- **Silent modal / custom (P8, O4):** execution fields save and publish without a warning and are ignored at run time.
+- **Publish failures answer 200** (§14.8): check `data.failed`; after `Publish-time validation failed…` the domain has no published process.
+- **`precondition_logic: "any"` behaves like `all`** (§14.5).
+- **`soft_delete` is a permanent delete** despite its name; the delete endpoint ignores the path's item type (§8.7, §14.10).
+- **An `update` with an unknown id creates an item** (§8.6, §14.9).
+- **The run's save never carries the app** (§14.6): data access for the save counts only platform roles; attributes you may not write are dropped silently; write access only through app roles → `persist_failed`.
+- **Not idempotent:** a stage-changing action run twice may be refused the second time.
 
-## Not documented (gaps)
+## Gaps (not covered by this tool)
 
-- No `outputSchema` or `annotations` in the tool listing: result shapes come from the platform reference (raw API response) and side effects are classified from it.
-- Whether `validate_schema` covers every platform save rule (§6.4) and the exact text of its pass result beyond `validation: passed`.
-- This tool only publishes a process (`publish_process`); creating and editing processes belong to the process tooling, and rule sets to `config-item_rule-set` (skill `manage-rule-set`). No tool creates roles or permissions.
-- The action reference doc has no `area` field, so `config-item_action` rejects `data.area` (`Unrecognized key`) although the Portal's Properties dialog sets it and actions store it; set it in the Portal until the doc and tool add it.
-- No operation looks up a domain's process slug (the user supplies it). This tool has no operation that lists the actions available on a record: `operation_process-engine` `resolve` lists them (`actions[]`, P16). Record ids, stages and `version_token` come from `operation_core-data` `read`.
+- No operation lists the actions on a record: use `operation_process-engine` `resolve` (P16); never use dry runs to find them.
+- No tool here manages roles or permissions (`claims`, `action.*`, `process.*`); an administrator assigns them.
+- The `list` operation is the paged list (§8.4); the column-filter list (§8.1) is not offered.
+- `validate_schema` checks `create` only in the published listing; `update` saves are checked only when they run (`INVALID`).
+- The shape of the action selection rule (step 6) is not part of this skill: follow `manage-rule-set`.
+- No output schema is published; result fields are those above.
