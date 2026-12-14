@@ -2,11 +2,11 @@
 
 Tailored from the Design Pipeline's Functional Design. The business-facing specification of **what the app
 does** and **how a user uses it** — plain language, no schema or code. Derived from the Technical Design;
-paired with the Functional Walkthrough.
+a Functional Walkthrough, when one is written (an optional snapshot, D-229), is derived from it.
 
 **How to use:** substitute `<App>`. Write for an end user / stakeholder. Translate the platform vocabulary
 once, here, and use the plain terms throughout: **records = domains · the dropdown choices = picklists ·
-the lists & reports = data_views**. Carry the **same worked example** the walkthroughs use.
+the lists & reports = data_views**. Carry the **same worked example** the Scenario Walkthrough uses.
 
 **Counter-check (gates approval alongside the TD):** the capability list in §5 **must equal** the TD's
 pages/actions — this equality is the FD↔TD check. If the FD claims a capability the TD has no page/action
@@ -24,7 +24,7 @@ The app in a short paragraph and the concrete value it delivers (time saved, err
 gained).
 
 ## 3. A worked example (used throughout)
-Introduce the one running example the walkthroughs use, so every later section can refer back to it.
+Introduce the one running example the Scenario Walkthrough uses, so every later section can refer back to it.
 
 ## 4. Concepts & vocabulary
 Define the handful of terms a user needs — and map each to its platform notion **once**: a *record* is a
@@ -60,7 +60,7 @@ LLD-1 §9 (F40). Settled with the user at the design gate.
 | <for example "Delivery team"> | <the pages they open, each detail page beside the page that opens it ("Orders, and from it Order detail"), the forms they open (new, edit or both) and the actions they use, in plain words> | <role name> |
 
 <only when the app's pages start runs:> *The app roles also hold access grants on the app's scripts, workflows,
-prompts and reports, the tasks of its process actions and the script sources of its reports, so the people in
+prompts and reports and the script sources of its reports, so the people in
 them can start those runs: a run is checked again when it is queued, where a grant counts from any of their
 roles (F40).*
 

@@ -1,6 +1,6 @@
 # Skeleton — Native App Intake Record (index.html mode, and a saved app without a design set or source)
 
-Index.html mode uses the user's `index.html` as is and writes none of the 14 design documents. This one short
+Index.html mode uses the user's `index.html` as is and writes none of the 11 design documents. This one short
 record holds what those documents would otherwise hold for this app: the choices made at intake, what the file
 was checked for, the Phase-0 plan, the folder the file was uploaded into, the manifests composed from it and
 the acceptance run's results. It is also the record of any saved app that has no design set or source (a

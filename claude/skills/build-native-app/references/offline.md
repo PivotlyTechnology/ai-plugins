@@ -13,8 +13,10 @@ F44 point 1, in full:
 
 1. **The Portal's copies.** In a production Portal build, the Portal's service worker keeps, from visits made
    while it controlled the Portal page, the Portal's route, the app and page resolve answers and the app's entry
-   file, and serves them when the network fails or takes over 6 seconds (§3.7). It matches `/api/v3/`
-   literally, so a deployment whose API base path is not `/api` gets no offline copies (§3.7).
+   file, and serves them when the network fails or takes over 6 seconds (§3.7). It matches the
+   `/api/v3/native-apps/` segment anywhere in the request path, which the Portal always sends after its
+   configured API URL, so these copies are kept on any deployment, and it matches page loads of the Portal's
+   `/applications/{app_slug}…` route separately (§3.7).
 2. **Reopening offline.** An app opened online so on a browser therefore reopens offline, with the claims and
    pages of that earlier visit, while the Portal still hands it a token. The bridge then reports `offline`, a
    snapshot taken at each reply (§3.6), and the layout shows the Offline indicator (P5); in
@@ -33,7 +35,7 @@ F44 point 1, in full:
 6. **No identity.** The bridge carries no user identity (§3.6, §6.2).
 7. **`offline: true`.** An app published with `offline: true` has its Portal pages saved for offline use when it
    is opened, and `offlinePageStatus()` (`src/pivotly/bridge.js`) reports that save: `off`, `saving`, `saved`,
-   `failed` or `unavailable` (§6.2), `null` when nothing was reported. `offline` is a key of the app manifest (`app.md` §6.2, §6.8), set as
+   `failed` or `unavailable` (§6.2), `null` when nothing was reported. `offline` is a key of the app manifest (`app.md` §6.2, §9.1), set as
    "The app manifest's `offline`" below says (D-95).
 
 ## The three levels
@@ -81,7 +83,7 @@ F44 point 2 and D-95:
   edits, `false` for online-only. In index.html mode it follows the "Offline level" line of the intake record's
   "1. App", set at the Step 3 checks or by the question about a live `offline: true`; online-only when it has
   none (F26, F44).
-- Publish copies it and the Portal reads it from the published app (`app.md` §6.8; absent or `null` is published
+- Publish copies it and the Portal reads it from the published app (`app.md` §9.1; absent or `null` is published
   as `false`, `app.md` §6.2), so a change of `offline` alone is a manifests-only amend with a republish and no
   rebuild (F44).
 - A live `offline: true` that the design does not record (set outside this skill) is shown with what it does
@@ -106,7 +108,7 @@ F44 point 4 (D-86, D-94):
 | Where | IndexedDB, in a database named with `appDbName(name)` from `src/pivotly/storage.js` (`pivotly.app.<app_slug>.<name>`); never `localStorage` for records, never the Cache API (P12). The scaffold ships `appDbName()` and no other offline helper: the rest is page code written to these rules. |
 | What | only data a page already reads, through the same calls and access, within F20's bounded reads; rows of a domain in `multi_tenant_domains` keep their tenant |
 | When saved | each kept set records when it was saved, and a page showing kept data says "Saved <time>" |
-| The owner | the user id from `/v3/me` (§10.16, `useMe()`), recorded while online (`/v3/me` is not kept offline, §3.7); opening the app online as another user deletes this app's kept data first |
+| The owner | the user id from `/v3/me` (§10.19, `useMe()`), recorded while online (`/v3/me` is not kept offline, §3.7); opening the app online as another user deletes this app's kept data first |
 | Never | the token |
 
 ## Offline edits
@@ -124,7 +126,7 @@ F44 point 5, in full:
 4. **Updates and deletes.** Before one is sent, the record is read and its `version_token` compared; a different
    one is a conflict the user settles (keep mine, keep theirs, edit), never sent unasked.
 5. **Sending.** Entries are sent only online, with a fresh token (§6.4), after a live check of the permission
-   (`checkMyPermission`, §10.17), one at a time in order; a failure stays queued with its message.
+   (`checkMyPermission`, §10.20), one at a time in order; a failure stays queued with its message.
 6. **What the user sees.** The layout shows the count of unsent edits; an entry of another owner is never sent or
    shown.
 7. **Never queued.** Process-engine actions, uploads, report runs and workflow, script or prompt starts.
@@ -133,7 +135,7 @@ F44 point 5, in full:
 ## What an app never does, and what `verify` fails
 
 F44 point 6 and P12. The frame shares the Portal's origin and storage: a worker registered from the app's frame
-would replace the Portal's, and the Portal's worker deletes caches it does not know when it updates (§6.3).
+would replace the Portal's, and the Portal's worker deletes caches it does not know when it updates (§3.7, §6.3).
 
 | An app never | `verify` |
 |---|---|

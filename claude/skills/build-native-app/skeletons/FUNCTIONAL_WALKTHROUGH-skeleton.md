@@ -1,5 +1,11 @@
 # Skeleton — Native App Functional Walkthrough (business twin)
 
+An **optional snapshot** (D-229): written only when the user chose it (F10), after the design approval, into
+`<docset>/snapshots/`, never part of the design set or the app kit. Its first line is "Snapshot of the design
+approved on <YYYY-MM-DD>. Not part of the app kit and not updated when the app changes." (for one asked for
+later: "Snapshot of the design as of <YYYY-MM-DD>. Not part of the app kit and not updated when the app
+changes.").
+
 The plain-language twin of the Scenario Walkthrough — the **same run, same records, same numbers**, told
 for a non-technical reader. No databases, endpoints, JSON, or code. Derived from the Functional Design.
 

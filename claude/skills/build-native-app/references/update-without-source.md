@@ -13,7 +13,7 @@ A change that needs no new file (a manifests-only change, F19; a package fix, D-
 
 ## First steps
 
-1. Read the live app and page manifests through `manage-app` / `manage-app-page` (F28).
+1. Read the live app and page manifests through `manage-app` / `manage-app-page` (F28); a `system` other than `core` is raised first as F19 says (`amend.md`, "Restore first, then ask for the changes", D-247).
 2. Every change here works from an intake record (D-41), taken in this order:
    1. the working folder's own `00_INTAKE_RECORD.md`, when its last "Version folder" line names the saved `runtime_package.path` (D-41, D-81);
    2. else a record kit in the live (or, not live yet, the saved) `runtime_package.path` folder (its listing shows `<app_slug>-kit.zip`), downloaded, verified against that folder id and unpacked as `upload.md`, "The app kit" says, the record and `manifests/` taken from it: after `unpack`, move `<dir>/00_INTAKE_RECORD.md` and `<dir>/manifests/` to the working folder's root (never over newer files there), since `pack-record` reads both from there. A full kit there (`KIT OK`) means the app has a design set: `amend.md` instead (D-91);
@@ -34,3 +34,5 @@ The live entry file is read on every load, so a new file always goes into a new 
 4. **Rebuild after a full analysis of the compiled code.** As path 3, plus the code analysed for logic (validation rules, calculations, defaults, the calls it makes and when). Before starting, warn: the code is compiled and usually minified, so the analysis is best effort and may misread or miss logic; a large file may not be fully readable, and the skill says which parts it analysed; the result may still differ from the old app; it is a full build (design set, preview, Phase 0, upload, publish); path 2 avoids these risks if the source exists. Then ask a separate yes; then, in the design set, list every recovered rule and behaviour, each marked as seen in the running app, read from the code, or not determined, for the user to confirm or correct; nothing undetermined is assumed. Compare the preview with the live app before asking for its approval. The app becomes `react_vite`.
 
 Every rebuild (paths 2–4) builds every complete environment into its new `v<N>/` (P17, `baked-values.md`, "Environments"); an app with no env files gets them then, written from LLD-2; its environments are settled by the Step 3 environment message as at an amend (P17 points 5, 13), never asked at Step 4. After a rebuild (paths 2–4), later changes follow `amend.md` (F19), and its full kit replaces the record kit (F16).
+
+A change that moves the app to another folder ends with the completion checklist's next revision uploaded into that folder, `--folder-id` that folder, when the app has a checklist (`checklist.md`, "Uploading it"; F45 point 3, D-200).

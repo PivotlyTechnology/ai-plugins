@@ -115,6 +115,7 @@ Each page gets `pageSlug`, `params`, `navigate(page_slug, params)` and `back()` 
   | `logo` | `null`, or a logo file the user gives, embedded as a `data:image/…` URI, never a link |
   | `icons` | `page_slug` → a name `src/pivotly/icons.jsx` offers |
   | `user` | `true` by default: the signed-in user's name, from `useMe()`, at the foot of the menu; `false` hides it |
+  | `signOut` | `false` by default; `true` only when the design gate recorded a Sign out control (D-128): a **Sign out** button at the foot of the menu, under the user's name, in both layouts and on a phone, which asks "Sign out of Pivotly?" in a `ConfirmDialog` before it calls `signOutOfPortal()` (D-133) |
 
   Any other layout wish (a user block, data in the menu, another arrangement) is recorded as a gap in the open items, and handoff mode is offered, in exactly this sentence:
 
@@ -144,12 +145,12 @@ render walk fails when the page is off screen or covered, at the browser's defau
 
 1. **Declared** in `surface.json` `shell.reads` as `{ "kind": "domain" | "view", "slug": …, "claim": … }` and in the app's `runtime_services.data` (F17).
 2. **Read** only in `src/shell/`, through `useShellDomainList` / `useShellView` (`src/pivotly/shellData.js`), the slug written as a string literal.
-3. **The access check:** a shell read runs only when the app resolve's `data_access` entry for its source allows reading (a domain in `multi_tenant_domains` skips that test, since resolve counts no tenant role: its read decides, F20) and the claim it declares, if any, is held (`app.md` §6.4, §10.1); otherwise the hook's `allowed` is false and the layout hides what it would show.
-4. **The view's claim:** a view's entry always reads true, so a view read declares a claim, `<app_slug>.<name>`, listed in the app's `security.claims` (running the view still needs `data_view.execute` and Read on the view, §10.22, F40).
-5. **Published before the app:** each shell domain is published in Phase 0 (F14); an unpublished one fails the app resolve for every user (500 `DATA_SOURCE_UNRESOLVED`, `app.md` §10.1).
+3. **The access check:** a shell read runs only when the app resolve's `data_access` entry for its source allows reading (a domain in `multi_tenant_domains` skips that test, since resolve counts no tenant role: its read decides, F20) and the claim it declares, if any, is held (`app.md` §6.6, §10.2); otherwise the hook's `allowed` is false and the layout hides what it would show.
+4. **The view's claim:** a view's entry always reads true, so a view read declares a claim, `<app_slug>.<name>`, listed in the app's `security.claims` (running the view still needs Read on the view, §10.25, F40).
+5. **Published before the app:** each shell domain is published in Phase 0 (F14); an unpublished one fails the app resolve for every user (500 `DATA_SOURCE_UNRESOLVED`, `app.md` §10.2).
 6. **The preview:** `preview.js`'s `shell` part (`claims`, and one `data_access` entry per shell read) and sample rows for each (F13).
 
-The signed-in user (`useMe()`, P8; no claim needed, §10.16) is not a shell read.
+The signed-in user (`useMe()`, P8; no claim needed, §10.19) is not a shell read.
 
 **Recorded and explained.** The Technical Design's §4 records the layout (F10): in generate mode the `shell.json`
 settings; in the other build modes each element of the design's layout and where it is built, and every shell
@@ -476,7 +477,7 @@ python3 scripts/check_surface.py src/pivotly/surface.json manifests/app.json man
 
 - the shell domains to publish before the app (F29);
 - a `<page_slug>.view` missing from the app's `security.claims`, and a form code missing from it;
-- the permission catalog: an app gate (`app.resolve`, `app.access`, `app.view`), app claim, page claim or action claim missing from `security.permission_codes`, and a wildcard, the generic `page.view` or an authoring code (`app.create`, `app.edit`, `app.delete`, `app.list`, `app.publish`) found in `security.permission_codes`, never in `security.claims`.
+- the permission catalog: the app gate (`app.access`, D-252), app claim, page claim or action claim missing from `security.permission_codes`, and a wildcard, the generic `page.view` or an authoring code (`app.create`, `app.edit`, `app.delete`, `app.list`, `app.publish`) found in `security.permission_codes`, never in `security.claims`.
 
 These are only warnings, but F17 requires both lists complete: fix them before the save. The codes of the calls the
 pages make are checked against the design, not by the script.

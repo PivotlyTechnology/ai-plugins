@@ -6,21 +6,20 @@ run** through the app's real pages and records, replacing the pipeline's databas
 the Step-10 acceptance run reproduces exactly this scenario against the *published* app.
 
 **How to use:** substitute `<App>`. Use the **same worked example** the Technical Design carries in its §8
-and that the Functional Walkthrough re-tells in plain language — same user, same records, same numbers.
+and that the Functional Walkthrough re-tells in plain language when one is written (an optional snapshot, D-229) — same user, same records, same numbers.
 State facts once and **reference** the owning doc (endpoint shapes → LLD-3; runtime behaviour → LLD-2;
 slugs/claims → LLD-0), do not restate them. Every value is **real** (actual slugs, ids, field values),
 not placeholder prose.
 
-**Counter-check:** the Functional Walkthrough must agree with this on every number; the Testing Strategy's
-acceptance run reproduces this ledger; any divergence at Step-10 is a defect.
+**Counter-check:** the Testing Strategy's acceptance run reproduces this ledger (a Functional Walkthrough
+snapshot, when one is written, is made to agree with it); any divergence at Step-10 is a defect.
 
 ---
 
 # Pivotly <App> — Scenario Walkthrough
 
 ## About this document
-One paragraph: what run this traces, why it is the oracle, and the pointer to the Functional Walkthrough
-(business twin) and the Testing Strategy (which reproduces it). In a port (F43), the scenarios of
+One paragraph: what run this traces, why it is the oracle, and the pointer to the Testing Strategy (which reproduces it). In a port (F43), the scenarios of
 `00_SOURCE_ANALYSIS.md` §11 are walked here too, each step citing its check id (C<n>).
 
 ## 1. The setup — cast & inputs

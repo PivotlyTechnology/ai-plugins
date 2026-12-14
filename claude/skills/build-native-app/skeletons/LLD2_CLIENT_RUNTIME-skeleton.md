@@ -41,7 +41,7 @@ mutable store). Reference the freshness windows in LLD-0 C10.
 ## 4. Pagination
 `coreDataRead` lists paginate (`limit`/`offset`, `hasMore`, a total only when counted). A data view returns
 every row unless it is read in pages (`executeView` / `useView` `limit` 1–1000, `offset`, `countMode`;
-native-apps §10.22, §5.2); a whole view over the deployment's limit is refused (`DATA_VIEW_TOO_MANY_ROWS`), so a
+native-apps §10.25, §5); a whole view over the deployment's limit is refused (`DATA_VIEW_TOO_MANY_ROWS`), so a
 view that backs a list pages. State the default page size (C10).
 
 ## 5. Dynamic picklists
@@ -54,6 +54,12 @@ The handshake sequence (`PIVOTLY_APP_READY` → `PIVOTLY_APP_CONFIG` with `authT
 `PIVOTLY_REFRESH_AUTH_TOKEN` → `PIVOTLY_AUTH_TOKEN_UPDATED` with `token`); source+origin validation of host
 messages; **401 retried exactly once** then a reauth state; config-error surfaced when the API base is
 missing. Cite LLD-0 C5.
+
+**Sign out** (D-128): "none" (the default: the user signs out with the Portal's own control), or the design
+gate's Sign out control: where it is (in generate mode, the default layout's place: the foot of the menu,
+under the user's name, asking "Sign out of Pivotly?" first, D-133), that it calls `signOutOfPortal()` (`"signOut": true` in
+`src/pivotly/shell.json`), and that it clears the Portal's sign-in in every tab of this browser but does not end
+the identity-provider session, so on a shared device the Portal's own Sign out is the one to use.
 
 ## 6a. Baked values
 One table per environment (D-114, D-115), the home one first (marked **home**: `pivotly_server_info`

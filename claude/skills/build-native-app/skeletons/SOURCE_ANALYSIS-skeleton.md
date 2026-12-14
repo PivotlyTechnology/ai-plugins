@@ -37,6 +37,11 @@ choice** (§8).
 |---|---|---|---|---|---|---|
 | 1 | <src/data/index.js · fetchDomainRecords> | POST /v3/core-data-read | <domain, limit …> | domain · `<slug>` | published / missing / disabled | `coreDataRead` |
 
+Calls outside the runtime surface are rows too (a route `endpoints.md` lists under "Must not call", another host):
+their helper is "none" and §7 gives the port default of `port.md`, "A source call outside the runtime surface".
+A Portal storage key the source writes is a §4 row ("dropped", P12) and a §7 row with that port default; a
+write of `logout-trigger` is replaced by `signOutOfPortal()` only when the design gate records a Sign out control.
+
 ## 4. Browser storage
 | Key, database or store | Written by | Read by | What it holds | After the port |
 |---|---|---|---|---|

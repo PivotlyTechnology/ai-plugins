@@ -1,13 +1,16 @@
 # Skeletons — native-app presentation slide outlines
 
 Mirrored from the Pivotly Design Pipeline's presentation skeletons and **tailored to a native app**.
-Two decks. Substitute `<App>`. Keep **one worked example** (the tailored Scenario / Functional
-Walkthrough run) running through the deck, put **speaker notes on every slide**, and give **every slide a
+Two decks. Substitute `<App>`. Keep **one worked example** (the tailored Scenario Walkthrough
+run) running through the deck, put **speaker notes on every slide**, and give **every slide a
 visual element**.
 
-**Both decks are part of the Step-4 14-document set (items 03 and 06)** — generated at the gate together
-with the other documents, then presented for approval. Both are required, and neither is produced at the
-end.
+**Both decks are optional snapshots (D-229)**, never part of the design set or the app kit: the user chooses
+them at the start of Step 4 (F10), and each chosen one is written after the design approval, from the
+approved set, into `<docset>/snapshots/`. The title slide carries the snapshot line: "Snapshot of the design
+approved on <YYYY-MM-DD>. Not part of the app kit and not updated when the app changes." (for one asked for
+later: "Snapshot of the design as of <YYYY-MM-DD>. Not part of the app kit and not updated when the app
+changes.").
 
 ## Format and build (F12, D-09)
 
@@ -18,11 +21,8 @@ end.
 2. **Markdown deck only after .pptx fails here:** try the .pptx build on this host first and show that it
    fails; never assume it from the host's name. Then write `03_….md` / `06_….md`: one slide per section,
    separated by `---`, each with its visual (a diagram or table) and its speaker notes.
-3. **A Markdown deck needs the user's yes:** log a `confirm` item for it, tell the user what was tried for
-   .pptx and why it failed, and ask whether they accept the Markdown deck; the gate cannot pass until they
-   do (F12, `references/design-gate.md`). If no file can be written at all, stop: the gate cannot pass.
-
-`check_docset.py` accepts either form, exactly one per deck.
+3. **Say it in the delivery message:** for a Markdown deck, say what was tried for .pptx and why it
+   failed (F12, `references/design-gate.md`); it gates nothing. If no file can be written at all, say so and go on.
 
 ---
 

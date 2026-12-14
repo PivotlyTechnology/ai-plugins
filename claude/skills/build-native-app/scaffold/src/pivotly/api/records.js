@@ -16,15 +16,33 @@ function addTenant(p) {
 
 const sampleRows = (key) => PREVIEW.rows[key] || PREVIEW.rows.default || [];
 
-// Preview: the sample rows filtered and sorted as the read would (equality, a list of values, a `like`
-// with * and ? wildcards; sort_col / sort_dir), so searches and label lookups behave as they will live.
-const likeTest = (pattern) => new RegExp('^' + String(pattern).replaceAll(/[.+^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*').replaceAll('?', '.') + '$', 'i');
+// Preview: the sample rows filtered and sorted as the read would (§10.4: text compared ignoring case; null for
+// empty, a list of values, held by a list attribute when it holds one of them, a `like` pattern, and a text value
+// holding * or ? as a pattern; sort_col / sort_dir), so searches and label lookups behave as they will live.
+const escapeRe = (c) => c.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// `*` or `%` any run of characters, `?` or `_` one, a backslash makes the next character literal; case ignored.
+// shortcut: live, `\*` and `\?` match a literal `%` and `_` (native-apps reference §5); the preview keeps them literal.
+function likeTest(pattern) {
+  const s = String(pattern);
+  let re = '';
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '\\' && i + 1 < s.length) re += escapeRe(s[++i]);
+    else if (c === '*' || c === '%') re += '[\\s\\S]*';
+    else if (c === '?' || c === '_') re += '[\\s\\S]';
+    else re += escapeRe(c);
+  }
+  return new RegExp('^' + re + '$', 'i');
+}
 function rowMatches(row, filters) {
   return Object.entries(filters || {}).every(([col, cond]) => {
     const v = row[col] ?? (col === 'id' ? row.core_record_id : undefined);
-    if (Array.isArray(cond)) return cond.some((c) => String(c) === String(v));
+    if (cond === null) return v == null || v === '';
+    if (Array.isArray(cond)) return (Array.isArray(v) ? v : [v]).some((x) => cond.some((c) => String(c).toLowerCase() === String(x).toLowerCase()));
     if (cond && typeof cond === 'object' && 'like' in cond) return likeTest(cond.like).test(String(v ?? ''));
-    return String(cond) === String(v);
+    if (typeof cond === 'string' && /[*?]/.test(cond)) return likeTest(cond).test(String(v ?? ''));
+    // shortcut: other operators (eq, gt, between, range attributes) match nothing in preview; model one when a page's preview needs it.
+    return String(cond).toLowerCase() === String(v).toLowerCase();
   });
 }
 function previewRows(rows, p) {

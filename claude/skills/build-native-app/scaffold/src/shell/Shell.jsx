@@ -1,9 +1,12 @@
-import React from 'react';
-import { AppShell, Avatar, Badge, Burger, Group, Image, NavLink, ScrollArea, Stack, Text, Title, useMantineTheme } from '@mantine/core';
+import React, { useState } from 'react';
+import { AppShell, Avatar, Badge, Burger, Button, Group, Image, NavLink, ScrollArea, Stack, Text, Title, useMantineTheme } from '@mantine/core';
 import { useDisclosure, useMediaQuery } from '@mantine/hooks';
 import settings from '../pivotly/shell.json';
 import { ICONS, MenuIcon } from '../pivotly/icons';
 import { useMe, meDisplayName } from '../pivotly/useMe';
+import { signOutOfPortal } from '../pivotly/storage';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { buttonIcon } from '../components/ButtonIcon';
 
 // Whether shell.json names an offered icon for the page.
 const hasIcon = (pageSlug) => Boolean(
@@ -17,6 +20,7 @@ const hasIcon = (pageSlug) => Boolean(
 // page, the menu page it was opened from). On a phone (the `sm` breakpoint and below) the menu
 // opens from a menu button and closes when a page is chosen, so it never hides the page with no way out.
 // The signed-in user's name shows at the foot of the menu unless shell.json sets "user": false.
+// With "signOut": true (the design gate's Sign out control, D-128), a Sign out button shows there too.
 // The signed-in user's initials and name (GET /v3/me, no claim needed); nothing while loading, for a
 // service account or when /me fails.
 const initials = (name) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
@@ -30,6 +34,28 @@ function SignedInUser() {
       <Avatar size="sm" radius="xl">{initials(name)}</Avatar>
       <Text size="sm" fw={500} truncate="end">{name}</Text>
     </Group>
+  );
+}
+
+// The design gate's Sign out control (D-128, D-133): asks first, then clears the Portal's sign-in in every tab
+// of this browser (signOutOfPortal(), which does nothing in preview). The dialog's overlay blocks every way to
+// change page while it is open. The call carries its own settings.signOut === true guard, so verify passes this
+// file while shell.json keeps Sign out off (D-141).
+function SignOut() {
+  const [asking, setAsking] = useState(false);
+  return (
+    <>
+      <Button variant="subtle" color="gray" size="xs" justify="flex-start" fullWidth leftSection={buttonIcon('logout')} onClick={() => setAsking(true)}>Sign out</Button>
+      <ConfirmDialog
+        opened={asking}
+        title="Sign out of Pivotly?"
+        message="This signs you out of the Pivotly Portal in every tab of this browser. On a shared device, use the Portal's own Sign out instead."
+        confirmLabel="Sign out"
+        confirmIcon="logout"
+        onConfirm={() => { setAsking(false); if (settings.signOut === true) signOutOfPortal(); }}
+        onCancel={() => setAsking(false)}
+      />
+    </>
   );
 }
 
@@ -98,9 +124,10 @@ export function Shell({ app, pages, current, navigate, connection, preview, chil
           ))}
           {pages.length === 0 && <Text c="dimmed" size="sm" p="xs">No visible pages.</Text>}
         </AppShell.Section>
-        {settings.user !== false && (
+        {(settings.user !== false || settings.signOut === true) && (
           <AppShell.Section pt="xs" style={{ borderTop: '1px solid var(--app-shell-border-color)' }}>
-            <SignedInUser />
+            {settings.user !== false && <SignedInUser />}
+            {settings.signOut === true && <SignOut />}
           </AppShell.Section>
         )}
       </AppShell.Navbar>

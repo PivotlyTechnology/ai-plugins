@@ -19,7 +19,8 @@ Commands:
   reopen  ID
   list    [--status open,closed,deferred] [--class mechanical,recommendation,decision,confirm,amend]
   gate                 exit 1 if any OPEN MECHANICAL issue remains (the loop's stop condition)
-  phase0  [--format {text,md}]   the open decision+confirm items (Build Plan Phase-0 checklist)
+  phase0  [--format {text,md}]   the open decision+confirm items (Build Plan Phase-0 checklist); open
+                                 handover items (--source handover) listed apart: they block nothing (D-135)
   summary              counts by status and class
 
 All commands take --file PATH (default ./pivotly-open-issues.md).
@@ -114,6 +115,12 @@ def is_open(x, *classes):
     return x['mark'] == ' ' and x['cls'] in classes
 
 
+def is_handover(x):
+    # A Still-to-do item an earlier build or amend handed over (titled "handover · "): never blocking the design
+    # gate (D-135); when the app's folder holds no checklist, the completion check offers to move it to one (F45 point 5, D-140).
+    return x['title'].startswith('handover · ')
+
+
 # ---- commands: each takes (args, header, issues) -------------------------------------------------
 
 def cmd_init(a, header, issues):
@@ -175,7 +182,8 @@ def cmd_gate(_a, _header, issues):
 
 def cmd_phase0(a, _header, issues):
     dec = [x for x in issues if is_open(x, 'decision')]
-    con = [x for x in issues if is_open(x, 'confirm')]
+    con = [x for x in issues if is_open(x, 'confirm') and not is_handover(x)]
+    hand = [x for x in issues if is_open(x, 'confirm') and is_handover(x)]
     if a.format == 'md':
         print("### Phase-0 checklist (open items)\n")
         print("**Decisions (gate Phase 0):**")
@@ -184,6 +192,10 @@ def cmd_phase0(a, _header, issues):
         print("\n**Confirms:**")
         for x in con:
             print(f"- [ ] {x['id']} — {x['title']}")
+        if hand:
+            print("\n**Handover (carried over, not blocking):**")
+            for x in hand:
+                print(f"- [ ] {x['id']} — {x['title']}")
     else:
         print("DECISIONS (gate Phase 0):")
         for x in dec:
@@ -191,6 +203,10 @@ def cmd_phase0(a, _header, issues):
         print("CONFIRMS:")
         for x in con:
             print(f"  {x['id']} · {x['title']}")
+        if hand:
+            print("HANDOVER (carried over, not blocking):")
+            for x in hand:
+                print(f"  {x['id']} · {x['title']}")
 
 
 def cmd_summary(_a, _header, issues):

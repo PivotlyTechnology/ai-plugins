@@ -13,6 +13,7 @@ import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { environments, entryFileName } from './envs.mjs';
+import { storageKeyProblems } from './storage-keys.mjs';
 
 const DIST = path.resolve('dist');
 const SRC = path.resolve('src');
@@ -454,9 +455,13 @@ function securityProblems(rel, code) {
 {
   const BRIDGE = /src[\\/]pivotly[\\/]bridge\.js$/;
   const STORAGE = /src[\\/]pivotly[\\/]storage\.js$/;
+  // This app's storage prefix, from the home environment's env file (every environment has the same slug, D-114).
+  const APP_SLUG = ENVS.values[ENVS.home]?.VITE_PIVOTLY_APP_SLUG;
+  const APP_PREFIX = `pivotly.app.${APP_SLUG || '<app_slug>'}.`;
   let bridgeSrc = '';
   for (const f of walkSourceFiles(SRC)) {
-    const code = stripComments(fs.readFileSync(f, 'utf8'));
+    const raw = fs.readFileSync(f, 'utf8');
+    const code = stripComments(raw);
     const rel = path.relative(process.cwd(), f);
     if (BRIDGE.test(f)) bridgeSrc = code;
     const dlg = code.match(/(?<![\w$.])(?:window\.)?(alert|confirm|prompt|print)\s*\(/);
@@ -464,6 +469,11 @@ function securityProblems(rel, code) {
     if (/\b(pushState|replaceState)\s*\(|\b(BrowserRouter|createBrowserRouter)\b/.test(code)) P(`${rel}: path-based history routing — the app runs from a blob: URL; use in-memory or #hash routes.`);
     if (/\b(localStorage|sessionStorage)\s*\.\s*clear\s*\(/.test(code)) P(`${rel}: clears browser storage — it is shared with the Portal; remove only this app's keys (appStorage().removeAll()).`);
     if (!STORAGE.test(f) && /\b(localStorage|sessionStorage)\b/.test(code)) P(`${rel}: uses browser storage directly — go through src/pivotly/storage.js so every key starts with pivotly.app.<app_slug>.`);
+    // Never waived (P12, D-128): a key outside this app's prefix; scripts/storage-keys.mjs has the rule and its two
+    // exceptions. It reads the file with its strings kept, so a '//' inside a string never hides a write.
+    for (const k of storageKeyProblems(raw, { file: f, slug: APP_SLUG })) {
+      P(`${rel}:${k.line}: ${k.op === 'set' ? 'writes' : 'removes'} the storage key "${k.key.replace(/\s/g, '·')}" outside this app's prefix ${APP_PREFIX} — the frame shares the Portal's storage, its sign-in and sign-out signals included (P12, D-128). Never waived.`);
+    }
     // Offline (F44, D-86): IndexedDB only under this app's names (appDbName); never the Portal's service worker,
     // the Cache API (the Portal's worker deletes every cache it does not know) or a listing of every database.
     if (/(?:\bindexedDB\s*\.\s*(?:open|deleteDatabase)|(?<![\w$.])(?:openDB|deleteDB)|\bnew\s+Dexie)\s*\((?!\s*appDbName\s*\()/.test(code)) P(`${rel}: uses browser storage directly — an IndexedDB database named without appDbName() from src/pivotly/storage.js; every database starts with pivotly.app.<app_slug>. (F44).`);
@@ -712,6 +722,7 @@ function checkShellSettings(settings, pageSlugs) {
   if (settings.layout !== 'header' && settings.layout !== 'sidebar') P(`src/pivotly/shell.json: "layout" is ${JSON.stringify(settings.layout)} — use "header" or "sidebar".`);
   if (settings.logo != null && !(typeof settings.logo === 'string' && LOGO.test(settings.logo))) P('src/pivotly/shell.json: "logo" is not a data:image/… URI (svg+xml, png, jpeg, webp or gif) — the build is one self-contained file, so the logo is embedded, never a link; null for none.');
   if (settings.user != null && typeof settings.user !== 'boolean') P(`src/pivotly/shell.json: "user" is ${JSON.stringify(settings.user)} — use true (show the signed-in user's name, the default) or false.`);
+  if (settings.signOut != null && typeof settings.signOut !== 'boolean') P(`src/pivotly/shell.json: "signOut" is ${JSON.stringify(settings.signOut)} — use false (no Sign out control, the default) or true (the design gate recorded one, D-128).`);
   if (settings.icons != null && !isPlainObject(settings.icons)) {
     P('src/pivotly/shell.json: "icons" is not an object of page_slug → icon name.');
     return;
@@ -748,9 +759,13 @@ function checkShellSettings(settings, pageSlugs) {
     if (found.length) P(`surface.json shell.reads[${i}] ${found.join('; ')}.`);
     if (isPlainObject(r) && typeof r.slug === 'string') declared.add(`${r.kind || 'domain'}|${r.slug}`);
   });
+  const shellSettings = readJson(path.join(SRC, 'pivotly', 'shell.json'));
   for (const f of walkSourceFiles(SRC)) {
     const code = stripComments(fs.readFileSync(f, 'utf8'));
     const inShell = f.startsWith(SHELL_DIR + path.sep);
+    // A Sign out control is the design gate's decision (D-128), recorded as "signOut": true in shell.json; a call
+    // guarded by `if (settings.signOut === true)` (the shipped Shell.jsx's, D-141) never runs without it.
+    if (shellSettings?.signOut !== true && !/src[\\/]pivotly[\\/]storage\.js$/.test(f) && /(?<!if\s*\(\s*settings\.signOut\s*===\s*true\s*\)\s*)(?<![\w$.])signOutOfPortal\s*\(/.test(code)) P(`${relPath(f)}: calls signOutOfPortal() outside an "if (settings.signOut === true)" guard, but src/pivotly/shell.json has no "signOut": true — a Sign out control is the design gate's decision (D-128): record it there and in LLD-2 §6, or remove the call.`);
     if (inShell && /surface\.json/.test(code)) P(`${relPath(f)}: the layout reads surface.json — the menu comes only from the pages App.jsx passes; its data only through the shell hooks.`);
     if (SHELL_DATA.test(f)) continue;
     for (const m of code.matchAll(/\b(useShellDomainList|useShellView)\s*\(\s*([^,)]*)/g)) {
@@ -761,10 +776,10 @@ function checkShellSettings(settings, pageSlugs) {
     }
   }
   const pageSlugs = new Set((Array.isArray(surface?.pages) ? surface.pages : []).map((sp) => sp?.page_slug).filter(Boolean));
-  checkShellSettings(readJson(path.join(SRC, 'pivotly', 'shell.json')), pageSlugs);
+  checkShellSettings(shellSettings, pageSlugs);
 }
 
-// ── 6h. Reports (§10.18, §10.7) ───────────────────────────────────────────────
+// ── 6h. Reports (§10.21, §10.9) ───────────────────────────────────────────────
 // A report's HTML is shown only in a sandboxed frame with no tokens (no scripts, no access to the app); every
 // report slug the code names is declared as a page read ({ "kind": "report", "slug" } in surface.json) and has
 // a sample in preview.js.
@@ -800,6 +815,30 @@ function declaredReports(surface) {
   for (const slug of used) {
     if (!declared.has(slug)) P(`report '${slug}' is run by the code but no surface.json page declares it in reads ({ "kind": "report", "slug": "${slug}" }) — declare it on the page that runs it.`);
     if (!previewSrc.includes(`'${slug}'`) && !previewSrc.includes(`"${slug}"`)) console.warn(`verify: ⚠ reports (warn) report '${slug}' has no sample in src/pivotly/preview.js (reports) — the preview cannot show it. Not blocking.`);
+  }
+}
+
+// ── 6h2. User-group members (D-130, D-241) ───────────────────────────────────
+// Reading a user group's members in the app is the design gate's decision: only src/pivotly/api/roles.js names the
+// IAM routes, and every user group code a page lists is a string literal declared as a page read
+// ({ "kind": "user_group", "code" }).
+{
+  const surface = readJson(path.join(SRC, 'pivotly', 'surface.json'));
+  const declared = new Set();
+  for (const sp of (Array.isArray(surface?.pages) ? surface.pages : [])) {
+    for (const r of (Array.isArray(sp?.reads) ? sp.reads : [])) {
+      if (isPlainObject(r) && r.kind === 'user_group' && typeof r.code === 'string') declared.add(r.code);
+    }
+  }
+  for (const f of walkSourceFiles(SRC)) {
+    if (/src[\\/]pivotly[\\/]api[\\/]roles\.js$/.test(f)) continue;
+    const text = stripComments(fs.readFileSync(f, 'utf8'));
+    if (text.includes('/v3/iam/')) P(`${relPath(f)}: calls an IAM route (/v3/iam/) — a user group's members are read only through listUserGroupMembers in src/pivotly/api/roles.js, and only when the design gate chose it (D-241).`);
+    for (const m of text.matchAll(/\blistUserGroupMembers\s*\(\s*([^,)]*)/g)) {
+      const lit = /^(['"])([^'"]+)\1$/.exec(m[1].trim());
+      if (!lit) P(`${relPath(f)}: listUserGroupMembers takes the user group code as a string literal, so verify can match it to a surface.json page read ({ "kind": "user_group", "code" }).`);
+      else if (!declared.has(lit[2])) P(`${relPath(f)}: listUserGroupMembers('${lit[2]}') lists a user group no surface.json page declares in reads ({ "kind": "user_group", "code": "${lit[2]}" }) — declare it on the page that lists it (D-241).`);
+    }
   }
 }
 
@@ -1357,6 +1396,11 @@ function discover() {
     // No Playwright browsers folder: fall back to the system paths below.
   }
   c.push('/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser');
+  // Windows and macOS installs of Chrome and Edge (D-132), so the walk is not skipped there for want of a browser.
+  for (const dir of [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA]) {
+    if (dir) c.push(path.join(dir, 'Google', 'Chrome', 'Application', 'chrome.exe'), path.join(dir, 'Microsoft', 'Edge', 'Application', 'msedge.exe'));
+  }
+  c.push('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge');
   return c.find((p) => { try { return fs.existsSync(p); } catch { return false; } });
 }
 let browser;
@@ -1426,6 +1470,17 @@ async function pageReachable(where) {
   if (why) fail(`RENDER WALK FAILED at "${where}" — ${why}. The layout must leave the page reachable (on a phone the menu opens from a button and closes when a page is chosen).`);
 }
 const tryClick = async (label, exact = true) => { try { await page.getByText(label, { exact }).first().click({ timeout: 1500 }); await page.waitForTimeout(350); return true; } catch { return false; } };
+// A click that opened a dialog (a confirmation such as Sign out's, a form) closes it again, so it covers nothing
+// the walk visits next (D-134): Escape, then its Cancel or Close button; a dialog that stays open only warns.
+async function closeDialogs(where) {
+  const open = page.locator('[role="dialog"]:visible, [role="alertdialog"]:visible');
+  if (!(await open.count())) return;
+  await page.keyboard.press('Escape').catch(() => {});
+  await page.waitForTimeout(200);
+  if (await open.count()) await open.getByRole('button', { name: /^(Cancel|Close)$/ }).first().click({ timeout: 1000 }).catch(() => {});
+  await page.waitForTimeout(200);
+  if (await open.count()) console.warn(`verify: ⚠ walk (warn) a dialog opened at "${where}" stayed open after Escape and Cancel; the walk may have missed what it covers. Not blocking.`);
+}
 
 await page.goto(`http://localhost:${port}/index.html`, { waitUntil: 'load' });
 await page.waitForTimeout(1800);
@@ -1436,17 +1491,20 @@ const navLabels = await page.$$eval('a,button,[role="button"]', (els) => els.map
 // One page: each click must wait for the previous one, so the steps are chained, never run together.
 const inSequence = (items, step) => items.reduce((prev, item) => prev.then(() => step(item)), Promise.resolve());
 await inSequence([...new Set(navLabels)], async (label) => {
-  if (await tryClick(label)) await healthy(`click: ${label}`);
+  if (!(await tryClick(label))) return;
+  await healthy(`click: ${label}`);
+  await closeDialogs(`click: ${label}`);
 });
 // Fragile surfaces (best-effort): print/export + dialogs + preview role toggle.
 await inSequence(['Print', 'Export', 'Download'], async (s) => {
-  if (await tryClick(s, false)) await healthy(`action: ${s}`);
+  if (!(await tryClick(s, false))) return;
+  await healthy(`action: ${s}`);
+  await closeDialogs(`action: ${s}`);
 });
 await inSequence(['Consultation', 'Prescribe', 'New', 'Add', 'Edit'], async (dlg) => {
   if (!(await tryClick(dlg, false))) return;
   await healthy(`dialog: ${dlg}`);
-  await page.keyboard.press('Escape').catch(() => {});
-  await page.waitForTimeout(150);
+  await closeDialogs(`dialog: ${dlg}`);
 });
 // Detail pages (D-58): each page with show_in_menu: false opens with its sample params (preview.js params),
 // through the preview hook App.jsx sets; it must render, stay reachable and get the params it needs.

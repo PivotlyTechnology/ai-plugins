@@ -156,8 +156,8 @@ Each file kept word for word whose code breaks a `verify` rule, and F44 point 7'
 ```
 
 - `path` is relative to `<app folder>`; `sha256` is the kept file's, as approved in the analysis; `waive` lists at least one rule id; `why` gives the reason the analysis records.
-- `verify` excuses only these five rule ids, only for problems naming that file, and prints each as a warning: `data-layer`, `ui`, `storage` (direct use, and an IndexedDB name not made by `appDbName` only for F44's one-time move), `fetch`, `request-path`.
-- Never waived: clearing all storage (P12), history routing (P13), F44's service-worker, Cache API and database-listing rules, and the security rules (`html-sink`, `code-eval`, `url-scheme`, `remote-code`, D-103): a kept file that breaks one is rewritten during the port, and the analysis names it. Every other rule (the bridge, the baked values, the document tokens, the page registry …) applies to a kept file too.
+- `verify` excuses only these five rule ids, only for problems naming that file, and prints each as a warning: `data-layer`, `ui`, `storage` (direct use, and an IndexedDB name not made by `appDbName` only for F44's one-time move; never a key outside the app's prefix, P12, D-128), `fetch` (only for a call to the Pivotly API base: the entry's `why` names the call; a kept file that calls another host is rewritten, D-128), `request-path`.
+- Never waived: clearing all storage and writing or removing a key outside the app's prefix (P12, D-128), history routing (P13), F44's service-worker, Cache API and database-listing rules, and the security rules (`html-sink`, `code-eval`, `url-scheme`, `remote-code`, D-103): a kept file that breaks one is rewritten during the port, and the analysis names it. Every other rule (the bridge, the baked values, the document tokens, the page registry …) applies to a kept file too.
 - `verify` fails when a kept file's SHA-256 no longer matches: rewrite it onto the helpers (its entry dropped), or re-approve its waivers as a `decision` and record the new SHA-256.
 - A kept file that calls `fetch` directly bypasses the bridge, so the sample-data preview can make live calls: the analysis names it and the preview is checked for it.
 - `src/port/migrate.js` (the one-time move and the stored-token deletion) has `storage` waived and a `why` naming F44 point 7; it is the only waived file not kept word for word, and it is removed, with its entry, at the first amend after the old data is gone (F44 point 7).
@@ -186,3 +186,24 @@ At Step 7, then Steps 8–10 (F43 point 8):
 The app is scaffold-shaped: later changes are amends as usual (F19). `00_SOURCE_ANALYSIS.md` stays in the design set and the kit, and a `ported.json` entry stays until its file is rewritten onto the helpers (F43 point 9).
 
 A kept file that breaks a security rule (`html-sink`, `code-eval`, `url-scheme`, `remote-code`) has been rewritten during the port, never waived, and is named in the analysis (D-103). At a later refresh the app's own `package-lock.json` is kept, unless F19's package-set decision (asked when its dependencies differ from the scaffold's) moves it to the new set (`amend.md`, "Packages at an amend"; F19, F21, D-103).
+
+## A source call outside the runtime surface
+
+The study lists every call and storage write the runtime does not allow (a route `endpoints.md` lists under "Must not call", another host, a Portal storage key) as a row of the analysis's §7 (a Portal storage key also as a §4 row, "dropped"), with a fixed default (F43 point 11, D-128):
+
+| Found | Port default |
+|---|---|
+| A file-details read used only for logging (`GET /v3/files/{id}`, §13) | replaced: log the `fileId` and `downloadUrl` the app already has |
+| A Portal storage key written or removed (§3.7: `persist:root`, a key starting `oidc.`, `login-trigger`, `logout-trigger`, `portal:signed-out`, `oauth-result`, or a Portal page's display-setting key), or another app's key | removed; a write of `logout-trigger` becomes a Sign out control only as the design gate's `decision`, through `signOutOfPortal()`, which clears the Portal's sign-in in every tab of this browser but does not end the identity-provider session (P12) |
+| A call to a host other than the API base | moved server-side as F7 "Outside systems" says (D-117); data from a public outside system on demand or scheduled, the design gate's `decision` per feature (F7 "Public reference data", D-131) |
+| Reading roles, the users of a role or a user group's members | the design gate's `decision` (F7 "People pickers and team directories", D-130, D-241): the members of the user group that holds the role, read in the app through `listUserGroupMembers` (the default), or dropping the feature; the source's own reads replaced; the administrator puts the `app` role on that user group with the people who held it directly, and swaps `role.list` / `user_role.list` on the `app` role for `group.list` / `user_group.list` (ADMIN_SETUP and the Still-to-do list, closed as a `confirm` row of the completion checklist) |
+| Removing a record attachment | `removeAttachment` (F20, D-129) |
+
+A `fetch` waiver's `why` names a call to the Pivotly API; a kept file that calls another host is rewritten. A key outside the app's prefix is never waived (P12, D-128).
+
+Port notes (F43 point 11, D-128):
+
+- A report the source only downloads as a PDF stays a download-only view (a feature choice, default keep; F30).
+- Report parameters the source computes in the browser stay in a kept pure file, recorded in the Technical Design's Exceptions, and the check list runs each report on the largest real record (a too-large run fails with `EXE.CONTEXT_SIZE_EXCEEDED`; the limit is 50 MB by default, a deployment setting, `report.md` §6.10).
+- A read of a whole domain is judged per read in the analysis (rows now and expected growth): small reference data is kept with `// pivotly-datalayer-exception:` naming each domain the file reads whole and its size (the pragma excuses every whole-domain read in its file, so a read that isn't small reference data sits in another file); anything else is paged or moved to a data view.
+- An API base the source picks from the hostname is plumbing, replaced by the env files and `src/pivotly/environments.json` (P17, D-114, D-115).

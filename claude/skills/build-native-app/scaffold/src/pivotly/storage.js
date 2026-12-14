@@ -1,15 +1,29 @@
 // Browser storage for the app. The frame shares the Portal's origin, so localStorage / sessionStorage
 // are shared with the Portal itself (including its sign-in session). Every key this app writes is
-// prefixed with pivotly.app.<app_slug>. ; the app never reads, writes or clears keys it did not create,
-// and never calls clear(). Never store a token. IndexedDB is shared the same way: every database the app
-// opens or deletes is named with appDbName(); no service worker, no Cache API, no listing of databases (F44).
+// prefixed with pivotly.app.<app_slug>. ; apart from signOutOfPortal() below, the app never reads, writes or
+// clears keys it did not create, and never calls clear(). Never store a token. IndexedDB is shared the same
+// way: every database the app opens or deletes is named with appDbName(); no service worker, no Cache API, no
+// listing of databases (F44).
 import { APP_SLUG } from './config';
+import { isPreview } from './bridge';
 
 const PREFIX = `pivotly.app.${APP_SLUG}.`;
 
 /** The name of one of this app's IndexedDB databases: pivotly.app.<app_slug>.<name> (F44). */
 export function appDbName(name) {
   return PREFIX + name;
+}
+
+/**
+ * The design gate's Sign out control (D-128; "signOut": true in shell.json): changes the Portal's `logout-trigger`
+ * key (native-apps reference §3.7), which clears the Portal's sign-in in every tab of this browser. It does not
+ * end the identity-provider session, so on a shared device the Portal's own Sign out is the one to use. It relies
+ * on a Portal key, not a message the Portal offers apps (§6.2), so a Portal change can break it. The only key
+ * outside the app's prefix this app writes (P12). Does nothing in preview.
+ */
+export function signOutOfPortal() {
+  if (isPreview()) return;
+  try { window.localStorage.setItem('logout-trigger', String(Date.now())); } catch { /* storage unavailable */ }
 }
 
 function store(kind) {

@@ -66,11 +66,19 @@ the colour scheme (`light`, `dark` or `auto`); what goes in `src/styles/app.css`
 fonts, primary colour, default radius and menu width, read by `verify`, D-61).
 
 **Reports** (F30): each report a page previews or downloads: the pair of published `html` reports (output
-`html` for the preview, output `pdf` for the download, same template), their parameters and where each value
+`html` for the preview, output `pdf` for the download, same template; only the `pdf` one for a port's
+download-only view, F43 point 11), their images (`assets[].fileId`, uploaded per environment, F30), their
+parameters and where each value
 comes from (never a `{{userId}}`, `{{tenantId}}` or `{{now}}` default), their data sources (a data-view source
 runs without the user's identity; a record source on a multi-tenant domain with its `app_slug` parameter, `enum` and
 mapping, P3), who needs `report.execute`, and for the PDF `folder.download` and the `read`
-grant on "Report Outputs" (an administrator's decision, recorded).
+grant on "Report Outputs" (an administrator's decision, recorded); for a report the design gate gave Run As
+(F30, D-248): the service account made for it (one per environment), the Pivotly variable `<app_slug>-run-as-<name>`
+holding its id in each environment (LLD-2), its `platform` role (`report.execute` and the report's access grant), its
+data group (Read on exactly the report's sources; in a multi-tenant app, the row rule on the run's tenant or the
+recorded exposure) and the delegations of the user groups whose `app` role opens a page that runs it (the tester's
+user group's, as F30 defines it, closed by the acceptance run; each other one given and verified by the
+administrator).
 
 **Dynamic picklists** (F36): each dynamic picklist a page uses, with its source type; a `data_view` one's saved
 value shows as stored outside the loaded pages; a `domain_query` one's label is read from its domain (that read
@@ -149,6 +157,22 @@ dialogs (`closeOnClickOutside={false}`); 401 retried exactly once then a reauth 
 Every place a need is satisfied **inline/hardcoded** instead of via a config item, each with a one-line
 reason (e.g. a two-option active/inactive toggle). This is the ONLY sanctioned waiver path; an undocumented
 inline choice is not permitted. If there are none, state "None."
+
+<only when the design gate chose reading a user group's members in the app (D-130, D-241):> one row: the `app` role
+<role> holds `group.list` and `user_group.list`, so everyone with it can list every user group and its members,
+emails included, inside or outside <App>; accepted by <who> on <date> (OI-<n>).
+
+<only when the design gate kept a data view over a multi-tenant domain (D-246):> one row per view: `<view>` reads a
+multi-tenant domain with no tenant, so every app user of every tenant sees every tenant's rows it returns, and a
+row rule on the tenant shows them none; accepted by <who> on <date> (OI-<n>).
+
+<only when the design gate kept a `system` other than `core` (D-247):> one row: <App>'s system is `<system>`, so
+its data views, process-engine saves and actions and reports read no data for its users; accepted by <who> on
+<date> (OI-<n>).
+
+<only when a report runs as a service account (D-248):> one row per report: everyone who runs <report> sees what
+<service account> sees, and anyone delegated to it can run whatever it may run; accepted by <who> on <date>
+(OI-<n>).
 
 ## 11. Open questions to close the design
 The explicit list of decisions/confirmations still needed before building — tag each **Decision** (a real

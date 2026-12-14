@@ -3,6 +3,9 @@
 Read at Step 8, for F28 path 1 (a replacement file's upload), at F19 step 0 (restoring the app kit) and for F28
 paths 3–4 (downloading the live `index.html`). Folder rules and permissions are in `folders.md` (D-32).
 
+**No storage location enabled.** While no storage location is enabled, the upload stops before any files call,
+as F5 says (`folders.md`, D-136, D-165).
+
 **Every built file (P17, D-114).** Every built file goes into the same `v<N>/` under its own name: `dist/index.html`
 first, then each `dist/index.<environment>.html`, each with everything below (measured, uploaded and
 landing-checked as for `index.html`). `runtime_package.entry_file` stays `index.html`, the home build (P14).
@@ -142,13 +145,13 @@ When it fails, say what is wrong.
 
 ## The app kit
 
-Build modes only (D-06, D-42). The kit is always the last upload (D-81): after the Step 9 saves and their publishes
+Build modes only (D-06, D-42). The kit is always the last of the build's files (only the completion checklist follows, F45, D-148; D-81): after the Step 9 saves and their publishes
 (for a saved app not yet published, after its last save; in an amend, after its republish), with LLD-4 and
 `manifests/app.json` holding the saved `runtime_package.path`. From the working folder, run exactly (F27):
 
 `python3 <skill>/scripts/kit.py pack <docset> --src <app folder> --slug <app_slug> --folder-id <v<N>/ folder id>`
 
-It writes `<app_slug>-kit.zip`, holding the design set with the tracker, the source with its `manifests/` (never `node_modules/`, `dist/`, `.git/` or a file that may hold a secret, D-43) and `kit-manifest.json` (F16 lists the rest).
+It writes `<app_slug>-kit.zip`, holding the 11-document design set with the tracker (and a port's `00_SOURCE_ANALYSIS.md`; never a snapshot; `verify` and `unpack` also accept a legacy kit's 03, 05 and 06, D-229), the source with its `manifests/` (never `node_modules/`, `dist/`, `.git/` or a file that may hold a secret, D-43) and `kit-manifest.json` (F16 lists the rest).
 
 - **Never overwrites:** `pack` refuses (exit 1) when `<app_slug>-kit.zip` already exists in the working folder (an
   earlier kit). First rename that one locally (for example `<app_slug>-kit.v<N>.zip` after the folder it was packed

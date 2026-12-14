@@ -11,7 +11,7 @@ export async function getTransaction(id) {
 
 /**
  * Follow an asynchronous core-data-write (meta.tx_id) until status is complete. A `staged` transaction is
- * parked and nothing in this API runs it (§10.5): following stops and it is returned as is (status 'staged').
+ * parked and nothing in this API runs it (§10.3): following stops and it is returned as is (status 'staged').
  */
 export function followTransaction(id, opts) {
   return pollUntil(() => getTransaction(id), (t) => t?.status === 'complete' || t?.status === 'staged', opts);

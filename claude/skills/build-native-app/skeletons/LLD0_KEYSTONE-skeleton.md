@@ -6,7 +6,7 @@ every other document can cite them instead of re-deriving. The pipeline's enum s
 the output-schema slot maps to **data_view column shapes**.
 
 **How to use:** substitute `<App>`. This is the reference every other doc points at — write each contract
-**once** here, with its exact slug/shape, and cite it from LLD-1/2/3/4 and the walkthroughs. If a fact
+**once** here, with its exact slug/shape, and cite it from LLD-1/2/3/4 and the Scenario Walkthrough. If a fact
 appears in two docs, it belongs here and is referenced from both. Consumed-by is tracked in the appendix.
 
 **Counter-check:** every slug/value/column named here must exist in a **published** config item
@@ -56,5 +56,5 @@ Page sizes, cache freshness windows, search minimums/limits, retry policy — th
 runtime honours (LLD-2 cites these).
 
 ## Appendix — Consumed-by matrix
-Each contract (C0, C1, C4, C5, C7, C10) → the documents that consume it (LLD-1/2/3/4, walkthroughs,
+Each contract (C0, C1, C4, C5, C7, C10) → the documents that consume it (LLD-1/2/3/4, Scenario Walkthrough,
 manifests), so a reviewer can confirm every contract is used and every use traces back here.

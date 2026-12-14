@@ -41,14 +41,17 @@ export function useDomainList(domain, params = {}, opts = {}) {
 // Data view — the source for aggregations/rollups/charts (never a client-side reduce over raw rows).
 // Without options.limit a view returns all its rows in one response, refused above the deployment's
 // whole-view limit (DATA_VIEW_TOO_MANY_ROWS); a view that backs a list pages: options.limit (1–1000),
-// options.offset and options.countMode, then page on hasMore. options.aggregation: true gives the longer
-// stats staleTime. data = { rows, total, hasMore, meta }.
+// options.offset and options.countMode, then page on hasMore. options.filters (a view-backed view only,
+// §10.25) is sent with or without limit. options.aggregation: true gives the longer stats staleTime.
+// data = { rows, total, hasMore, meta }.
 export function useView(slug, parameters = {}, options = {}, opts = {}) {
-  const { aggregation, limit, offset, countMode } = options;
+  const { aggregation, limit, offset, countMode, filters } = options;
   const paged = limit != null;
   return useQuery({
-    queryKey: paged ? ['view', slug, parameters, { limit, offset: offset ?? 0, countMode: countMode ?? 'none' }] : ['view', slug, parameters],
-    queryFn: () => executeView(slug, parameters, paged ? { limit, offset, countMode } : {}),
+    queryKey: paged
+      ? ['view', slug, parameters, { limit, offset: offset ?? 0, countMode: countMode ?? 'none', filters }]
+      : filters != null ? ['view', slug, parameters, { filters }] : ['view', slug, parameters],
+    queryFn: () => executeView(slug, parameters, paged ? { limit, offset, countMode, filters } : { filters }),
     ...(paged ? { placeholderData: keepPreviousData } : {}),
     staleTime: aggregation === true ? AGG_STALE : VIEW_STALE,
     ...opts,

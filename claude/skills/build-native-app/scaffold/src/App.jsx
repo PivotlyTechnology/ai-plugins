@@ -49,7 +49,7 @@ export default function App() {
   }, [app]);
 
   // In-memory navigation only: the app runs from a blob: URL, so path-based history routing does not
-  // work (native-apps reference §2.3). Each entry is { page, params }: opening a menu page starts a new
+  // work (native-apps reference §6.3). Each entry is { page, params }: opening a menu page starts a new
   // history, opening any other page (a detail page) is pushed onto it, and back() pops it.
   const [history, setHistory] = useState([]);
   const menuSlugs = useMemo(() => new Set(menuPages.map((p) => p.page_slug)), [menuPages]);

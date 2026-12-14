@@ -12,16 +12,20 @@ For a new app only (F5, D-02):
    listing returns 25, `files.md` §5.1).
 2. Offer only the enabled locations not marked deleted: the listing includes disabled ones unless `enabledOnly=true`,
    and deleted ones always (`files.md` §10.22).
-3. None left → a blocker: a Pivotly administrator must enable one (`fsl-local` recommended); list again once the user
-   says it is done (none again: stop again).
-4. Recommend `fsl-local` and require an explicit choice; never assume or defer. When `fsl-local` is not offered, say
-   so (an administrator can enable it).
+3. None left → not a blocker at intake (D-136): warn the user that a Pivotly administrator must enable one
+   (`fsl-local` recommended), that the design and the preview go on, and that the app can't be uploaded until then.
+   Record the storage location and the base folder as "waiting for the administrator" in LLD-4 (in index.html mode,
+   the intake record), and choose both, as below, once the user says one is enabled. At Step 8, with none enabled
+   yet, the upload stops: the administrator file and the completion checklist (with no folder yet, `checklist.md`,
+   F45) are made then (F39, `publish.md`, D-144), and the listing is read again once the user says it is done (none again: stop again).
+4. Recommend `fsl-local` and require an explicit choice; never assume, and defer only while no storage location is
+   enabled (point 3). When `fsl-local` is not offered, say so (an administrator can enable it).
 5. Any other location gets a warning and its own yes: an external provider keeps the bytes (`files.md` §10.3) and
    whether the entry page can read them depends on the storage (§2.2 step 8), so the app will likely not open. The
    yes is recorded with the chosen slug in LLD-4 (in index.html mode, the intake record, F26). When `fsl-local` is
    not offered, every location offered gets that warning and its own yes.
-6. A no to the warning returns to the list. When every location offered has been declined, it is the none-left
-   blocker of point 3, with `fsl-local` as the location an administrator must enable.
+6. A no to the warning returns to the list. When every location offered has been declined, it is a blocker: a
+   Pivotly administrator must enable `fsl-local`, and the listing is read again once the user says it is done.
 
 A saved app (an amend, F19, F28, or a port of a saved app, F43) keeps the live `runtime_package.file_storage_location_slug`:
 it is never asked again and never given the warning, since the app already opens from it (D-92).
@@ -95,7 +99,8 @@ sit at storage root (K-07).
 
 Never pre-pick, pre-create or skip levels; selecting the folder the user just created is not a pre-pick, since it
 waits for the user's Use (F5). The chosen folder's **id** is the base; the `v<N>/` folder is added at upload (F16).
-The storage location and the base are both confirmed before Step 4.
+The storage location and the base are both confirmed before Step 4 (while none is enabled, before the upload, Step
+8, F5, D-136).
 
 ## `create_folder`
 

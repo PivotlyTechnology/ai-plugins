@@ -1,6 +1,6 @@
-// Process engine (native-apps reference §10.20 resolve, §10.21 action).
+// Process engine (native-apps reference §10.23 resolve, §10.24 action).
 // X-App-Slug and X-Tenant-Id set the context of the per-item process decision, of each resolved action's
-// `authorized` flag (§10.20) and of the action's own claims (§10.21). On a domain in surface.json
+// `authorized` flag (§10.23) and of the action's own claims (§10.24). On a domain in surface.json
 // multi_tenant_domains both the resolve and the action carry the baked tenant as X-Tenant-Id, so `authorized`
 // is evaluated in the same context the action is checked in, and the tenant role holds the permissions (P3).
 // The caller must be allowed to view the domain's published process (an access grant, or process.view) and,
@@ -14,7 +14,7 @@ import surface from '../surface.json';
 const MULTI_TENANT_DOMAINS = new Set(surface.multi_tenant_domains || []);
 const contextOpts = (domain) => (MULTI_TENANT_DOMAINS.has(domain) ? { headers: tenantHeaders() } : undefined);
 
-// A refused or failed action, made readable (§10.21): a check refusal is HTTP 500 with no error_code and the
+// A refused or failed action, made readable (§10.24): a check refusal is HTTP 500 with no error_code and the
 // reason in `message` and `meta.reason` (action_no_longer_valid, unauthorized, preconditions_not_met, …); a
 // process the caller may view but not execute is 403 ACCESS_DENIED with meta.reason access_denied; a failed
 // save is 400 with error_code P0001, message `persist_failed` and the save's own text in `details`. A process
@@ -53,7 +53,7 @@ export async function resolveProcessSpec(domain, recordId, { stageAttribute, deb
  * context?, dry_run?, version_token? }. Permission: process.view and process.execute (or an access grant on the
  * process), then the action's own claims. Updates the record unless
  * dryRun is true; data is {} then (re-resolve to read the new state). Never retried automatically. A refusal
- * throws a PivotlyError whose `reason` is the §10.21 reason (and `detail` the save's text for persist_failed).
+ * throws a PivotlyError whose `reason` is the §10.24 reason (and `detail` the save's text for persist_failed).
  */
 export async function runProcessAction(domain, recordId, { actionSlug, callerState, overrideNotes, context, dryRun, versionToken }) {
   if (isPreview()) return { preview: true, action_slug: actionSlug };

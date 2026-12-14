@@ -12,10 +12,10 @@ usage:
   kit.py verify <kit.zip> --folder-id <live runtime_package.path>
   kit.py unpack <kit.zip> --into <dir> [--folder-id <live runtime_package.path>]
 
-pack    Checks the design set in <docset> as check_docset.py does (the 14 documents, decks 03 and 06 each a
-        .pptx or a Markdown deck, and pivotly-open-issues.md) and refuses an incomplete one, naming what is
+pack    Checks the design set in <docset> as check_docset.py does (the 11-document set, and pivotly-open-issues.md; the
+        snapshots 03, 05 and 06 are never part of it) and refuses an incomplete one, naming what is
         missing. Then writes <app_slug>-kit.zip (deflate) in the working folder, never over an existing file:
-          design/<file>       the 14 documents, a port's 00_SOURCE_ANALYSIS.md when present, and
+          design/<file>       the 11 documents, a port's 00_SOURCE_ANALYSIS.md when present, and
                               pivotly-open-issues.md (nothing else from <docset>)
           src/<path>          everything under <app folder> (the folder holding package.json, not
                               <app folder>/src) except folders named node_modules, dist or .git at any
@@ -26,7 +26,7 @@ pack    Checks the design set in <docset> as check_docset.py does (the 14 docume
           kit-manifest.json   {"kit_version": 1, "kind": "app", "app_slug", "folder_id", "built_at" (UTC,
                                ISO 8601), "files": [{"path", "size", "sha256"}], "decks": [{"path",
                                "deck_format"}], "environments": [{"name", "home", "complete", "missing"}]},
-                               deck_format "pptx" or "markdown"; environments: one per .env.<environment>
+                               "decks" is [] for a new kit (deck_format "pptx" or "markdown" is only for a legacy kit's 03/06); environments: one per .env.<environment>
                                file of the app folder, the home one first (home: the environment
                                src/pivotly/environments.json names, else development); complete when its API base and
                                app slug are set, and its data tenant when src/pivotly/surface.json lists a
@@ -41,7 +41,8 @@ pack-record  For index.html mode (D-91). Refuses a record not named 00_INTAKE_RE
         Prints the kit's path, its size in bytes and its SHA-256.
 verify  Checks that the zip opens; that kit-manifest.json exists and is well formed; that every listed file
         is in the zip with the listed size and SHA-256 and no other file is; that no entry is absolute,
-        holds "..", or is a link; that design/ holds the 14 documents (and a port's 00_SOURCE_ANALYSIS.md) and the tracker
+        holds "..", or is a link; that design/ holds the 11 documents (and a port's 00_SOURCE_ANALYSIS.md) and the tracker
+        (a legacy kit's 03, 05 and 06, at most one each, are accepted too, D-229)
         (an app kit; a kit-manifest.json without "kind" is one) or that the kit holds only record/00_INTAKE_RECORD.md
         and manifests/ (a record kit); and that folder_id equals --folder-id (case-insensitive). Reports every
         problem; on success prints KIT OK or RECORD KIT OK, with an app kit's environments when it lists them.
@@ -215,6 +216,7 @@ def load_docset_checker():
     if not os.path.isfile(path):
         fail(2, f"check_docset.py not found beside this script ({path}) — the skill's scripts/ folder is "
                 "incomplete.")
+    sys.dont_write_bytecode = True  # never leave __pycache__ in the skill's folder
     spec = importlib.util.spec_from_file_location("check_docset", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -239,10 +241,7 @@ def design_files(docset):
             continue
         if note:
             print("NOTE: " + note, file=sys.stderr)
-        arcname = DESIGN_PREFIX + os.path.basename(path)
-        entries.append((arcname, path))
-        if ext == "pptx":
-            decks.append({"path": arcname, "deck_format": deck_format(arcname)})
+        entries.append((DESIGN_PREFIX + os.path.basename(path), path))
     error, path = checker.check_tracker(docset)
     if error:
         errors.append(error)
@@ -355,7 +354,8 @@ def cmd_pack(a):
     print(f"  sha256: {sha256_file(out)}")
     print(f"  app_slug: {a.slug} · folder_id: {a.folder_id} · built_at: {built_at}")
     print("  files: " + ", ".join(f"{counts[area]} {area}/" for area in APP_AREAS))
-    print("  decks: " + ", ".join(f"{d['path']} ({d['deck_format']})" for d in decks))
+    if decks:
+        print("  decks: " + ", ".join(f"{d['path']} ({d['deck_format']})" for d in decks))
     for line in environment_lines(envs):
         print(line)
     for path in skipped:
@@ -524,29 +524,35 @@ def file_problems(zf, files, infos):
 
 
 def design_problems(listed):
-    """design/ must hold exactly one file per document of the set (decks .pptx or .md) and the tracker."""
+    """design/ must hold exactly one file per document of the set, at most one each of a legacy kit's 03, 05 and 06 (D-229), and the tracker."""
     checker = load_docset_checker()
     names = [p[len(DESIGN_PREFIX):] for p in listed if p.startswith(DESIGN_PREFIX)]
     problems = []
     for num, ext, label in checker.SPEC:
-        allowed = tuple(DECK_FORMATS) if ext == "pptx" else ("." + ext,)
-        hits = [n for n in names if n.startswith(num + "_") and "/" not in n and n.endswith(allowed)]
+        hits = [n for n in names if n.startswith(num + "_") and "/" not in n and n.endswith("." + ext)]
         if len(hits) != 1:
             problems.append(f"design set: {num} ({label}) — expected one document, found {len(hits)}")
+    legacy = 0
+    for n in checker.RETIRED:
+        allowed = (".md",) if n == "05" else tuple(DECK_FORMATS)
+        hits = [x for x in names if x.startswith(n + "_") and "/" not in x and x.endswith(allowed)]
+        legacy += len(hits)
+        if len(hits) > 1:
+            problems.append(f"design set: {n} (older set) — expected at most one document, found {len(hits)}")
     if checker.TRACKER not in names:
         problems.append(f"design set: {checker.TRACKER} is missing")
     analysis = [n for n in names if n == checker.SOURCE_ANALYSIS_FILE]
     others = [n for n in names if n.startswith(checker.SOURCE_ANALYSIS[0] + "_") and n != checker.SOURCE_ANALYSIS_FILE]
     if others:
         problems.append(f"design set: unexpected {', '.join(others)} (only {checker.SOURCE_ANALYSIS_FILE} may start with 00_)")
-    expected = len(checker.SPEC) + 1 + len(analysis)
+    expected = len(checker.SPEC) + 1 + len(analysis) + legacy
     if not problems and len(names) != expected:
         problems.append(f"design/ holds {len(names)} files, expected {expected}")
     return problems
 
 
 def deck_problems(decks, listed):
-    """decks must name each of the design set's two decks once, with the format its extension shows."""
+    """decks must name each deck a legacy kit holds (03, 06) once, with the format its extension shows; a new kit has none (D-229)."""
     expected = {p for p in listed if re.fullmatch(r"design/0[36]_[^/]+", p)}
     problems, named = [], set()
     for deck in decks:

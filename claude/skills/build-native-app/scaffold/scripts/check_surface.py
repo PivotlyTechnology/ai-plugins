@@ -30,7 +30,7 @@ What it enforces (structural trace-back — docs govern the data surface):
   6. Detail pages (D-58): a surface page with "show_in_menu": false is a detail page; its app.pages[] entry
      has show_in_menu false too, and a page the surface leaves in the menu is not hidden in app.pages[].
   7. The app's permission catalog (D-83): app.security.permission_codes is present and not empty (F17:
-     always sent; the app tool refuses a save whose claims has entries without it), and lists app.resolve, app.access, app.view,
+     always sent; the app tool refuses a save whose claims has entries without it), and lists app.access,
      every app claim and every page's required_claims and action claims (a missing one is a WARN: the role
      editor would not offer it for the app's roles). The codes of the platform calls the pages make come from
      the design, not from these files, and are not checked here.
@@ -310,7 +310,7 @@ def check_form_collisions(owners, errors):
             errors.append(f"[form] {listed} all produce the code '{claim}': rename one form.")
 
 
-APP_GATES = ("app.resolve", "app.access", "app.view")
+APP_GATES = ("app.access",)  # native-apps §2.2, app-page.md §10.1: opening the app and its pages needs app.access; no app.resolve is checked (D-252)
 AUTHORING_CODES = {"app.create", "app.edit", "app.delete", "app.list", "app.publish"}
 
 

@@ -9,7 +9,7 @@ Pages fetch through the hooks in `src/pivotly/hooks.js`, or an inline `useQuery`
 | Hook | Module | Query key | Stale time |
 |---|---|---|---|
 | `useDomainList(domain, params, opts)` | `hooks.js` | `['records', domain, system, page, pageSize, filters, rest]` | 30 s |
-| `useView(slug, parameters, options, opts)` | `hooks.js` | `['view', slug, parameters]`; paged (`options.limit` set), plus `{ limit, offset, countMode }`, keeping the previous page while the next loads | 30 s; 60 s with `options.aggregation: true` |
+| `useView(slug, parameters, options, opts)` | `hooks.js` | `['view', slug, parameters]`; paged (`options.limit` set), plus `{ limit, offset, countMode, filters }`, and with `options.filters` set, plus `{ filters }`, keeping the previous page while the next loads | 30 s; 60 s with `options.aggregation: true` |
 | `usePicklist(slug, picklistSpec, opts)` | `hooks.js` | `picklistKey` (`src/pivotly/options.js`): see "Picklists: static and dynamic" below | 5 min |
 | `useFkLabels(fkField, ids, opts)` | `hooks.js` | `['fkLabels', targetDomain, system, valueField, labelField, ids]` | 2 min |
 | `useRecordWrite(domain, { system, onSuccess })` | `hooks.js` | a mutation; on success it invalidates `['records', domain, system]` | — |
@@ -19,7 +19,7 @@ Pages fetch through the hooks in `src/pivotly/hooks.js`, or an inline `useQuery`
 | `usePivotly()` | `PivotlyProvider.jsx` | no query: the shell state (connection status, the resolved `app`, `claims`, `dataAccess`, `actions`, `retry`) | — |
 | `useMe()` | `src/pivotly/useMe.js` | no query: `{ loading, me, notInIam, error }` | — |
 
-`usePivotly()` and `useMe()` hold no domain data (F20). `useMe()` is called by the default layout for the user's name and otherwise only when the design shows or uses the signed-in user; identity comes from `/me`, never from decoding the token (P8, §10.16).
+`usePivotly()` and `useMe()` hold no domain data (F20). `useMe()` is called by the default layout for the user's name and otherwise only when the design shows or uses the signed-in user; identity comes from `/me`, never from decoding the token (P8, §10.19).
 
 What shares a cache entry with the stock components (`hooks.js`, F20, F36):
 
@@ -63,13 +63,13 @@ export function CloseOrder({ orderId }) {
 
 ## Wildcards and cached access
 
-- Search text sent in a `like` filter reads `*` and `?` as wildcards, also when the user types them (§5.1). The stock search sends `{ like: '*<text>*' }`.
-- A plain string filter value holding `*` or `?` is a pattern too (`*` any run of characters, `?` one character), and no escape is documented (§5.1): a value the user types into an equality filter can match more than itself.
-- Data-access results are cached for up to 15 minutes, so a change to the rules can take that long to apply (§6.6, §10.4).
+- Search text sent in a `like` filter reads `*` and `?`, and `%` and `_`, as wildcards, also when the user types them, ignoring case, a backslash making the character after it literal, though `\*` and `\?` match a literal `%` and `_` (§5, §10.4). The stock search sends `{ like: '*<text>*' }`.
+- A plain string filter value holding `*` or `?` is a pattern too (`*` any run of characters, `?` one character), matched as `like` matches it (§5.1): a value the user types into an equality filter can match more than itself.
+- Data-access results are cached for up to 15 minutes, so a change to the rules can take that long to apply (§3.3).
 
 ## Start calls
 
-`runWorkflow`, `runScript`, `invokePrompt`, `runProcessAction`, `runReport`, `startReport` and every write run from an event handler or `useMutation`, never inside `useQuery`: queries are retried and refetched, and no start has an idempotency key, so a repeat is a second run (§10 intro table, F20). Their waits and follow-ups are in `endpoints.md`, "Async starts".
+`runWorkflow`, `runScript`, `invokePrompt`, `runProcessAction`, `runReport`, `startReport` and every write run from an event handler or `useMutation`, never inside `useQuery`: queries are retried and refetched, and no start has an idempotency key, so a repeat is a second run (the §10 intro table's "Idempotent" column and each start call's *Idempotency.* line, F20). Their waits and follow-ups are in `endpoints.md`, "Async starts".
 
 ## On-demand loading and the shell
 
@@ -86,7 +86,7 @@ export function CloseOrder({ orderId }) {
 
 - No read is unbounded: Core Data read has no `all` option (unknown parameters are dropped) and its `limit` has no maximum (§10.4), so never an `all` and never a very large `limit`. `verify` catches only `all: true` passed to `coreDataRead` (F20).
 - `total` is null with `count_mode: none`, or with `estimate` when no estimate could be made, and `auto` may give an estimate (the default is `exact`, §10.4): page on `hasMore`, and show a count only when `total` is a number (F20).
-- The stock table numbers its pages only when `meta.count_mode` is `exact`; otherwise it shows Previous / Next on `hasMore`, and an estimate as "about N" (F20, §5.1).
+- The stock table numbers its pages only when `meta.count_mode` is `exact`; otherwise it shows Previous / Next on `hasMore`, and an estimate as "about N" (F20, §5).
 - Aggregations come from a data view, never a reduce over raw rows (F20).
 
 ## Page actions
@@ -100,7 +100,7 @@ Search is server-side: a `like` with `*` / `?` wildcards on the search field (F2
 ## Picklists: static and dynamic
 
 - A static picklist loads its published values whole: `usePicklist(slug)` (F20).
-- A dynamic picklist's field spec is marked `"dynamic": true` and carries its `source` from Phase 0 (`{ "type" }`, and for `domain_query` also `domain`, `value_attribute` and `label_attribute`); it loads lazily through resolve only, never through `/values`, since `/values` can keep values left from an earlier static publication (§10.23, F36). In page code it goes through `LazySelect`, `useLazyOptions` and `useOptionLabels`, never `usePicklist` with a search (F20).
+- A dynamic picklist's field spec is marked `"dynamic": true` and carries its `source` from Phase 0 (`{ "type" }`, and for `domain_query` also `domain`, `value_attribute` and `label_attribute`); it loads lazily through resolve only, never through `/values`, since `/values` answers an empty array for a picklist whose values come from a domain or a data view (§10.26, F36). In page code it goes through `LazySelect`, `useLazyOptions` and `useOptionLabels`, never `usePicklist` with a search (F20).
 - `usePicklist` keys (`picklistKey`): `['pklOptions', slug]` with no parameters, no search and no `dynamic` (or `searchable`) flag (empty parameters count as none); the flag adds `'resolve'`; parameters or a debounced search term take its place: `['pklOptions', slug, parameters, search]`. So a resolve-only load never shares an entry with a `/values` load, and a parameterized list fetches again when its parameters change (F20).
 - A static picklist whose `/values` read fails or is empty is then resolved, and resolve's failure counts (F20).
 
@@ -115,7 +115,7 @@ Search is server-side: a `like` with `*` / `?` wildcards on the search field (F2
 
 - A picklist field without an `optionsSource` is keyed as `usePicklist` keys the same load: the table and the form's preloaded select share the entry only with a `usePicklist` call that loads the same way (same parameters, search and `dynamic` flag) (F20, D-30).
 - The helpers log every failure (`console.warn` with slug, status and code) (F20).
-- Claims: `picklist.view` for the values (§10.23), and `picklist.resolve` for resolve, a static picklist's resolve fallback included: the resolve that follows when its `/values` read comes back empty or fails, which needs `picklist.resolve` too (`picklist.md` §3).
+- Claims: `picklist.view` for the values (§10.26), and `picklist.resolve` for resolve, a static picklist's resolve fallback included: the resolve that follows when its `/values` read comes back empty or fails, which needs `picklist.resolve` too (`picklist.md` §3).
 
 ## FK labels
 
@@ -132,21 +132,49 @@ Search is server-side: a `like` with `*` / `?` wildcards on the search field (F2
 
 ## Data views
 
-- A data view returns every row unless it is read in pages: `executeView(slug, parameters, { limit, offset, countMode })` and `useView(slug, parameters, { limit, offset, countMode })` take `limit` (1–1000), and only with it `offset` and `countMode` (without `limit` both are dropped and the whole view is read, §10.22), then return `hasMore` and `total`, which is null unless `countMode` is `exact`, `estimate` or `auto` (a view's default is `none`, unlike a record list's `exact`, §10.22); a whole view larger than the deployment's whole-view limit is refused with `DATA_VIEW_TOO_MANY_ROWS`, so a view that backs a list pages (§10.22, §5.2, D-118, D-119). A view that declares `p_limit` and `p_offset` receives `limit` and `offset` in them, never from `parameters`, and reports `hasMore` on every full page with `none` and `estimate`, so its last page may be followed by an empty one (§10.22).
-- A view's rows are read with the access of the data group it was published for, not the caller's, and `X-App-Slug` and `X-Tenant-Id` do not filter them; the caller needs `data_view.execute` and a read right on the view, and gets only the output columns they may read (§10.22, F20). A badge or aggregation shows what the view selects, not what this user may see.
-- A parameter narrows the rows but is not access control (§10.22, F20).
+- A data view returns every row unless it is read in pages: `executeView(slug, parameters, { limit, offset, countMode, filters })` and `useView(slug, parameters, { limit, offset, countMode, filters })` take `limit` (1–1000), and only with it `offset` and `countMode` (without `limit` both are dropped and the whole view is read, §10.25), then return `hasMore` and `total`, which is null unless `countMode` is `exact`, `estimate` or `auto` (a view's default is `none`, unlike a record list's `exact`, §10.25); a whole view larger than the deployment's whole-view limit is refused with `DATA_VIEW_TOO_MANY_ROWS`, so a view that backs a list pages (§10.25, §5, D-118, D-119). Both also take `filters` (column → condition, as §5.1), sent with or without `limit`, for a view-backed view only: a function-backed view refuses them (400 `DATA_VIEW_FILTERS_NOT_SUPPORTED`) and is narrowed through its declared parameters, and an unknown operator is refused (`DATA_VIEW_FILTERS_INVALID`) (§10.25, D-281). A view that declares `p_limit` and `p_offset` receives `limit` and `offset` in them, never from `parameters`, and reports `hasMore` on every full page with `none` and `estimate`, so its last page may be followed by an empty one (§5).
+- A view's rows are read with the access of the data group it was published for, not the caller's access to the domains under it, and no tenant reaches the call; the caller needs a read right on the view (no permission code is checked; `X-App-Slug` picks the `app` roles that count for it), and gets only the output columns they may read and, on a view that is not function-backed, only the rows the row rules of their own grants on the view allow (§10.25, F20, D-249). A badge or aggregation shows what the view selects, not what this user may see.
+- A parameter narrows the rows but is not access control (§10.25, F20).
 
 ## Record ids and selects
 
-- Read rows carry the record id as `id` and `core_record_id` (the platform's record columns, §10.4; `force_meta` has no effect, §14.5).
-- Write responses carry both; updates and deletes send it as `parameters.core_record_id` (§10.3, F20).
+- Read rows carry the record id as `id` (§10.4).
+- Write responses carry it as `meta.core_record_id` (§10.3); updates and deletes send it as `parameters.core_record_id` (§10.3, §10.4).
 - Select options never carry an undefined value: the option loaders drop them (F20, `options.js`).
 
 ## Attachments
 
-- `listAttachments(domain, coreRecordId, { page, pageSize })` pages with a 0-based `page` and a `pageSize` of 1–100 (default 10); the total is `data.rowCount`, returned as `total` (§5.3, §10.9).
+- `listAttachments(domain, coreRecordId, { page, pageSize })` pages with a 0-based `page` and a `pageSize` of 1–100 (default 10); the total is `data.rowCount`, returned as `total` (§5, §10.11).
 - A synchronous delete (also with `hard_delete: true`) that names `core_record_id` removes the record's attachments once the delete succeeds; a failure there does not change the answer (§10.3). A delete confirmation on a record with attachments says so (F20); `RecordCrud`'s does.
 - The download takes the list row's `fileId`: see `endpoints.md`, "Endpoint and helper index".
+
+**Upload folders (D-127).** The uploads (`uploadAttachment`, `uploadAttachmentBase64`) take `parentFolder` and `subFolder`:
+
+- The file is stored in `<parent_folder>/<domain>/<sub_folder>` (§10.10), a path of folder names that always starts at the top level of the `fsl-local` storage location (backend check, D-127). Each part is matched by its exact name, and a missing level is created on upload, with no folder call and no folder grant: an upload needs only `attachment.create`.
+- Either field may be left out; with neither, every record of the domain shares the domain folder.
+- Each field is text, split on `/`, each part trimmed and empty parts dropped, with at most 10 parts, none of them `.` or `..`, longer than 255 characters or holding `\` or a control character (400 otherwise, §10.10). A folder name built from data (a date, a project name) goes through `folderName()`, which turns `/`, `\` and control characters into `-`.
+- Both folders are the user's choice at the design gate, per domain the app attaches files to, recorded in LLD-1 §2:
+  - a parent folder or none: recommended `<app_slug> files`, the same on every upload, never the name of the package's base folder of `folders.md`. Folders here are matched by name, so a renamed folder starts a new chain, and record files would sit beside the `v<N>/` folders;
+  - a sub-folder or none, for example one per record, its name built from record values through `folderName()`.
+
+  A port offers the source's values.
+
+**File names (D-127).**
+
+- The helpers store every file as `<name>__<coreRecordId>.<ext>` (`storedName()`). A file name must be unique among the live files of its folder (a repeat answers 500 `Failed to save file: ` followed by the database's own message, in an English locale `duplicate key value violates unique constraint "<…>"`, with no `error_code` and no `details`: §10.10, D-279); the record id keeps records apart with or without a sub-folder, so only the same name twice on one record clashes.
+- Lists show `displayName(logicalName)`, which drops the suffix (a name without one shows as stored), and a download is saved under it.
+- Before an upload the page runs `uploadName()`: `"`, `\` and characters above U+00FF are removed, since the download sends the name unescaped (§10.12); `/` and control characters are removed, and a name over 217 characters is cut before its extension, as precautions; a name left with nothing but an extension becomes `file`. When the result differs from the file's name, the page warns first (which characters it removes, or that it shortens the name) and shows the result, with the choice to upload it or rename.
+- It then reads `attachmentNames()` (every page of §10.11, each shown name mapped to its list row): a name already on the record gets a notice with an editable name prefilled from `nextFreeName()` (`<name> (2).<ext>`), which is all it offers under the design gate's `rename` (the default); under `rename or replace` (D-129) it also offers to replace the file.
+- A 500 that `isDuplicateName()` recognises (§10.10; what the losing upload gets when two uploads of one name race is not documented) gets the same notice.
+- An event rule on these files matches on the domain or the file category, or on a name that starts with or contains a value, never on an exact name.
+
+**Removing and replacing (D-129).**
+
+- A page whose domain the design gate lets remove attachments shows a remove control on each list row through `GatedButton` on `attachment.delete` (D-100: disabled with the permission message, never hidden), confirmed in a `ConfirmDialog` ("Remove <shown name> from this record?").
+- It calls `removeAttachment(row.fileId, row.domain, coreRecordId)` with the list row's own `fileId` and `domain` exactly (another domain, letter case included, answers 200 and removes nothing, §10.13), then reads the record's list again; a 404 is shown as already removed (§10.13).
+- Replace is confirmed first ("The current <shown name> is removed before the new file is uploaded"), then `replaceAttachment(row, coreRecordId, file, options)` removes the old attachment and uploads the new file with `uploadAttachment()`'s options: there is no replace call, and a second live file of the name is refused, while a removed file's name no longer counts (§10.10, §10.13).
+- When the upload then fails, the error carries `removedFirst`: the page says the old file is already removed and keeps the picked file so the user can retry the upload. A duplicate-name 500 there (`isDuplicateName()`) means an earlier removal whose file delete failed left the file in place (§10.13), so the page offers the `nextFreeName()` notice instead of a retry.
+- `attachment.delete` goes on the app's `app` role only, and only when a page of that domain removes or replaces attachments: the call checks only that permission (§10.13), so a holder can remove any attachment whose ids it knows.
 
 ## Typed inputs and display formatting
 
@@ -202,7 +230,7 @@ Opening a form and saving it are checked apart, from what the app and page resol
 
 You don't have permission to perform this action.
 
-**Refused writes.** A write refused by data access or row rules shows the same sentence (`writeErrorText`, `isForbidden` from `src/pivotly/access.js`), never which check failed (F20). `isForbidden(errorOrResult)` returns a boolean; `writeErrorText(errorOrResult, fallback)` returns the sentence for a refusal, else the failure's own text. `isForbidden` matches the codes `insert_access denied`, `update_access denied`, `delete_access denied`, `purge_access denied`, `upsert requires insert and update access` and `ROW_SCOPE_DENIED` at any status (`ROW_SCOPE_DENIED`: §10.3 gives it 403; the other five: `core-data.md` §10.1 gives them 500, A-31); §10.3 answers a write refused by data access with 403 `DATA_ACCESS_DENIED`, which `isForbidden` catches only as "any other 403"; a read refused by data access, `READ_ACCESS_DENIED` (400 with the generic code `P0001`, §10.4; a list shows the sentence in place of its rows); and any other 403 except `domain disabled`.
+**Refused writes.** A write refused by data access or row rules shows the same sentence (`writeErrorText`, `isForbidden` from `src/pivotly/access.js`), never which check failed (F20). `isForbidden(errorOrResult)` returns a boolean; `writeErrorText(errorOrResult, fallback)` returns the sentence for a refusal, else the failure's own text. `isForbidden` matches the codes `DATA_ACCESS_DENIED`, `insert_access denied`, `update_access denied`, `delete_access denied`, `purge_access denied`, `upsert requires insert and update access` and `ROW_SCOPE_DENIED` at any status (`DATA_ACCESS_DENIED` and `ROW_SCOPE_DENIED`: §10.3 gives them 403; the other five: `core-data.md` §10.1 gives them 500; the two docs differ, A-31, D-280); a read refused by data access, `READ_ACCESS_DENIED` (400 with the generic code `P0001`, §10.4; a list shows the sentence in place of its rows); and any other 403 except `domain disabled`.
 
 Every other failure, a disabled domain included, keeps its own text: shown inside the open dialog when the write came from it (a Save's), and on the page for a refused Delete, since its confirmation closes; closing the dialog clears it (F20).
 
@@ -249,7 +277,7 @@ The title's words stay as they are. A record action on a page whose domain sourc
 | Read (§10.4) | `domain` (non-empty); `system` (`core` unless the domain uses another; the helpers send `core` when it is omitted); `tenant_id` on a multi-tenant domain, added by the helpers |
 | Write (§10.3) | `domain`, `system`, `operation`, `latency` (the helpers send `synchronous` when it is omitted); `core_record_id` for updates and deletes |
 
-`system` must be a string: an empty one is refused on a domain whose access depends on the system (400 `22023`) and accepted on others (§10.4). The helpers also fill `parameters.app_slug` (§10.3, §10.4).
+`system` must be a string, and an empty one means `core` (§10.4). The helpers also fill `parameters.app_slug` (§10.3, §10.4).
 
 ## Persistent dialogs
 
@@ -309,15 +337,15 @@ The full rules are in `frontend.md`, "Detail pages and navigation".
 
 ## Reports
 
-F30 in full (D-56). A page may preview a published report as HTML and download it as a PDF, at run time, as the signed-in user.
+F30 in full (D-248). A page may preview a published report as HTML and download it as a PDF, at run time, as the signed-in user (or, for a report the design gate gave Run As, as a service account, "Run As" below, D-248).
 
-**The pair.** Each printable view is a pair of published `html` reports from the same template (§7.5): one with output `html` for the preview (§10.18 returns its `htmlContent` inline, with no `downloadUrl`) and one with output `pdf` for the download (each run stores a new file in a shared platform folder, "Report Outputs", `report.md` §10.1, and returns its `downloadUrl`). No other report type or output is offered: an `interactive` report's `pdf` output is rendered from the report's saved definition, which can differ from the published snapshot (§10.18), and the other report routes are not called (§13 rows 34–42, P7; `endpoints.md`, "Must not call").
+**The pair.** Each printable view is a pair of published `html` reports from the same template (§10.21, Outputs): one with output `html` for the preview (§10.21 returns its `htmlContent` inline, with no `downloadUrl`) and one with output `pdf` for the download (each run stores a new file in a shared platform folder, "Report Outputs", `report.md` §10.1, and returns its `downloadUrl`). No other report type or output is offered: an `interactive` report's `pdf` output is rendered from the report's saved definition, which can differ from the published snapshot (§10.21), and the other report routes are not called (§13 rows 45–53, P7; `endpoints.md`, "Must not call"). A port may keep a source's download-only view: only the `pdf` report, with the page's own Download button (F43 point 11, D-128). A report's images (`assets[].fileId`, `report.md` §6.8) are files of one environment: in every other environment each image is uploaded there and the report's `assets[].fileId` set and published there, as the administrator file says (D-128). Saving and publishing check each image against the person doing it and the tenant sent: a folder that person can't `read` fails with `ASSET_FORBIDDEN`, a file of another tenant (with no tenant sent, any file that has one) with `ASSET_FILE_NOT_FOUND`; on a run an image that can't be embedded fails the run (`EXE.ASSET_UNAVAILABLE`, `report.md` §6.8, §10.1). The reference doesn't say whether a run checks the user's own access to the folder, so the roles that run the report get `read` on the images' folder.
 
-**The code.** Pages use `src/components/ReportView.jsx` (`previewSlug`, `pdfSlug`, `parameters`, `fileName`, `title`, `height`, `allowed`) or the helpers in `src/pivotly/api/reports.js` (`runReport`; `startReport` and `followReportRun` for a run too long to wait for, §10.19; `downloadReportFile`; `reportProblem`). Each button is one run, a start (F20).
+**The code.** Pages use `src/components/ReportView.jsx` (`previewSlug`, `pdfSlug`, `parameters`, `fileName`, `title`, `height`, `allowed`) or the helpers in `src/pivotly/api/reports.js` (`runReport`; `startReport` and `followReportRun` for a run too long to wait for, §10.22; `downloadReportFile`; `reportProblem`). Each button is one run, a start (F20).
 - The preview's HTML is shown only in an `<iframe sandbox="" srcDoc>` (no scripts, no access to the app), never put into the app's own page.
-- The PDF is fetched from the file id in `downloadUrl` on the baked API base (§10.7), never from the URL's own host, and saved as `<fileName>-<YYYY-MM-DD>.pdf` (the file name header is not readable cross-origin, §3.5).
+- The PDF is fetched from the file id in `downloadUrl` on the baked API base (§10.9), never from the URL's own host, and saved as `<fileName>-<YYYY-MM-DD>.pdf` (the file name header is not readable cross-origin, §3.5).
 
-**Permissions.** `report.execute` for every run (§3.3, §3.4), and, for the run to be recorded (and followed with `startReport` / `followReportRun`), the person may view and execute the report itself, decided with no app, where an access grant on the report from any of their roles decides first and, when none decides and the report is not restricted, `report.view` and then `report.execute` count only from platform roles, assigned directly with no app and no tenant or held through a group (§10.18, §3.3): so each report the pages run gets an access grant (view and execute) on the `app` role (F40, D-126); a report with a `data-view` source needs no `data_view.execute` (it is not checked for a source, §10.18) but a read right on the view for the identity the report runs as, decided in the run's tenant with no app context (§10.18, F40; `baked-values.md`, "The tenant"). A report is not a page data source (`app_page` `data[]` takes `domain`, `view` or `file_set`) and not an action type, so the page resolve says nothing about it. `checkMyPermission` returns a boolean: `false` for the endpoint's `isAuthorized: false` (§10.17).
+**Permissions.** `report.execute` for every run (§3.3, §3.4), and, for the run to be recorded (and followed with `startReport` / `followReportRun`), the person may view and execute the report itself (a report given Run As: the account, below), decided with no app, where an access grant on the report from any of their roles decides first and, when none decides and the report is not restricted, `report.view` and then `report.execute` count only from platform roles, assigned directly with no app and no tenant or held through a user group (§10.21, §3.3): so each report the pages run gets an access grant (view and execute) on the `app` role (F40, D-126) (except a report given Run As, below); a report with a `data-view` source needs a read right on the view for the identity the report runs as (no permission code is checked for a data view, §10.21, §10.25), decided in the run's tenant with no app context (§10.21, F40; `baked-values.md`, "The tenant"). A report is not a page data source (`app_page` `data[]` takes `domain`, `view` or `file_set`) and not an action type, so the page resolve says nothing about it. `checkMyPermission` returns a boolean: `false` for the endpoint's `isAuthorized: false` (§10.20).
 `ReportView` takes `allowed`: pass `false` when `checkMyPermission('report.execute')` returns `false`, and both buttons are shown disabled with the permission message
 (D-100; `GatedButton` with `allowed={false}`, never hidden; a page with its own buttons over `runReport` and `downloadReportFile` uses `GatedButton` the same way). Every call still handles the 403. When a tenant is baked every report call carries it, so the check passes `{ withTenant: true }`; without a baked tenant it is called without that option (P3; which calls carry it: `baked-values.md`, "The tenant"):
 
@@ -338,19 +366,28 @@ export function InvoicePrint({ invoiceId, issuedOn }) {
 }
 ```
 
-**The folder.** A PDF also needs `folder.download` and a `read` grant on "Report Outputs", the folder the report's files are stored in (`report.md` §10.1; §10.7, §7.2, §10.17), which this skill never grants: an administrator must (only a holder of `*.*` passes folder checks without it, §10.17). Without the grant the user receives 403 `You do not have access to this folder` on the file of their own run. A `read` grant on that folder lets a user download any report file in it whose id they hold (§10.7), and any holder of `report.execute` can read any run of the report by id (§10.19): raise both as one `decision` per report at the design gate, naming both risks; the grants are an administrator's (F2, F18).
+**The folder.** A PDF also needs `folder.download` and a `read` grant on "Report Outputs", the folder the report's files are stored in (`report.md` §10.1; §10.9, §7, §10.20), which this skill never grants: an administrator must (only a holder of `*.*` passes folder checks without it, §10.9). Without the grant the user receives 403 `You do not have access to this folder` on the file of their own run. A `read` grant on that folder lets a user download any report file in it whose id they hold (§10.9), and any holder of `report.execute` can read any run of the report by id (§10.22): raise both as one `decision` per report at the design gate, naming both risks; the grants are an administrator's (F2, F18).
 
-**Parameters.** Sent explicitly: the page sends the values a default written `{{userId}}`, `{{tenantId}}` or `{{now}}` would fill in itself, rather than leaving them to the report's defaults (§10.18, §14.5: those defaults keep the values of the first run of that report version on that server that UTC day; a caller that needs its own value sends the parameter).
+**Parameters.** Sent explicitly: the page sends the values a default written `{{userId}}`, `{{tenantId}}` or `{{now}}` would fill in itself, rather than leaving them to the report's defaults (§10.21: send parameters whose default depends on the caller or the time explicitly).
 
-**Sources and their identities** (§10.18, §10.22):
+**Sources and their identities** (§10.21, §10.25):
 
 | Source | Runs as |
 |---|---|
-| Data view | as the caller, read like a whole-view run: the caller's read right on the view decides (none refuses the source; unreadable output columns are left out), in the run's tenant with no app context; `data_view.execute` is not checked; a view over the whole-view row limit fails the source (`DATA_VIEW_TOO_MANY_ROWS`); the view reads its rows with the access of the data group it was published for, not the caller's |
-| Record | the user's data access, evaluated with the run's tenant and no app unless the source maps an `app_slug`: direct platform roles assigned with no app and no tenant count, and every role held through a group counts, so its domain's Read goes on the `app` role's data group, with the `app` role held through the user group; a record source on a multi-tenant domain maps `app_slug` from the report's `app_slug` parameter with P3's guards (an `enum` of the apps' slugs, and `required` or a `default` from it), `"parameterMapping": { "app_slug": "{{parameters.app_slug}}" }` (`report.md` §6.6, §6.7), each page sending the baked slug, and its Read stays on the `tenant` role, never on the `app` role, where it would apply in every tenant; platform roles do not count for it, so a script or workflow job that runs such a report as a service account needs that app's `tenant` role for the run's tenant (§10.18, §6.6; P3, F40, D-126); the Technical Design's §4 records each such source's parameter, `enum` and mapping; a 400 `Parameter validation failed` whose `parameterErrors` name `app_slug` means the page sent none or a slug outside the `enum`; a run without a tenant fails that source (`TENANT_REQUIRED` in `EXE.SOURCE_FAILED`, §10.4) |
-| Script | its script gets an access grant on the `app` role and F7's default Run As `decision`, since the source is queued like a script run, as the script's default Run As account when it has one, otherwise as the user, and refused the same way when that identity may not view and execute the script, decided with no app and the run's tenant, where an access grant counts from every role of that identity and a permission code only from platform roles assigned with no app and no tenant (§10.18, §3.3; F40, D-120, D-126) |
+| Data view | as the Run As account, else the caller, read like a whole-view run: that identity's read right on the view decides (none refuses the source; unreadable output columns are left out), in the run's tenant with no app context; no permission code is checked; a view over the whole-view row limit fails the source (`EXE.SOURCE_FAILED`, with the message `Data view "<slug>" returns more than <max> rows, …`; the `DATA_VIEW_TOO_MANY_ROWS` code is not passed on, §10.21); the view reads its rows with the access of the data group it was published for, and that identity's data access on the view then decides what is returned (§10.25) |
+| Record | the user's data access, evaluated with the run's tenant and no app unless the source maps an `app_slug`: direct platform roles assigned with no app and no tenant count, and every role held through a user group counts, so its domain's Read goes on the `app` role's data group, with the `app` role held through the user group; a record source on a multi-tenant domain maps `app_slug` from the report's `app_slug` parameter with P3's guards (an `enum` of the apps' slugs, and `required` or a `default` from it), `"parameterMapping": { "app_slug": "{{parameters.app_slug}}" }` (`report.md` §6.6, §6.7), each page sending the baked slug, and its Read stays on the `tenant` role, never on the `app` role, where it would apply in every tenant; platform roles do not count for it, so a script or workflow job that runs such a report as a service account needs that app's `tenant` role for the run's tenant (§10.21, §6.6; P3, F40, D-126); the Technical Design's §4 records each such source's parameter, `enum` and mapping; a 400 `Parameter validation failed` whose `parameterErrors` name `app_slug` means the page sent none or a slug outside the `enum`; a run without a tenant fails that source (`TENANT_REQUIRED` in `EXE.SOURCE_FAILED`, §10.22, §10.4) |
+| Script | its script gets an access grant on the `app` role and F7's default Run As `decision`, since the source is queued like a script run, as the script's default Run As account when it has one, otherwise as the user, and refused the same way when that identity may not view and execute the script, decided with no app and the run's tenant, where an access grant counts from every role that identity holds directly or through a user group with no tenant or the run's, whatever the app, and a permission code only from platform roles assigned with no app and no tenant (§10.21, §3.3; F40, D-120, D-126) |
 
-Any failing source fails the run (§10.18).
+Any failing source fails the run (§10.21).
+
+**Run As (D-248).** For a report whose data every app user may see and none of whose sources maps `app_slug` (P3: such a source reads through the app's `tenant` role, which the account never holds), the design gate's report `decision` also offers Run As in place of the user-group path, which stays the default (`design-gate.md`). The page passes `ReportView` the slug of a Pivotly variable, `<app_slug>-run-as-<name>`, as `runAsVariable`; `ReportView` reads it with `getVariable` at each run and sends the id as `run_as_id` (§3.4, §10.21), and the report's sources then read as that account (§10.21, §6.6). A report given Run As is run only through `ReportView`'s `runAsVariable`, never through a page's own `runReport` or `startReport` call.
+- **The id** is an internal value (P17 point 6, D-116): set by each environment's administrator, recorded in LLD-2's values table, with `variable.view` on the app's permission list and every `app` role (F17).
+- **The account** is a service account (`RUN_AS_INVALID` otherwise), made for this report alone (never one a schedule, script, workflow, event rule or another report runs as, and never an existing account: every app user is delegated to it), one per environment. The doc doesn't say how a service account's own tenant is set, and the account is made with none (`roles-permissions.md` §10.2, §10.3 take none); in a multi-tenant app its data group's Read is the only bound, so a data-view source over a multi-tenant domain gets a row rule on the run's tenant on that data group, or the design gate records that every tenant's rows are shown (TD §10).
+- **Its role.** A `platform` role of its own, assigned only to it with no app and no tenant (as F40's scheduled-run role, D-122), holding `report.execute` (asked of the account, `RUN_AS_NOT_AUTHORIZED`, §3.4), the access grant on the report (view and execute: the run is recorded for the account, §3.3, so it is on that role, not on the `app` role; without it the run is refused with `22023` or `ACCESS_DENIED`, §10.21) and, for a script source, the grant on its script and Read on what the script reads (it runs as the account, §10.21; F7's default Run As `decision` does not apply to it); that role's data group holds Read on exactly the report's data-view sources and record-source domains. The account never holds the app's `app` or `tenant` roles.
+- **Delegations.** Everyone who runs the report needs a live delegation to the account, given once to each user group whose `app` role opens a page that runs the report (one delegation per user group; §10.21: directly or through a user group). The tester's user group: the user group, among those whose `app` role opens a page that runs the report, of the person the Testing Strategy names for the report's acceptance check (in index.html mode, asked before the acceptance run); asked when that person is in none or in several of them. It has F45's `delegation` row, closed by that person's passing run, however their delegation is given (§10.21; D-142, D-173); every other such user group's delegation is not a checklist row: ADMIN_SETUP and the Still-to-do list name each of them, the account and the report, for the administrator to give and verify, and they don't block completion (`checklist.md`, D-248).
+- **The risk**, named by the gate in exactly these words: "Run As shows everyone who runs this report what the service account sees: no data access or row rule of their own applies. A delegation is not tied to this report: anyone delegated can run any prompt, script, workflow or report the account may run, so the account holds only this report's permission and data."
+- **The person** still needs `report.execute` for the buttons' check and the status read (§10.20, §10.22) and, for the PDF, `folder.download` and the "Report Outputs" grant (§10.9); a parameter a default written `{{userId}}` fills gets a user id, never the account's, worked out at the report version's first run that day (UTC) and reused for its later runs that day (§10.21, D-248), and narrows the rows without being access control, so the page still sends it explicitly (above).
+- **Refusals.** A refusal of the account (`RUN_AS_*`, §3.4; `22023` or `ACCESS_DENIED`, §10.21) shows as `reportProblem`'s `run-as` kind; a variable that can't be read or holds no id fails the run instead of running it as the person (`ReportView`). The Technical Design's §4 records the account, its variable, its role, its data group and the delegations, and §10 the accepted exposure.
 
 **Declaring and sampling.** Each report a page runs is declared in that page's `surface.json` reads as `{ "kind": "report", "slug": … }` and has a sample in `preview.js` (F13, F15). Both reports, and the scripts, domains and data views their sources run, are found at gap analysis and brought to a published state in Phase 0 through `manage-report` (F7, F14). The Technical Design's §4 records each pair, its parameters and where each value comes from, its sources and the grants it needs.
 
@@ -362,7 +399,7 @@ Any failing source fails the run (§10.18).
 | No folder grant | the PDF was created but cannot be opened: ask an administrator for `read` on "Report Outputs" |
 | 400 `Parameter validation failed` | the parameter errors |
 | 404 `Report has not been published not found` | publish it (a publish-only fix, D-28) |
-| A 500 | its message (a source, context or storage step, or the rendering service, failed, §10.18, §11) |
+| A 500 | its message (a source, context or storage step, or the rendering service, failed, §10.21, §11) |
 | A wait-mode 500 | carries no execution id: start the run queued (`startReport`) to read its error |
 | An `executionId` of `""` | the run could not be recorded (`reportProblem` kind `not-recorded`) |
 

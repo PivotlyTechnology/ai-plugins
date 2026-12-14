@@ -1,7 +1,7 @@
 import React from 'react';
 import {
   IconArrowLeft, IconBan, IconCheck, IconChevronLeft, IconChevronRight, IconDeviceFloppy, IconDownload, IconEye,
-  IconFilterOff, IconPencil, IconPlayerPlay, IconPlus, IconPrinter, IconRefresh, IconSearch, IconSend, IconTrash,
+  IconFilterOff, IconLogout, IconPencil, IconPlayerPlay, IconPlus, IconPrinter, IconRefresh, IconSearch, IconSend, IconTrash,
   IconUpload, IconX,
 } from '@tabler/icons-react';
 import design from '../pivotly/design.json';
@@ -37,6 +37,7 @@ export const BUTTON_ICONS = {
   send: IconSend,
   run: IconPlayerPlay,
   print: IconPrinter,
+  logout: IconLogout,
 };
 
 /** Whether buttons carry icons in this app (design.json buttonIcons, set in generate mode). */

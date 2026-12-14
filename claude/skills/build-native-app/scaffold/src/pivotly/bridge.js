@@ -25,7 +25,7 @@
 //   - every request carries X-App-Slug (the baked slug); X-Tenant-Id only when a helper passes it
 //     (config.js tenantHeaders(): process-engine resolves and actions on a multi-tenant domain, report runs,
 //     their status reads and file downloads, and a withTenant permission check, P3);
-//   - errors keep the HTTP status and the body; a 2xx answer whose envelope says error: true (the §10.14
+//   - errors keep the HTTP status and the body; a 2xx answer whose envelope says error: true (the §10.17
 //     refusals: HTTP 200 with envelope status 422 / 429) takes the envelope's status instead.
 import { API_BASE, APP_SLUG, CONFIG_ERRORS } from './config';
 
@@ -186,8 +186,8 @@ async function readBody(res) {
   try { return JSON.parse(text); } catch { return { raw_text: text }; }
 }
 
-// Where a code can sit (§4.2): error_code, meta.code (USER_NOT_IN_IAM, §10.14 refusals), details.reasonCode
-// (§10.11 MAX_QUEUED_EXCEEDED), meta.reason (§10.21 action refusals).
+// Where a code can sit (§4): error_code, meta.code (USER_NOT_IN_IAM, §10.17 refusals), details.reasonCode
+// (§10.14 MAX_QUEUED_EXCEEDED), meta.reason (§10.24 action refusals).
 function codeOf(body) {
   if (!body || typeof body !== 'object') return null;
   return body.error_code || body.meta?.code || body.details?.reasonCode || body.meta?.reason || null;

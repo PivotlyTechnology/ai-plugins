@@ -2,7 +2,7 @@
 // app runs on the Portal's origin, so a javascript: URL taken from data would run with the Portal's rights.
 // It returns the URL for http:, https:, mailto:, tel: and blob: and for a fragment (#…), and undefined for
 // anything else: javascript:, vbscript:, data:, and a relative path (which does not resolve in the blob:
-// frame anyway, native-apps.md §2.3). `verify` fails on such a value not passed through it.
+// frame anyway, native-apps.md §6.3). `verify` fails on such a value not passed through it.
 const ALLOWED = /^(?:https?:|mailto:|tel:|blob:)/i;
 
 export function safeUrl(value) {

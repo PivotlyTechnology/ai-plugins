@@ -21,6 +21,11 @@ STOP** — do not advance past its phase. Every build item traces back to a TD s
 The ordered path from the approved Technical Design to a **built, uploaded, published** app. Each phase has
 work items (mapped to TD sections) and a verification gate; an unresolved gate halts the build.
 
+**Snapshots chosen at Step 4 (F10, D-229, D-259):** none (also when the question was not asked, D-258) | <03 Technical
+Design deck · 05 Functional Walkthrough · 06 Functional Design deck, the ones the user chose>. Read back after the
+design approval to write them into `<docset>/snapshots/`; never part of this plan's gates, and an amend never reads or
+changes it.
+
 ## 2. Sequencing principles
 Author + publish any missing config items **before** app code; contracts (published slugs, claims) before
 UI; reuse before create; converge everything on the TD's one worked example; nothing net-new invented in

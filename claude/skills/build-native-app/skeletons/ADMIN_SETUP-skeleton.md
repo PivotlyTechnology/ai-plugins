@@ -1,21 +1,50 @@
 # Skeleton — Setup for your Pivotly administrator (the file the user forwards)
 
-Made at the end of the pipeline (F39) from the administrator part of `STILL_TO_DO-skeleton.md`: the same
-tables, with step-by-step Portal instructions under each. Given to the user only, as a PDF when the host can
-make one, otherwise as Markdown (F39); a Markdown copy is kept with the design set. Never uploaded to Pivotly.
+Made whenever the build stops for an administrator's item (D-136: at Step 8 with no storage location enabled,
+or when a save or publish is refused for the user's own permissions) and again at the end of the pipeline (F39),
+from the `administrator` rows of the completion checklist (F45) and the administrator part of
+`STILL_TO_DO-skeleton.md`: the same tables, with step-by-step Portal instructions under each. Also made on request
+after a completion check, from the rows still open (D-140). Always under the same name: each copy replaces the one
+before. Given to the user only, as a PDF when the host can make one, otherwise as Markdown (F39); a Markdown copy
+is kept with the design set. This file is never uploaded to Pivotly; its items are, as the checklist's rows (D-139).
 
 **How to use:** keep only the sections that have something in them, in this order. The Portal steps come from
 `admin-data-access-control` (data groups) and `admin-roles-permissions` (roles, permissions, folder grants);
-the steps for settings, secrets, connections and the storage location are written by this skill and say when
-the Portal's exact steps aren't documented. Never write a secret's value or a credential.
+the steps for the service account, settings, secrets, connections and the storage location are written by this
+skill and say when the Portal's exact steps aren't documented. Never write a secret's value or a credential. Each
+item carries its checklist ID, `C-<n>`: after its name, or in a table as the first cell of its row, so the
+administrator and the user can name it. In a copy that replaces an earlier one, keep each item the checklist marks
+done and mark it **Done** (<YYYY-MM-DD>).
 
 ---
 
 # <App> — setup for your Pivotly administrator
 
-**App:** <App> (`<app-slug>`) · **Asked for by:** <user's name> · **Date:** <YYYY-MM-DD>
+**App:** <App> (`<app-slug>`) · **Asked for by:** <user's name> · **Date:** <YYYY-MM-DD> · **Checklist:**
+revision <R>
+<only when it replaces an earlier copy:> · **Replaces:** the copy of <YYYY-MM-DD>; items marked **Done** are already in
+place
 
 <One short paragraph: what <App> is for, who uses it, and what this setup lets them do.>
+
+<only in a copy made before the end of the pipeline:> **Do first:** <the items the build is waiting for, by section,
+and why>. The rest can be done at any time.
+
+<only when a save or publish was refused for <user's name>'s own permissions (F18):>
+## Your own access
+<user's name> can't save or publish <App>'s pages or the app: the Portal refused it (<the refused call, in plain
+words>). Either way works:
+- **Recommended: save and publish it yourself.** The manifest files come with this file (`manifests/`: one per page,
+  and `app.json`). Save and publish each page, then the app, through Claude with the Pivotly plugin
+  (`manage-app-page`, then `manage-app`); the Portal's own steps for this aren't documented. Then tell <user's
+  name>: the build checks the live pages and app against the files. Each later change to <App> stops here again
+  until <user's name> holds the permissions.
+- **Or give <user's name> the permissions** <only those missing:> `app` `create`, `change` and `publish`; `app_page`
+  `create`, `edit` and `publish`, the `app_page` ones in a role that applies outside any app or tenant. The build
+  then saves and publishes itself.
+
+**Steps in the Portal** (for the permissions):
+1. <step, drafted by admin-roles-permissions>
 
 ## Why this is needed
 | Who | What they can't do yet |
@@ -23,7 +52,7 @@ the Portal's exact steps aren't documented. Never write a secret's value or a cr
 | <group of people> | <in plain words> |
 
 ## 1. Data groups
-<the tables of section 1, as in the message>
+<the tables of section 1, as in the message, with only the `C-<n>` in the first cell>
 
 **Steps in the Portal** (Admin › Data Groups):
 1. <step, drafted by admin-data-access-control>
@@ -31,7 +60,19 @@ the Portal's exact steps aren't documented. Never write a secret's value or a cr
 *A data-access change made in Pivotly can take up to 15 minutes to apply.*
 
 ## 2. Roles
-<the roles table, and the note for `tenant` roles>
+<the roles table, the note for `tenant` roles, the user-group code note and the system note>
+
+<only when a page lists a user group's members (D-241):> *Give user group <user group> exactly the code
+`<app_slug>-<role_code>`: <App> finds it by that code to list its people on <pages>, and shows an error if no user
+group has it.*
+
+<only when the design gate changed the app's system to `core` (D-247):> *Set the system of each of <App>'s
+roles (<roles>) to `core`: they were made while <App>'s system was `<system>`, and its data views, process-engine
+calls and reports count only roles of the system `core`. The Portal's role form sets a role's system only when the
+role is created, so change each one through the roles API: `PUT /v3/iam/roles/{id}` with the role's current `code`,
+`name`, `description`, `scope` and `appSlug` (and `tenantId` for a `tenant` role) sent unchanged and `systemSlug`
+`core` (`roles-permissions.md` §10.10: those fields are required and always written). Done when you say so (a
+`confirm` row).*
 
 **Steps in the Portal** (Admin › Roles):
 1. <step, drafted by admin-roles-permissions; a role's scope, app and tenant can't be changed after it is
@@ -43,19 +84,70 @@ the Portal's exact steps aren't documented. Never write a secret's value or a cr
 *For a role of <App> (scope `app` or `tenant`), the role editor offers only the permissions <App> lists; every
 permission above is on that list.*
 
+<only when the design gate chose reading a user group's members in the app (D-241):> *`group.list` and
+`user_group.list` on <role> let everyone with it list every user group and its members, emails included, not only
+<App>'s: accepted at the design gate (Technical Design §10). That role includes no platform role.*
+
+<only for a ported app that read role members in the app (D-241):> *Take `role.list` and `user_role.list` off <role>
+and give it `group.list` and `user_group.list`; assign <role> to user group <user group> (code
+`<app_slug>-<role_code>`) and move the people who held it directly into that user group. Done when you say so (a
+`confirm` row).*
+
 **Steps in the Portal:**
 1. <step, drafted by admin-roles-permissions>
 
 ## 4. Folder grants
-<the folder grants table, the item grants table, the scheduled-run note and the base-folder note>
+<the folder grants table, the item grants table, the scheduled-run note, the report Run As note and the base-folder note>
 
 **Steps in the Portal:**
 1. <step, drafted by admin-roles-permissions>
 
 ## 5. Script settings and secrets
+<only when a scheduled run, a script or a report's Run As (D-248) uses a service account; the paragraph "The service
+account." only for the scheduled runs' and scripts' account; the steps "create the service account" once for each
+account that doesn't exist yet (steps 1–4 for the scheduled runs' and scripts' account; steps 1–3 and 5 for each report's
+Run As account, which is always new):>
+**The service account.** One service account (a non-person account) for <the scheduled runs and scripts that use it>.
+It holds only <its role> (section 2). Tell <user's name> its name.
+
+**Steps in the Portal: create the service account** (**System → Admin → Users**):
+1. Click **Add New User**. The dialog "Create New User" opens.
+2. Fill in **Username** (`<suggested>`; only lowercase letters, numbers, hyphens and underscores), **Email** (no other
+   user may have it), **Display Name** and **Status** active, and tick **Service Account** (it can't be changed later).
+3. Click **Save User**. You should see "Created successfully!"; if it fails, "Failed to save user. Please try again."
+   and the server's message. Needs `users` / `create` (the Portal checks it before the dialog opens) and `user` /
+   `create` (the save).
+4. <only when a script signs in as the account itself:> **Its secret.** Create a secret for the service account and
+   note it: keep it only as the value of the secret `<name>` (the steps for settings and secrets below), never in
+   mail or chat. The Portal's steps for an account's secrets aren't documented.
+5. **Its role.** Click the account in **Users**, open the **Roles** tab, click **Assign Role**, choose <its role> in
+   **Select Role** and confirm. You should see "Role assigned successfully". Give it no other role.
+
+<only when a schedule runs as the account:> **Delegation.** <the person who saves the schedules> needs a live
+delegation to the account: without it the schedule's save is refused (`RUN_AS_NOT_DELEGATED`). Anyone else who saves
+the schedules needs a live delegation to the account too, given to them directly or through a user group. The Portal's steps for
+delegations aren't documented.
+
+<only when a report runs as a service account (D-248):> **The service account for <report>.** A new service account
+used only for <report> (the steps "create the service account" above, 1–3 and 5; not the scheduled runs' account),
+holding only <its role>.
+
+<only when a report runs as the account (D-248):> **Delegation for <report>.** Everyone who runs <report> needs a live
+delegation to the account, given once to each of <user groups> (the user groups whose role opens <pages>): without it
+the report is refused (`RUN_AS_NOT_DELEGATED`). A delegation lets them run as the account anything it may run, so the
+account holds only this report's permission and data. Give it, then check it with a run of <report> from <App> by a
+member of each: <each user group by name, with the account and the report>. <the tester's user group, as F30 defines it> is checked by the
+acceptance run; the others are yours to give and check, and the app is complete without them. The Portal's steps for
+delegations aren't documented. The account's id goes in this environment's Pivotly variable
+`<app_slug>-run-as-<name>` (the app's settings, below).
+
+<only when an automatic reaction runs as an account:> **Publishing the reaction.** <the person who publishes it> needs
+`event_rule` / `assign_run_as` through a `platform` role (assigned with no app and no tenant), never through one of <App>'s roles
+(`roles-permissions.md` §3.3): without it the publish is refused (`EVENT_RUN_AS_NOT_AUTHORIZED`). Anyone else who publishes it needs it too.
+
 <the settings and secrets table, and the note on names>
 
-**Steps in the Portal:**
+**Steps in the Portal: settings and secrets.**
 1. For each setting: create a variable of type `env` with the name and value shown, scope `app`
    (`<app-slug>`).
 2. For each secret: create a variable of type `secret` with the name shown and set its value; then allow it
@@ -80,7 +172,7 @@ Enable the storage location `fsl-local` (Local Storage).
 1. <create the area with the slug and code shown, no parent unless named, or re-enable the disabled one; publish it>
 
 ## 9. Other environments
-<the table of section 9, as in the message>
+<the table of section 9, as in the message, with only the `C-<n>` in the first cell>
 
 <keep each line below only when the app has it, read from the design, not only from sections 1–8. For a new app or
 a newly added environment, keep the storage location always; for a change to an app already in that environment,
@@ -100,7 +192,7 @@ already in place here and so is not in sections 1–8:
 - [ ] The app's settings: <the `env` variables the app reads>, each with the same slug and that environment's value
   (every user of the app can read them: never a secret).
 - [ ] Functional Area `<code>`, published there, unless the release that brings the app includes it.
-- [ ] Run As accounts: <the accounts the app's scripts, workflows and event rules run as, by name; when not known: "as
+- [ ] Run As accounts: <the accounts the app's scripts, workflows, event rules and reports run as, by name; when not known: "as
   each of them names it in <home environment>">: the same accounts, under the same names and with the same
   permissions as in <home environment>.
 - [ ] <only for an event rule with a tenant:> Tenant `<tenant slug>`: there, under the same slug.
@@ -109,14 +201,14 @@ already in place here and so is not in sections 1–8:
 
 **Right after the first transport, once, before the steps below** (hidden attributes need the app's domains there,
 and the role editor offers the app's permissions only once the app is there):
-- [ ] Data groups: <names>, each with its data access: <as in section 1; for a group already in place here, its
+- [ ] Data groups: <names>, each with its data access: <as in section 1; for a data group already in place here, its
   grants and hidden attributes written out here>.
-- [ ] App roles: <the new ones, and the existing ones the app uses>, each assigned to its groups or people (section 2),
+- [ ] App roles: <the new ones, and the existing ones the app uses>, each assigned to its user groups (section 2; a user group made for a team the record names, with its people; a user group a page lists keeps the code `<app_slug>-<role_code>` there too, D-241),
   with its permissions <as in section 3; for a role already in place here, written out here>.
-- [ ] Access grants of the app roles: view and execute on <the scripts, workflows, prompts and reports its pages run, the scripts and workflows its process actions' tasks run and the scripts its reports' script sources run> (section 4), on the app roles of the groups that run them (section 2); for each scheduled run, a platform role of its own, assigned only to its service account with no app and no tenant (never an app role), with view and execute on that scheduled script or workflow and the permission its Run As checks ask of the account: `script_job.create` (a script) or `workflow.execute` (a workflow), the only permission outside the access grants, on no app role.
+- [ ] Access grants of the app roles: view and execute on <the scripts, workflows, prompts and reports its pages run (except a report run as a service account: its grant is on that account's role, D-248) and the scripts its reports' script sources run> (section 4), on the app roles of the user groups that run them (section 2); for each scheduled run, a platform role of its own, assigned only to its service account with no app and no tenant (never an app role), with view and execute on that scheduled script or workflow and the permission its Run As checks ask of the account: `script_job.create` (a script) or `workflow.execute` (a workflow), the only permission outside the access grants, on no app role.
 - [ ] Access grants on processes and workflows that require them: <each, with its app role> (section 4), on the app roles (a grant carries no app and no tenant).
-- [ ] Data group of each role: <role → data group>. The Portal can't assign a data group to a role: a platform
-  administrator does.
+- [ ] Data group of each role: <role → data group>. Assign it on the role's Data Groups tab (it needs
+  `role_data_group.create`, `data-access-control.md` §1.4.11).
 - [ ] Tenant roles: created there bound to <that environment's tenant> (in the Portal a role's tenant can't be changed
   after it is created), and assigned to each person, each a member of that tenant (section 2).
 - [ ] Automatic runs: <each scheduled script and when it runs>, set up there with the same Run As account.
@@ -126,9 +218,16 @@ and the role editor offers the app's permissions only once the app is there):
   Outputs", which has its own line>.
 - [ ] "Report Outputs": `read` for <the roles that download reports>. The folder appears with the first stored report:
   run one PDF report there first, then give the grant.
+- [ ] <only when a report the pages run lists image assets:> Report images: <each report and its asset keys>. Each
+  `assets[].fileId` names a file of one environment, so the transported report still names the file in <home
+  environment>: upload each image there to `fsl-local` (PNG, JPEG, GIF, WebP or SVG, at most 2 MiB) in <the
+  images' folder>, give `read` on that folder to <the roles that run the report>, set that report's
+  `assets[].fileId` to the new file's id and publish the report there. Saving and publishing check each image
+  against the person doing it: a folder they can't read fails with `ASSET_FORBIDDEN`, a file of another tenant
+  than the one sent (with none sent, any file that has a tenant) with `ASSET_FILE_NOT_FOUND`; on a run, an image
+  that can't be embedded fails the run (`EXE.ASSET_UNAVAILABLE`).
 
-The app's own folder there needs no grant: opening the app needs only the app's permissions (`app.resolve`,
-`app.view`, `app.access`).
+The app's own folder there needs no grant: opening the app needs only `app.access`.
 
 The build can't reach <environment>, so it checks none of this there: you check it there. Opening the app in
 <environment> after the first transport (step 4 below) shows only that it loads: then have someone from each group

@@ -1,4 +1,4 @@
-// Pivotly environment variables (native-apps reference §10.6; variables-secrets reference §10.2;
+// Pivotly environment variables (native-apps reference §10.8; variables-secrets reference §10.2;
 // D-116). Claim: variable.view, checked in the X-App-Slug context (every request carries it). Only an active
 // `env` variable is returned, in any scope; a secret, an inactive or an unknown slug answers 404. The value comes
 // back in clear to every user whose role holds variable.view: never read a secret this way (a secret is used by

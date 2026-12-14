@@ -51,7 +51,7 @@ Every write goes through `manage-functional-area` with its own yes (F3).
 ## Permissions and a refusal
 
 - **Per option:** each option says it may be refused when the hint below does not show its claim: `functional_area.create` for a create, `functional_area.edit` for a re-enable, `functional_area.publish` for a publish (F42).
-- **The hint:** before offering a create or a publish, read the user's own claims through `admin-roles-permissions` (`list_my_claims`), as a hint only: it lists direct role assignments, not group roles, and a publish needs `functional_area.publish` held through a platform-scope role. Both options are always offered (F42).
+- **The hint:** before offering a create or a publish, read the user's own claims through `admin-roles-permissions` (`list_my_claims`), as a hint only: it lists direct role assignments, not roles received through a user group (D-180), and a publish needs `functional_area.publish` held through a platform-scope role. Both options are always offered (F42).
 - **The notice:** a refusal or a failure is told to the user first, in a message of its own, never only in a progress table or a record (F42, D-102). It gives the error the tool returned (its status, code and message, as F17 shows a rejected write) and what it means: for a 403, the claim it lacks (`functional_area.create`, `functional_area.edit` or `functional_area.publish`, a publish needing it through a platform-scope role). Then exactly:
 
   "The Functional Area **<name>** (`fa-<code>`) couldn't be <created / re-enabled / published>. I've noted it for your Pivotly administrator (it's in the closing summary), and I'll go on without it: this app's items are saved without an area, and a later change can tag them once the area is published."
@@ -65,13 +65,13 @@ Once the area is published, every config item in the design set (new, extended a
 
 - **Where:** the item-level `area`, the `area` inside `cfg_data`, or both, kept equal (F42, D-102).
 - **Which tools:** a tool with no `area` field, or whose `area` items carry a pattern requiring `fa-`, takes none; a description that says "slugs" with no such pattern takes codes (A-24). The platform checks every config item's `area` against Functional Area codes (Core 00235, `fnc_cfg_item_save`), so a `fa-` pattern is the tool's fault and never a reason to send a slug (F42).
-- **Today (A-24, read 2026-11-25):**
+- **Today (A-24, read 2026-12-12):**
 
   | The tool takes | Tools |
   |---|---|
   | Both places | domain, data view |
-  | The item-level `area` only | app, app page, data extension, event rule, form, functional area, picklist, process, prompt, rule set, script, system, template, workflow |
-  | None | action, report, connection |
+  | The item-level `area` only | action (since 2026-12-12, D-289), app, app page, data extension, event rule, form, functional area, picklist, process, prompt, rule set, script, system, template, workflow |
+  | None | report, connection |
 
   When a live tool's description differs from this list, the live tool decides (F42, D-109).
 
@@ -79,7 +79,7 @@ Once the area is published, every config item in the design set (new, extended a
 - **Added, never replacing:** the code is added to the item's list. The one exception: a save of an item that still holds a code no longer published drops that code, shown on the card. An update or delete that does not send `area` re-checks the stored codes and fails whole (400, `FA_NOT_PUBLISHED`, nothing written) on one no longer published; sending `area` without that code gets past it (`app.md` §6.1).
 - **Never repeated:** an item that already carries the code is not saved for it.
 - **When:** a new or extended item gets it in its Phase-0 save; a reused item that needs nothing else gets one area-only update in Phase 0, on the plan like any other call (F14); the app gets it with its Step 9 save, in every place the app tool takes an `area` (today only its item-level `area`, F17), and each page with its own Step 9 save, in the item-level `area` the app-page tool takes (F17, D-109).
-- **Republish:** a domain or data view whose area changed is published again right after, since its area grants are cached at publish (`data-access-control.md` §1.2, D-85). Before its area-only update, its saved draft is compared with its published version; when they differ, the item is skipped and listed for the user, since publishing would release someone else's changes (F42).
+- **Republish:** a domain or data view whose area changed is published again right after, since its area grants are cached at publish (`data-access-control.md` §10.8, D-85). Before its area-only update, its saved draft is compared with its published version; when they differ, the item is skipped and listed for the user, since publishing would release someone else's changes (F42).
 - **Waiting for its tool:** an item whose tool cannot carry the code is not tagged and is listed in LLD-4 §8 as waiting for its tool.
 - **`FA_NOT_PUBLISHED`:** a save refused with it is not retried with the slug: stop and show it (F17).
 

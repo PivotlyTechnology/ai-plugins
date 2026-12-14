@@ -78,7 +78,8 @@ export function RecordCrud({ domain, system = 'core', fields = [], actions = [],
 
   // ---- record list (on-demand, cached; page/search in the key) ----
   const filters = {};
-  // `like` (reference §10.4, §5.1): `*` and `?` are wildcards (no escape is documented), also when the user types them.
+  // `like` (reference §5, §10.4): `*`, `?`, `%` and `_` are wildcards, also when the user types them (a backslash
+  // makes a following `%` or `_` literal; a literal `*` or `?` can't be matched).
   if (searchField && applied) filters[searchField] = { like: `*${applied}*` };
   // No access given (undefined or null): not checked here, so the list loads as before.
   const readable = access == null || canRead(access);

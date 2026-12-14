@@ -9,10 +9,10 @@ export const NO_PERMISSION = "You don't have permission to perform this action."
 const MULTI_TENANT_DOMAINS = new Set(surface.multi_tenant_domains || []);
 const WRITE_FLAG = { create: 'create', update: 'update', delete: 'delete' };
 const FORM_GATE_CLAIM = /-form\.(?:create|edit)$/;
-// A write refused by the domain's data access or its row rules (native-apps reference §10.3). The API docs
-// disagree on the status these come with (403 there, 500 in core-data.md §10.1), so they are matched by code,
-// or by the err_msg the message embeds, whatever the status.
-const ACCESS_DENIED = ['insert_access denied', 'update_access denied', 'delete_access denied', 'purge_access denied', 'upsert requires insert and update access', 'ROW_SCOPE_DENIED'];
+// A write refused by the domain's data access or its row rules: native-apps reference §10.3 answers 403
+// DATA_ACCESS_DENIED (and 403 ROW_SCOPE_DENIED); core-data.md §10.1 differs (500 insert_access denied and the
+// like), so both sets are matched by code, or by the err_msg the message embeds, whatever the status.
+const ACCESS_DENIED = ['DATA_ACCESS_DENIED', 'insert_access denied', 'update_access denied', 'delete_access denied', 'purge_access denied', 'upsert requires insert and update access', 'ROW_SCOPE_DENIED'];
 const ACCESS_DENIED_CODES = new Set(ACCESS_DENIED);
 const ACCESS_DENIED_TEXT = new RegExp(String.raw`err_msg: (?:${ACCESS_DENIED.join('|')})\b`);
 // A 403 that is not about the user's rights: the domain itself is disabled, which an administrator fixes. Told

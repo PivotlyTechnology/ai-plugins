@@ -53,7 +53,8 @@ then confirms these manifests match the built surface.
   of this document never holds its line), with the kit's file `id` from that check's listing:
   `<YYYY-MM-DD> · v<N>/ · <app_slug>-kit.zip · <size> bytes · <SHA-256> · id <file id>`, or
   `<YYYY-MM-DD> · v<N>/ · not stored` when the kit was not stored (above 52,428,800 bytes, or the user declined it).
-  The kit is the last upload, after the saves and publishes (D-81). A folder can get a newer kit: an amend
+  The kit is the last of the build's files, after the saves and publishes (D-81); only the completion
+  checklist follows it (F45, D-139). A folder can get a newer kit: an amend
   that uploads no new `v<N>/` (manifests only, a repoint, an `entry_file` or `runtime_services.data` fix) ends
   with a fresh kit that replaces the one in the live `v<N>/` (F16). Never edit a line; add one. The latest line is
   the current kit.
@@ -61,9 +62,9 @@ then confirms these manifests match the built surface.
   every action claim and every claim a shell read declares (F17; resolve returns a `claims` entry only for a listed claim, `app.md`
   §6.4.1). Cite LLD-0 C7.
 - **security.permission_codes[]:** always present and never empty (the app tool refuses it otherwise). One
-  `{ code, object, action, description }` per code someone needs to use the app: `app.resolve`,
-  `app.access`, `app.view`, every claim above and the permission each call the pages make requires (for
-  example `data_view.execute`, `report.execute`, `folder.download`, `picklist.view` and `picklist.resolve` (a static picklist's values and their resolve fallback), `picklist.resolve` (a dynamic picklist), `variable.view` (a Pivotly variable the app reads); for each process-engine
+  `{ code, object, action, description }` per code someone needs to use the app: `app.access`,
+  every claim above and the permission each call the pages make requires (for
+  example `report.execute`, `folder.download`, `picklist.view` and `picklist.resolve` (a static picklist's values and their resolve fallback), `picklist.resolve` (a dynamic picklist), `variable.view` (a Pivotly variable the app reads); for each process-engine
   action `process.view`, `process.execute` and the action's own permissions; `process.view` when a page resolves a
   process; for the runs the pages start and follow `prompt.execute`, `script_job.view`, `workflow.view` and
   `workflow_execution.view`), each once, with a plain description. It is what the role editor offers for the
@@ -140,11 +141,11 @@ Per role, its claims (all `allow`; never `*.*` or another wildcard; a `deny` onl
 
 | Group | Claims | What they unlock |
 |---|---|---|
-| Opening the app | `app.resolve` · `app.access` · `app.view` | open the app |
+| Opening the app | `app.access` | open the app |
 | Pages | `<page_slug>.view` …, a detail page's beside the page that opens it: `<detail_slug>.view` (opened from <page>) | <pages>; a role with a page also has the detail pages it opens, except a form page, which it has only when the design grants it (F40, D-100) |
 | Forms | `<page_slug>-<form>-form.create` · `<page_slug>-<form>-form.edit` (gated modal or inline forms only) | <forms they open: new, edit> |
 | Actions | `<page_slug>.<action>` … | <actions> |
-| Platform services | `picklist.view` and `picklist.resolve` (a static picklist: its values and their resolve fallback) · `picklist.resolve` (a dynamic picklist) · `data_view.execute` · `report.execute` · `folder.download` · `variable.view` (a Pivotly variable the app reads) · `process.view` (a resolved process) and `process.execute` (a process action) · `prompt.execute` · `script_job.view` · `workflow.view` · `workflow_execution.view` (the runs the pages start and follow) (as the pages need them) | <dropdowns, data views, reports, values, process actions, runs> |
+| Platform services | `picklist.view` and `picklist.resolve` (a static picklist: its values and their resolve fallback) · `picklist.resolve` (a dynamic picklist) · `report.execute` · `folder.download` · `variable.view` (a Pivotly variable the app reads) · `process.view` (a resolved process) and `process.execute` (a process action) · `prompt.execute` · `script_job.view` · `workflow.view` · `workflow_execution.view` (the runs the pages start and follow) (as the pages need them) | <dropdowns, data views, reports, values, process actions, runs> |
 | Calls that carry the tenant (`tenant` role, P3) | `report.execute` and `folder.download` (the PDF) · `process.view`, and a multi-tenant process-engine action's `process.execute` and its own claims | <reports, actions on that tenant's records> |
 
 Folder grants on a role (for example `read` on "Report Outputs") are listed here too, one line per folder.
@@ -152,27 +153,24 @@ Folder grants on a role (for example `read` on "Report Outputs") are listed here
 Runs the pages start (F40, D-119, D-120, D-126): each runs as the person using the app (no `run_as_id`; its publication
 names no default Run As account) and is decided again with no app when it is queued, where a permission code counts
 only through platform roles assigned with no app and no tenant and an access grant through every role of the
-person (§3.3, §14.1). The tasks a page's process-engine action queues are decided the same way (§10.21, §14.1):
-each is queued as the person using the app, and a task that cannot be queued, or is refused, does not fail the
-action's call. A script task would run as the script's default Run As account, so a task's script follows the same
-default Run As decision as a page's run (LLD-1 §5); a workflow task runs as the person using the app whatever the
-workflow names (§3.3). The script source of a report a page runs is queued like a script run, as the script's
-default Run As account when it has one, and refused the same way, failing the report (§10.18): its script follows
-the same decision. A report a page runs is itself checked the same way when the run is recorded (§10.18). So each
+person (§3.3). The script and workflow tasks a page's process-engine action queues are never relied on and get no access grant
+(§10.24, §14.6, D-250): a page that needs such a run after the action starts it itself, and the design gate's decision on each is in LLD-1 §6.3. The script source of a report a page runs is queued like a script run, as the script's
+default Run As account when it has one, and refused the same way, failing the report (§10.21): its script follows
+the same decision. A report a page runs is itself checked the same way when the run is recorded (§10.21). So each
 group's `app` role holds an access grant on exactly these items (a grant carries no app and no tenant, §3.3; app
 users get no `platform` role); a run on a schedule runs as the service account
 its schedule's `run_as_id` names (LLD-1 §5, §6.1), and a platform role
 of its own, assigned only to that account with no app and no tenant (never an `app` role), holds the access grant on that item
 and the permission the Run As checks ask of the account, `script_job.create` (a script) or `workflow.execute` (a
-workflow), which counts only from platform roles assigned without context (§10.11, §10.14): the one permission
+workflow), which counts only from platform roles assigned without context (§3.4, §10.14, §10.17): the one permission
 outside the access grants, never on an `app` role:
 
 | Item | Type | Started by | Runs as | Access grant |
 |---|---|---|---|---|
-| `<slug>` | script / workflow / prompt / report | `<page_slug>` · action `<action_key>` / report `<report_slug>` / task of process action `<action_key>` / source of report `<report_slug>` / schedule `<cron>` | the person using the app / service account `<name>` | view and execute, to `<app role>` / to a platform role of its own, assigned only to `<service account>` with no app and no tenant (never an `app` role), which also holds `script_job.create` (a script) or `workflow.execute` (a workflow) |
+| `<slug>` | script / workflow / prompt / report | `<page_slug>` · action `<action_key>` / report `<report_slug>` / source of report `<report_slug>` / schedule `<cron>` | the person using the app / service account `<name>` | view and execute, to `<app role>` / to a platform role of its own, assigned only to `<service account>` with no app and no tenant (never an `app` role), which also holds `script_job.create` (a script), `workflow.execute` (a workflow) or `report.execute` (a report given Run As, F30, D-248) |
 
 Access grants on a process or workflow that requires them (view; view and execute for a process action) are listed
-here too, one line per item and role, on the `app` role (a grant carries no app and no tenant, and the `app` role,
+here too, one line per item and role, on the `app` role (a grant carries no app and no tenant, §3.3, and the `app` role,
 assigned with no tenant, counts for it in tenant context too, §3.3).
 
 ## 8. Functional Area

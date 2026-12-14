@@ -1,7 +1,7 @@
 // Saved prompts (native-apps reference §10.1 invoke, §10.2 run status). Claim: prompt.execute, in the request's
 // context. No run_as_id is sent and a prompt has no default Run As account, so the run runs as the user, who must
 // also view and execute the prompt when it is queued, decided with no app, where an access grant on any of
-// their roles counts (§10.1, §3.3, §14.1, F40).
+// their roles counts (§10.1, §3.3, F40).
 // Each accepted invoke is a new AI model call (with its cost); it is never retried automatically.
 // Run replies are raw objects, not the standard envelope (§10.1, §10.2); a request refused before the run is queued
 // (for example a 400 for a missing variable) is a standard error envelope.
@@ -25,7 +25,7 @@ const previewRunResult = () => ({
  *     usage, validation: { outputContractResult, warnings } }. It has no `result`: read `output`.
  *   HTTP 202, still running: { status: 'processing', job_id, poll_url }; follow it with followPromptRun(job_id).
  * A run that finished with an error throws a PivotlyError with status 400 / 422 / 502 whose body is the run
- * result object with status 'error' (output null unless a strict output contract failed), or, on a 502 for a
+ * result object with status 'error' (output null, §10.1), or, on a 502 for a
  * run that ended without a result, { status: 'error', job_id, message }.
  */
 export async function invokePrompt(slug, { variables, fileVariables, wait, timeoutMs } = {}) {

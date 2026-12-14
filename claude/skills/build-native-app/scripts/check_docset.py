@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""check_docset.py — presentation-completeness gate for the step-4 14-document set.
+"""check_docset.py — presentation-completeness gate for the step-4 11-document set.
 
 The presentation analog of check_surface.py: check_surface proves the *built app* traces to the docs;
 check_docset proves the *presented set* equals the produced set. Derive the list of files to deliver from a
@@ -8,22 +8,21 @@ canonical manifest and diff it against disk — never trust a hand-assembled enu
 usage: check_docset.py <docset_dir> [--port]
 
 On success (exit 0): prints the exact newline-separated ABSOLUTE paths to deliver to the user
-(all 14 deliverables + pivotly-open-issues.md, and 00_SOURCE_ANALYSIS.md when present).
+(all 11 deliverables + pivotly-open-issues.md, and 00_SOURCE_ANALYSIS.md when present).
 --port (a source that isn't scaffold-shaped being ported, F43): 00_SOURCE_ANALYSIS.md is required too.
 Whenever 00_SOURCE_ANALYSIS.md is checked, its §8 (Feature choices) and §9 (What the user told us) must hold
 no skeleton placeholder: a <...> outside a code span (D-88). kit.py pack uses the same check.
 On failure (exit 1): names every missing / empty / invalid / unfinished deliverable; do NOT present a partial set.
 Bad usage (exit 2): missing arg or directory.
 
-Dependency-free (stdlib only). Decks (03, 06) are .pptx, validated by their zip signature (and by an optional
-office validator, scripts/office/validate.py, when present). Only when a .pptx cannot be built on this host
-may a deck be a Markdown deck (03_*.md / 06_*.md); exactly one form per deck, and the Markdown form is reported.
+Dependency-free (stdlib only). Documents 03, 05 and 06 are optional snapshots (D-229): they are never part of
+the set and never read here. A 03_*, 05_* or 06_* file at the top of <docset> is an error (RETIRED): move it to
+<docset>/retired/ (F19 step 0). The snapshots/ and retired/ folders are never read.
 """
 import sys
 import os
 import re
 import glob
-import subprocess
 
 
 def within_cwd(path, what):
@@ -37,14 +36,11 @@ def within_cwd(path, what):
         sys.exit(2)
     return real
 
-# Canonical manifest: (number, extension, label). 03 and 06 are the two .pptx decks; the rest are .md.
+# Canonical manifest: (number, extension, label). The 11 core documents, all .md; the numbers are kept (D-229).
 SPEC = [
     ("01", "md",   "Technical Design"),
     ("02", "md",   "Scenario Walkthrough"),
-    ("03", "pptx", "Technical Design deck"),
     ("04", "md",   "Functional Design"),
-    ("05", "md",   "Functional Walkthrough"),
-    ("06", "pptx", "Functional Design deck"),
     ("07", "md",   "LLD-0 Keystone"),
     ("08", "md",   "LLD-1 Data Layer"),
     ("09", "md",   "LLD-2 Client Runtime"),
@@ -54,8 +50,10 @@ SPEC = [
     ("13", "md",   "App Maintainer Guide"),
     ("14", "md",   "Testing Strategy"),
 ]
+# The older 14-document set's decks and Functional Walkthrough (D-229): optional snapshots now, kept in <docset>/snapshots/, never at the top of <docset>.
+RETIRED = ("03", "05", "06")
 TRACKER = "pivotly-open-issues.md"
-# A port (F43, D-66) adds the Source Analysis before the 14 documents; required with --port, delivered when present.
+# A port (F43, D-66) adds the Source Analysis before the 11 documents; required with --port, delivered when present.
 SOURCE_ANALYSIS = ("00", "md", "Source Analysis")
 
 
@@ -67,48 +65,17 @@ def has_source_analysis(d):
     return os.path.isfile(os.path.join(d, SOURCE_ANALYSIS_FILE))
 
 
-def pptx_signature_ok(path):
-    """A .pptx is an OPC/ZIP package — it must start with the 'PK' zip magic."""
-    try:
-        with open(path, "rb") as fh:
-            return fh.read(2) == b"PK"
-    except Exception:
-        return False
-
-
-def office_validate(path):
-    """Optionally run scripts/office/validate.py <deck> if it exists. Returns (ok, note)."""
-    validator = os.path.join(os.path.dirname(os.path.abspath(__file__)), "office", "validate.py")
-    if not os.path.isfile(validator):
-        return True, "office validator not present (skipped)"
-    try:
-        r = subprocess.run([sys.executable, validator, path], capture_output=True, text=True, timeout=60)
-        return (r.returncode == 0), (r.stderr.strip() or r.stdout.strip())
-    except Exception as e:
-        return True, f"office validator error ignored: {e}"
-
-
 def find_matches(d, num, ext, label):
-    """(matches, ext, note, error) for one manifest entry; a deck falls back to its Markdown form only when no .pptx exists."""
+    """(matches, ext, note, error) for one manifest entry."""
     if (num, ext, label) == SOURCE_ANALYSIS:
         path = os.path.join(d, SOURCE_ANALYSIS_FILE)
         return ([path] if os.path.isfile(path) else []), ext, None, None
-    matches = sorted(glob.glob(os.path.join(d, f"{num}_*.{ext}")))
-    if ext != "pptx":
-        return matches, ext, None, None
-    md = sorted(glob.glob(os.path.join(d, f"{num}_*.md")))
-    if matches and md:
-        return [], ext, None, f"{num} ({label}): BOTH a .pptx and a Markdown deck — keep exactly one"
-    if md and not matches:
-        return md, "md", f"{num} ({label}): Markdown deck (a .pptx could not be built on this host — say so to the user)", None
-    return matches, ext, None, None
+    return sorted(glob.glob(os.path.join(d, f"{num}_*.{ext}"))), ext, None, None
 
 
 def missing_error(num, ext, label):
     if (num, ext, label) == SOURCE_ANALYSIS:
         return f"{num} ({label}): MISSING — expected {SOURCE_ANALYSIS_FILE}"
-    if label.endswith("deck"):
-        return f"{num} ({label}): MISSING — expected {num}_*.pptx (or, only when pptx is unavailable, {num}_*.md)"
     return f"{num} ({label}): MISSING — expected {num}_*.{ext}"
 
 
@@ -128,7 +95,7 @@ def analysis_placeholders(path):
 
 
 def file_error(num, label, f, ext):
-    """The problem with one matched deliverable (empty; for a .pptx, no zip signature or failed validation; for
+    """The problem with one matched deliverable (empty; for
     the Source Analysis, placeholders left in §8 or §9), or None."""
     base = os.path.basename(f)
     if os.path.getsize(f) == 0:
@@ -140,12 +107,7 @@ def file_error(num, label, f, ext):
             return (f"{num} ({label}): UNFINISHED — §8/§9 still hold skeleton placeholders: {shown} — record each "
                     "answer where F43 says, or 'none' (quoted angle brackets in a code span)")
         return None
-    if ext != "pptx":
-        return None
-    if not pptx_signature_ok(f):
-        return f"{num} ({label}): INVALID .pptx (no zip signature) — {base}"
-    ok, note = office_validate(f)
-    return None if ok else f"{num} ({label}): deck failed office validation — {base}: {note}"
+    return None
 
 
 def check_entry(d, num, ext, label):
@@ -182,7 +144,7 @@ def report(errors, present, notes):
     # Success: emit the exact list to deliver (built FROM the manifest, not by hand).
     for n in notes:
         print("NOTE: " + n, file=sys.stderr)
-    print("DOCSET COMPLETE ON DISK — this verifies the 14 deliverables (and a port's Source Analysis) + tracker exist and are all "
+    print("DOCSET COMPLETE ON DISK — this verifies the 11 deliverables (and a port's Source Analysis) + tracker exist and are all "
           "enumerated. It does NOT prove the user received them. DELIVER the set, have the user CONFIRM "
           "they can open it, THEN (separate turn) seek approval.", file=sys.stderr)
     for p in present:
@@ -210,6 +172,9 @@ def main():
         for into, value in ((notes, note), (errors, error), (present, path)):
             if value:
                 into.append(value)
+    for n in RETIRED:
+        for f in sorted(glob.glob(os.path.join(d, f"{n}_*"))):
+            errors.append(f"{n}: older design-set document {os.path.basename(f)} — move it to {d}/retired/ (F19 step 0, D-229)")
     error, path = check_tracker(d)
     if error:
         errors.append(error)

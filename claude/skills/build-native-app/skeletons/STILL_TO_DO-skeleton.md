@@ -22,6 +22,9 @@ item.
   most serious row.
 - The administrator tables are shown in full here; their step-by-step Portal instructions are only in the file
   made from `ADMIN_SETUP-skeleton.md`.
+- Every item is also a row of the completion checklist kept beside the app (F45): add its ID, `C-<n>`, in the
+  item's first cell after its number (`3 · C-5`), so "fix <n>" and a later session can both name it; the
+  administrator file's first cell holds the ID alone.
 
 ---
 
@@ -103,14 +106,26 @@ tenant the user did not know for an environment the server lists is in "For your
 ### 2. Roles
 | Role | Data group | Scope | App / tenant | Assign to | For |
 |---|---|---|---|---|---|
-| <role> | <data group> | `app` / `tenant` | `<app-slug>` / <tenant name> (`<tenant UUID>`), as you gave it: not checked | <group> / each person directly, each a member of the tenant | <what they do> |
+| <role> | <data group> | `app` / `tenant` | `<app-slug>` / <tenant name> (`<tenant UUID>`), as you gave it: not checked | <user group> / each person directly, each a member of the tenant | <what they do> |
 
-<only for `tenant` roles:> *These roles are bound to tenant <name>. Assign them to each person, not to a group:
-a group's tenant roles don't count. Each person also needs the group's app role: the app role opens <App>, the
+<only for `tenant` roles:> *These roles are bound to tenant <name>. Assign them to each person, not to a user group:
+a user group's tenant roles don't count for permission checks. Each person also needs their user group's app role: the app role opens <App>, the
 tenant role lets them see <name>'s records and run its reports and actions.*
 
+<only when a page lists a user group's members (D-241):> *Give user group <user group> exactly the code
+`<app_slug>-<role_code>`: <App> finds it by that code to list its people on <pages>, and shows an error if no user
+group has it.*
+
+<only when the design gate changed the app's system to `core` (D-247):> *Set the system of each of <App>'s
+roles (<roles>) to `core`: they were made while <App>'s system was `<system>`, and its data views, process-engine
+calls and reports count only roles of the system `core`. The Portal's role form sets a role's system only when the
+role is created, so change each one through the roles API: `PUT /v3/iam/roles/{id}` with the role's current `code`,
+`name`, `description`, `scope` and `appSlug` (and `tenantId` for a `tenant` role) sent unchanged and `systemSlug`
+`core` (`roles-permissions.md` §10.10: those fields are required and always written). Done when you say so (a
+`confirm` row).*
+
 <only when the app's pages start runs:> *The app roles also hold the access grants in section 4, so the people in
-<groups> can run <App>'s scripts, workflows, prompts and reports, the tasks of its process actions and the
+<user groups> can run <App>'s scripts, workflows, prompts and reports and the
 script sources of its reports: a run they start is checked again when it is queued, where an access grant counts from any
 of their roles.*
 
@@ -119,21 +134,27 @@ of their roles.*
 
 | Group | Permission | What it unlocks |
 |---|---|---|
-| Opening the app | `app.resolve` · `app.access` · `app.view` | open <App> |
+| Opening the app | `app.access` | open <App> |
 | Pages | `<page_slug>.view` … | <pages> |
 | Actions | `<page_slug>.<action>` … | <actions> |
-| Platform services | `picklist.view` · `picklist.resolve` · `data_view.execute` · `report.execute` · `folder.download` · `variable.view` · `process.view` · `process.execute` · `prompt.execute` · `script_job.view` · `workflow.view` · `workflow_execution.view` | <dropdowns, data views, reports, the values the app reads, process actions, runs> |
+| People lists | `group.list` · `user_group.list` | <only when the design gate chose reading a user group's members in the app:> the people lists on <pages>; anyone with this role can list every user group and its members, emails included |
+| Platform services | `picklist.view` · `picklist.resolve` · `report.execute` · `folder.download` · `variable.view` · `process.view` · `process.execute` · `prompt.execute` · `script_job.view` · `workflow.view` · `workflow_execution.view` | <dropdowns, data views, reports, the values the app reads, process actions, runs> |
 
 *For a role of <App> (scope `app` or `tenant`), the role editor offers only the permissions <App> lists; every
 permission above is on that list.*
+
+<only for a ported app that read role members in the app (D-241):> *Before <App> lists its people: take
+`role.list` and `user_role.list` off <role>, give it `group.list` and `user_group.list`, put <role> on user group
+<user group> (code `<app_slug>-<role_code>`) and move the people who held <role> directly into it.*
 
 ### 4. Folder grants
 | Folder | Role | Level | Why |
 |---|---|---|---|
 | <folder path> | <roles> | read / write | <why> |
 
-<only when there are any:> access grants on items (the app roles' scripts, workflows, prompts and reports, its process actions' task scripts and workflows and its reports' source scripts; a process
-or workflow that requires access grants; the platform role assigned to a scheduled run's service account):
+<only when there are any:> access grants on items (the `app` roles' scripts, workflows, prompts and reports and its reports' source scripts; a process
+or workflow that requires access grants; the platform role assigned to a scheduled run's service account; the platform
+role assigned to a report's Run As account):
 
 | Item | Type | Role | Access | Why |
 |---|---|---|---|---|
@@ -141,7 +162,16 @@ or workflow that requires access grants; the platform role assigned to a schedul
 
 <only when there is a scheduled run:> *A platform role of its own, assigned only to <service account> with no app and no tenant (never an app role), holds its
 access grant and also `script_job.create` (a script) or `workflow.execute` (a workflow): its schedule's Run As
-checks ask it of the account. It is the only permission outside the access grants, and no app role holds it.*
+checks ask it of the account. It is outside the access grants, and no app role holds it.*
+
+<only when a report runs as a service account (D-248):> *A `platform` role of its own, assigned only to <service
+account> with no app and no tenant (never an `app` role), holds `report.execute` and the access grant on <report>, and
+its data group holds Read on exactly <report>'s sources (in a multi-tenant app, with a row rule on the run's tenant on
+each view over a multi-tenant domain, unless the Technical Design's §10 records the exposure): everyone who runs
+<report> sees what it shows. Everyone in <user groups> needs a live delegation to the account; it lets them run
+anything the account may run. The delegation of <the tester's user group, as F30 defines it> is checked by the acceptance run; each of <the other user
+groups, by name> needs its delegation from the administrator, who gives and verifies it (the account <service
+account>, the report <report>): it doesn't block completion.*
 
 <only for the app's base folder:> *Keep <folder> to the roles above: it holds the app's source and design
 documents.*
@@ -202,5 +232,7 @@ the app later means rebuilding it.>
 ---
 
 **Next** — choose "Wait and check" (recommended): tell me what's done ("all", or the numbers) and I'll check
-what I can, then show this list again, until it's empty. Or "Finish now": the list stays in
-<the tracker / the intake record> for the next change. You can also reply "fix <n>" or "change <n>".
+what I can, then show this list again, until it's empty. Or "Finish now": the list is kept beside the app in
+Pivotly (`<app_slug>-checklist-r<R>.md`); when your administrator is done, tell me, in this session or a new one,
+and I'll check it. <when the checklist couldn't be stored in Pivotly:> It's only in your working folder and the
+copy I gave you. You can also reply "fix <n>" or "change <n>".

@@ -22,7 +22,7 @@ verifies one single-file build per environment, and hands `dist/index.html` (the
 - `src/pivotly/api/*` — one module per capability, each helper a standalone named export over the bridge:
   `records` (core-data read/write), `transactions`, `attachments`, `scripts`, `workflows`, `prompts`,
   `processEngine`, `permissions`, `views`, `picklists`, `reports` (run, follow, download the PDF), `resolve`
-  (app / page), `me`, `variables` (Pivotly environment variables); `poll` for start-then-poll. `components/ReportView.jsx` shows a report's HTML preview in
+  (app / page), `me`, `variables` (Pivotly environment variables), `roles` (the members of the user group that holds one of the app's roles, when the design gate chose reading them in the app); `poll` for start-then-poll. `components/ReportView.jsx` shows a report's HTML preview in
   a sandboxed frame and downloads its PDF.
   `package.json` declares `"sideEffects": false`, so only the helpers the app imports end up in the build.
 - `src/pivotly/storage.js` — browser storage with keys prefixed `pivotly.app.<app_slug>.` (the frame shares the

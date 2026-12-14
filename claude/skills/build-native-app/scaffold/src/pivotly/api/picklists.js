@@ -1,8 +1,8 @@
 // Picklists.
-//  - getPicklistValues: published static values (native-apps reference §10.23). Claim: picklist.view.
-//    Only static picklists store values; other source types return [], or values left from an earlier
-//    static publication of the same slug.
-//  - resolvePicklist: live resolution, documented with the picklist reference (native-apps §13 row 6).
+//  - getPicklistValues: published static values (native-apps reference §10.26). Claim: picklist.view.
+//    Only static picklists store values; a picklist whose values come from a domain or a data view
+//    returns [].
+//  - resolvePicklist: live resolution, documented with the picklist reference (native-apps §13 row 15).
 // Both return [] when the call fails, so callers can fall back to an fk / optionsSource, and log the
 // failure with console.warn (slug, status, code), so a 401 or 403 is not mistaken for an empty list.
 // With { throwOnError: true } they throw the PivotlyError instead (status, code and body kept) and log

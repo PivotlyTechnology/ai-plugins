@@ -21,6 +21,12 @@
 //   picklists[<picklist slug>]    (PICKLISTS) [{ value, label }] for every picklist a page uses (static or
 //                                 dynamic; a dynamic one is searched and paged here as resolve does it)
 //   me (optional)                 { id, email, displayName, username } when the design shows the user
+//   userGroupMembers[<group_code>]
+//                                 only when the design gate chose reading a user group's members in the app: for
+//                                 every user group a page lists, [{ userId, displayName, email, username,
+//                                 validFrom, validTo }] (listUserGroupMembers in api/roles.js returns it)
+//   variables[<slug>]             for every Pivotly environment variable a page reads, its sample value, a
+//                                 string (getVariable in api/variables.js returns it)
 //   reports[<report slug>]        for every report a page runs: { htmlContent } for an html-output report
 //                                 (an HTML fragment: never <html>, <head> or <!doctype>, which verify refuses in
 //                                 src/), { pdf: true } for a pdf-output report (the download is a sample PDF)
@@ -98,6 +104,11 @@ export const PREVIEW = {
   },
   // Sample params for each detail page (show_in_menu: false), e.g. { 'apg-task-detail': { id: '<a sample row id>' } }.
   params: {},
+  // Sample members of each user group a page lists through listUserGroupMembers, e.g.
+  // { 'app-order-desk-approver': [{ userId: 'u1', displayName: 'Dana Lee', email: 'dana@example.com', … }] }.
+  userGroupMembers: {},
+  // Sample values of the environment variables the pages read, e.g. { 'var-support-phone': '555-0100' }.
+  variables: {},
   picklists: PICKLISTS,
   columns: { default: SAMPLE_COLUMNS },
   rows: { default: withIds(makeSampleRows(SAMPLE_COLUMNS, 30)), sample_domain: rowsFor('preview-home') },
