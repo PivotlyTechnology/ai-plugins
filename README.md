@@ -1,6 +1,6 @@
 # Pivotly
 
-**Version** `0.1.81` · **Commit** `9a535d6` · **Build** `3141f4ee226f`
+**Version** `0.1.82` · **Commit** `a2ed70a` · **Build** `7b62651f61c5`
 
 Build and manage your Pivotly workspace by chatting with your AI assistant. Ask in plain
 language and it creates domains, forms, apps, scripts and reports, and reads or writes
@@ -42,8 +42,8 @@ skills; the tools come from your organization's Pivotly connector (see **Connect
 <details>
 <summary><b>Plugin file (no marketplace)</b></summary>
 
-1. Download [`pivotly.plugin`](https://github.com/PivotlyTechnology/ai-plugins/releases/download/plugin--v0.1.81/pivotly.plugin)
-   from the plugin--v0.1.81 release.
+1. Download [`pivotly.plugin`](https://github.com/PivotlyTechnology/ai-plugins/releases/download/plugin--v0.1.82/pivotly.plugin)
+   from the plugin--v0.1.82 release.
    Use this file, not **Source code (zip)**: that one wraps the
    plugin in an extra folder and Claude cannot install it.
 2. Open **Settings** and choose **Plugins** under **Customize**.
@@ -151,8 +151,8 @@ In Claude Code, run this, then restart:
 
 ## What's included
 
-`admin-data-access-control` · `admin-roles-permissions` · `build-native-app` · `build-process-engine` · `build-workflow` · `check-environment` · `check-version` · `hello-world` · `manage-action` · `manage-app` · `manage-app-page` · `manage-connection` · `manage-data-extension` · `manage-data-model` · `manage-data-view` · `manage-domain` · `manage-event-rule` · `manage-files` · `manage-form` · `manage-functional-area` · `manage-picklist` · `manage-process` · `manage-prompt` · `manage-report` · `manage-rule-set` · `manage-script` · `manage-system` · `manage-template` · `manage-variables-secrets` · `manage-workflow` · `report-issue` · `transact-core-data` · `write-script`
+`admin-data-access-control` · `admin-roles-permissions` · `admin-variables-secrets` · `build-native-app` · `build-process-engine` · `build-workflow` · `check-environment` · `check-version` · `hello-world` · `manage-action` · `manage-app` · `manage-app-page` · `manage-connection` · `manage-data-extension` · `manage-data-model` · `manage-data-view` · `manage-domain` · `manage-event-rule` · `manage-files` · `manage-form` · `manage-functional-area` · `manage-picklist` · `manage-process` · `manage-prompt` · `manage-report` · `manage-rule-set` · `manage-script` · `manage-system` · `manage-template` · `manage-workflow` · `report-issue` · `transact-core-data` · `write-script`
 
 ---
 
-@pivotly/plugin 0.1.81
+@pivotly/plugin 0.1.82

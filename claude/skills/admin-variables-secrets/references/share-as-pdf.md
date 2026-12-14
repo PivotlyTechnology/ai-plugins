@@ -22,8 +22,8 @@ Write a JSON spec from the draft, then run the script on it (section 3).
 - Values come from the draft, unchanged: codes, names, options, messages, menu paths.
 - **No placeholders.** A message the skill writes with placeholders, like `Added {code} ({effect}) to {role code}`,
   is filled in from the draft. When it differs per row, fill it for the first row and say so in `when`:
-  `{"when": "After each press, e.g. row 1", "message": "Added invoice.view (allow) to invoice.approver"}`. The
-  script refuses a spec with a `{placeholder}` left in it.
+  `{"when": "After each press, e.g. row 1", "message": "Added orders.approve (allow) to app_order_desk_approver"}`.
+  The script refuses a spec with a `{placeholder}` left in it.
 - **Steps:** one per numbered draft step that happens in the Portal. Anything the skill keeps out of drafts
   stays out of the spec. Anything its **Share as PDF** section sends to **Not in the Portal** goes in
   `not_in_portal`, never in `steps`. No Portal step left → no PDF: say so, as the skill does.
@@ -45,7 +45,7 @@ Write a JSON spec from the draft, then run the script on it (section 3).
 |---|---|---|
 | `area` | yes | The skill's area name, from its **Share as PDF** section |
 | `ref` | yes | The main record's code or slug. It names the file |
-| `title` | yes | The action, e.g. "Create the Invoice Approver role" |
+| `title` | yes | The action, e.g. "Create the Order approver role" |
 | `subtitle` | no | A string or a list of short facts, shown joined with " · " |
 | `date` | yes | `YYYY-MM-DD` |
 | `requested_by` | no | A string, or `{"name", "team"?}` |
@@ -65,8 +65,8 @@ Write a JSON spec from the draft, then run the script on it (section 3).
 | Key | Need | Value |
 |---|---|---|
 | `title` | yes | The step's action |
-| `link` | no | The screen path, e.g. `/admin/roles?scope=app&app=finance-hub`. Needs `menu` |
-| `menu` | with `link` | The menu path, e.g. `**System → Admin → Roles**` |
+| `link` | no | The screen path, e.g. `/admin/roles?scope=app&app=app-order-desk`. Needs `menu` |
+| `menu` | with `link` | The menu path, e.g. `**Platform › Admin › Roles**` |
 | `lead` | no | One line: what to press and fill in |
 | `fields` | no | A list of `{"field", "enter", "enter_style"?, "note"?, "warning"?}` |
 | `table` | no | `{"columns", "rows"}`: another table, e.g. permissions |
@@ -84,18 +84,19 @@ Write a JSON spec from the draft, then run the script on it (section 3).
 
 ```json
 {
-  "area": "Roles & permissions", "ref": "invoice.approver", "title": "Create the Invoice Approver role",
+  "area": "Roles & permissions", "ref": "app_order_desk_approver", "title": "Create the Order approver role",
   "date": "2026-11-03", "who_can": "Someone who can create roles in the Portal",
   "portal_url": "https://portal.example.com",
-  "why": "Finance staff need to approve supplier invoices in Finance Hub.",
+  "why": "Order Desk staff need to approve orders.",
   "glance": {"table": {"columns": [{"title": "Permission", "style": "code"}, {"title": "Effect", "style": "effect"}],
-                       "rows": [["invoice.approve", "Allow"]]}},
-  "needs": "`role.create` and `role-permission.create`, from a platform role.",
+                       "rows": [["orders.approve", "Allow"]]}},
+  "needs": "`role.create` and `role_permission.create`, from a platform role.",
   "steps": [
-    {"title": "Create the role", "link": "/admin/roles?scope=app&app=finance-hub",
-     "menu": "**System → Admin → Roles**, then **App Roles**",
+    {"title": "Create the role", "link": "/admin/roles?scope=app&app=app-order-desk",
+     "menu": "**Platform › Admin › Roles**, list **App Roles**",
      "lead": "Press **Add Role**, fill in the form, then press **Create Role**.",
-     "fields": [{"field": "Role Code", "enter": "invoice.approver", "enter_style": "code", "note": "Required."}],
+     "fields": [{"field": "Role Code", "enter": "order_desk_approver", "enter_style": "code",
+                 "note": "Required. The form adds the `app_` prefix itself."}],
      "expect": ["Created successfully!"]}
   ],
   "fails": [{"shows": "“Failed to create Role”", "means": "A permission is missing, or the code is taken.",
@@ -114,7 +115,7 @@ python3 <skill>/scripts/handoff_pdf.py <spec.json> --markdown <output folder>
 ```
 
 On Windows, use `py -3` or `python` when `python3` is missing. Given a folder, the script names the file
-`<ref>-portal-request-<YYYY-MM-DD>.pdf` (or `.md`), e.g. `invoice-approver-portal-request-2026-11-03.pdf`.
+`<ref>-portal-request-<YYYY-MM-DD>.pdf` (or `.md`), e.g. `app-order-desk-approver-portal-request-2026-11-03.pdf`.
 
 | The script prints | Exit | Do |
 |---|---|---|
