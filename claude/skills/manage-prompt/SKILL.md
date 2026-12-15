@@ -1,6 +1,6 @@
 ---
 name: manage-prompt
-description: Find, list, read, create, update, disable and permanently delete Pivotly prompts (config items of item_type prompt whose cfg_data holds a template with ${variable} placeholders, variables, an optional output contract and model settings), run a saved prompt and poll its run, test-run an unsaved draft, and read token, cost and latency metrics through the Pivotly MCP tool operation_prompt. Use it whenever someone mentions a Pivotly prompt, a pmt- slug, a prompt template, an AI prompt run or prompt usage and cost, even without naming Pivotly, e.g. create a prompt that classifies support tickets, change the template of ticket-classifier, add a variable to the prompt, run the ticket classifier on this text, is my prompt run done yet, try this draft before saving it, how much did our prompts cost this week, turn that prompt off, delete it for good, Prompt is disabled not found, Prompt run could not be queued, Output is not valid JSON.
+description: Find, read, list, create, update, publish, permanently delete, invoke and test-run Pivotly prompts (config items of item_type prompt holding a system message, a user-message template with ${variable} placeholders, declared variables, an optional output contract and model settings) through the MCP tool operation_prompt, and follow runs, read run metrics and read the published snapshot. Every save, publish, delete and billed run is shown on a review card first. Use it whenever someone works with a Pivotly prompt or LLM prompt template, even without naming Pivotly, e.g. create a prompt that summarizes support tickets, change the model or temperature of my prompt, test this prompt on a sample ticket, run summarize-ticket on this text, did my prompt run finish, publish the prompt, how much did our prompts cost this week, delete that prompt for good, Prompt is disabled not found, Required variable is missing.
 category: core
 ---
 
@@ -8,20 +8,20 @@ category: core
 category: core
 ```
 
-# Pivotly prompts (`operation_prompt`)
+# Manage Pivotly prompts (`operation_prompt`)
 
-`§` numbers cite the internal prompt API reference (revision 2026-11-13). That doc is **not shipped** with this plugin; everything needed is in this file.
+Everything here comes from the Prompt API reference (`§` numbers cite it; the doc itself is internal and not shipped with this skill) and from the tool's listing. Rules marked *convention* are this skill's choices, not platform behaviour.
 
 ## Safety / confirmation policy
 
-- **Reads run freely:** `filter`, `get_by_slug`, `get`, `list`, `get_run`, `get_metrics`, `get_prompt_metrics` change nothing.
-- **⚠️ Writes and runs need a yes on the exact payload.** `create`, `update`, `delete_permanently`, `invoke` and `test_run` each get their own Review card showing the exact `operation` and `args`; call only after the user approves that card. One yes covers one call, never a chain. Every ⚠️ step renders the Review card with `show_widget`; Markdown only when that tool is unavailable or fails.
-- **⚠️ `invoke` and `test_run` each queue a new paid run** (AI provider cost, §10). Say so on the card. Never repeat one after a `202` or a `500`: the first run keeps going, so poll it with `get_run` (§14 note 10).
-- **⚠️⚠️ `delete_permanently` is permanent and cannot be undone** (§8.7). Its card carries that warning, and after the click ask once more in chat for the user to type the slug. Offer disabling first (`update` with `enabled: false`, the Portal's "Is Active").
-- **Irreversible calls carry `confirm_irreversible: true` (server rule).** The server refuses `delete_permanently` unless the call has `confirm_irreversible: true` next to `operation` (never inside `args`). Add it only to the one call the user has just approved on its card; never to any other call, where the server refuses it too. A refusal that names `confirm_irreversible` means nothing was sent: show the card and wait for a yes. Never add the flag just to get past the refusal.
-- **No publish step (§1, §9): a save is live at once.** The next `invoke` uses the definition as saved now. So saving and running are two gates: "create it and run it" is a create card, the saved result, then a separate run card. Never advance unasked: "create X" ends at create; *offer* a test run or a run.
-- **Data kept with runs.** A run record keeps the variables and file contents sent, and `get_run` returns them (§10, §10.1 step 4). Tell users not to put secrets in variables or files they don't want kept.
-- On any error: report it in plain words with the fix from this file; never retry a write or a run unasked.
+- **A review card and a yes before every write and every run:** `create`, `update`, `publish`, `delete_permanently`, `invoke` and `test_run`. Every ⚠️ step renders the Review card with `show_widget`; Markdown only when that tool is unavailable. The yes covers exactly the payload on the card, one call. A change at the card → rebuild (re-validate for `create`) and show a new card.
+- **`invoke` and `test_run` are billed AI calls** (§10). Each call queues and bills a new run; there is no deduplication key and no cancel endpoint (§10.1, §14.14). Never retry a run unasked, never loop runs over a list without a card for the batch.
+- **Irreversible call — hard rule (`confirm_irreversible`).** The server refuses `delete_permanently` unless `confirm_irreversible: true` sits next to `operation` (top level, not inside `args`). Put the flag only on the one call the user approved on its card, never on any other call. A refusal that names `confirm_irreversible` means nothing was sent: fix the call, do not report a delete.
+- **One stage, one gate.** The stages are save (`create` / `update`) → publish (snapshot) → run (`invoke`). "Create and publish it", "save and run it" are two or three separate cards, each shown after the previous result is on screen. Never advance a stage unasked: "create X" ends at the saved result, then *offer* the next step.
+- **Saving changes what runs at once.** `invoke` runs the **saved** definition, not the published snapshot (§10.1, §14.4). A new prompt can be invoked right after `create` (§8.5), and an `update` changes what every later `invoke` runs immediately (§8.6). Say so on every `update` card.
+- **Waiting.** This server waits about 30 s per call, less than the platform's default 45 s run wait (tool listing; §7, §10.1). Always send `wait: "false"` (or a `timeoutMs` below `"30000"`) on `invoke` / `test_run`, then poll `get_run`.
+- **Resolve gaps before the card.** Unknown values (provider, model, variable values, an area code) are asked first; a card never shows a placeholder.
+- Reads (`filter`, `list`, `get`, `get_by_slug`, `get_run`, `get_metrics`, `get_prompt_metrics`, `get_publication`, `validate_schema`, and `pivotly_check_slug`) need no card.
 
 ## Review card
 
@@ -29,38 +29,45 @@ Every ⚠️ step shows this card and waits for the reply. Never call the tool b
 
 **Render procedure (required, in this order):**
 1. If `mcp__visualize__read_me` / `mcp__visualize__show_widget` are deferred, load both in one call: `ToolSearch` → `select:mcp__visualize__read_me,mcp__visualize__show_widget`.
-2. Once per conversation, call `read_me` with modules `["elicitation"]` (silently).
-3. Call `show_widget` with the HTML card below and a specific `title` such as `review_create_prompt_ticket_classifier`.
+2. Once per conversation, call `read_me` with modules `["elicitation"]` (platform `desktop` unless the client is mobile), silently.
+3. Call `show_widget` with the HTML card below and a specific `title` such as `review_create_prompt_summarize_ticket`.
 4. End the turn. Don't restate the card in prose. Call the tool only after a button click or a reply.
 5. Only if those tools are neither loaded nor deferred, or `show_widget` fails, use the Markdown fallback. Never put `<details>` or HTML in the fallback.
 
-**Resolve gaps before the card:** a missing slug, provider, required variable value or id is asked first; the card shows the final payload, never a `<placeholder>`.
+**What each card shows** (summary header: "Setting" | "Value"):
 
-**Plain words** (visible summary and All settings only; Markdown preview and JSON keep exact names)
+| Operation | Icon | Title · subtitle | Summary rows | Warning line |
+|---|---|---|---|---|
+| `create` | `ti-message-chatbot` | name · "New prompt · {description}" | slug, provider · model, system message on/off, template (first ~200 characters; full text in All settings), output contract, one row per variable | slug check `unknown` (S1) |
+| `update` | `ti-message-chatbot` | name · "Change prompt · version {n} → {n+1}" | each changed value, old → new | "Runs use the saved definition: every later run uses this at once" · if `cfg_data` sent: "Replaces the whole definition" |
+| `publish` | `ti-world-upload` | name · "Publish · saved version {n}" | slug, saved version, enabled, last modified (from `get`), current published version (from `get_publication`) | disabled: "Disabled: it publishes, but the publication reads as none" |
+| `delete_permanently` | `ti-trash` | name · "Delete permanently · {slug}" | id, slug, version, published or not | "Permanent: removes the prompt, its published snapshot and its access grants; past runs and metrics stay" |
+| `invoke` | `ti-player-play` | name · "Run · saved version {n}" | each variable value, each file (name, type, size), run as | "Billed AI call · cannot be canceled" |
+| `test_run` | `ti-flask` | name · "Test run · definition as sent" | recorded against `promptSlug`, provider · model, each variable value | "Billed AI call · recorded in this prompt's metrics" |
+
+Buttons: "Create prompt ↗", "Update prompt ↗", "Publish prompt ↗", "Delete permanently ↗", "Run prompt ↗", "Run test ↗", always with "Request changes ↗".
+
+**Plain words** (visible summary and All settings only; Markdown preview and JSON keep exact names; §6.2, §6.3)
+
 | Source value | Say |
 |---|---|
 | variable `type` `string` / `number` / `boolean` | Text / Number / Yes/No |
 | `json` / `list` / `file` | JSON object or array / List / File |
 | `required: true` | required |
-| `default` | default … |
-| `enum` | one of a, b, c |
-| `enabled: false` | Inactive ("Is Active" cleared): invoke refuses it |
-| `outputContract.type: json` | Answer must be JSON |
-| `validationMode` `strict` / `warn` / `none` | fails the run on a bad answer / warnings only / no check |
-| `retryOnFailure: true` | one retry on a bad answer (paid again) |
-| `system.enabled: true` | System Message on |
+| `default` | default {value} |
+| `enum` | one of {values} |
+| `components.system.enabled: true` | system message on |
+| `outputContract.type` `json` | JSON answer checked |
+| `validationMode` `strict` / `warn` / `none` | a failed check fails the run / problems become warnings / no checks |
+| `retryOnFailure: true` | one corrective retry |
 | `concurrency.single_active_enabled: true` | one run at a time |
-| `concurrency.min_seconds_between_jobs: 30` | at least 30 s between runs |
-| `area` | Area codes |
-| `acl_required: true` | Restricted (access grants apply) |
+| `concurrency.min_seconds_between_jobs: N` | at least N s between runs |
+| `enabled: false` | disabled (cannot be run) |
+| `acl_required: true` | restricted |
+| `area` | functional areas {codes} |
+| anything else | the doc's own key and value, unchanged |
 
-**Icons** (Tabler outline): create/update → `ti-message-chatbot`; invoke / test_run → `ti-player-play`; delete_permanently → `ti-trash`.
-
-**Summary column headers:** prompt writes → "Setting" | "Value" (Name, Slug, Area, Is Active, Model as `provider · model`, Output, then one row per variable: "Variable ticket_text" | "Text · required"); runs → "Input" | "Value" (one row per variable sent, then "Run as" when `run_as_id` is set); delete → "Setting" | "Value" (Name, Slug, id, version).
-
-**Card lines per operation:** create → subtitle "New prompt · {description}", button "Create prompt ↗". update → "Update · version {n} → {n+1} · live at once", button "Update prompt ↗", warning "Replaces the whole definition; the next run uses it" (and "Turns the prompt off: invoke will refuse it" when `enabled: false`). invoke / test_run → "Run · saved definition" or "Test run · unsaved draft", warning "Queues a new paid run (AI provider cost). Variables and files are kept with the run.", button "Run prompt ↗" / "Test-run draft ↗". delete_permanently → warning "Permanent: cannot be undone. Earlier runs can no longer be polled and drop out of metrics.", button "Delete permanently ↗".
-
-**HTML card** (the `widget_code` for `show_widget`; theme colors only through CSS variables, font weights 400/500 only; one header pair, then one summary row pair per item). Keep the `<style>` block and the closing `<script>` exactly as written; fill only the `{…}` parts:
+**HTML card** (the `widget_code`; theme colors only through CSS variables, font weights 400/500). Keep the `<style>` block and the closing `<script>` exactly as written; fill only the `{…}` parts:
 ```html
 <style>
 .rc-panel{border:0.5px solid var(--border);border-radius:12px;padding:10px 14px;margin-top:8px;font-size:13px}
@@ -86,11 +93,11 @@ Every ⚠️ step shows this card and waits for the reply. Never call the tool b
   </div>
   <div style="border-top:0.5px solid var(--border);margin:14px 0 12px"></div>
   <div style="display:grid;grid-template-columns:1fr 1fr;row-gap:8px;font-size:13px">
-    <span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">{Column 1 header, e.g. Setting}</span><span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">{Column 2 header, e.g. Value}</span>
-    <span style="color:var(--text-secondary)">{Label}</span><span style="font-weight:500">{Plain value} · {flags}</span>
+    <span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">Setting</span><span style="font-size:12px;color:var(--text-muted);padding-bottom:6px;border-bottom:0.5px solid var(--border)">Value</span>
+    <span style="color:var(--text-secondary)">{Setting label}</span><span style="font-weight:500">{Plain value} · {flags}</span>
   </div>
   <p style="font-size:13px;color:var(--text-secondary);margin:14px 0 0">{notable settings, joined with ·}</p>
-  {only if permanent / paid / affects existing data:}
+  {only if permanent / billed / affects existing runs:}
   <p style="font-size:13px;color:var(--text-warning);margin:6px 0 0">{warning, one line}</p>
   <div style="display:flex;gap:8px;margin-top:14px">
     <button onclick="sendPrompt('Yes, {operation} {target}')">{Verb} {object type} ↗</button>
@@ -98,17 +105,17 @@ Every ⚠️ step shows this card and waits for the reply. Never call the tool b
   </div>
 </div>
 <details class="rc-panel"><summary>All settings</summary>
-  {repeat per group, e.g. Properties, Template, Variables, Model Settings, Output Contract, Few-Shot Examples, Test Cases, Run:}
+  {repeat per group, e.g. Identity, Messages, Variables, Output contract, Model, Concurrency, Access, Run:}
   <p class="rc-group">{Group}</p>
-  <div class="rc-kv"><span class="k">{Label}</span><span>{plain value, or <code>exact_id</code>}</span>{…one label/value pair per setting}</div>
+  <div class="rc-kv"><span class="k">{Label}</span><span>{plain value, or <code>exact_id</code>}</span>{…one pair per setting}</div>
 </details>
 <details class="rc-panel"><summary>Markdown preview</summary>
   {one table per list in the payload, e.g. one row per variable:}
   <table class="rc-md"><thead><tr><th>{exact key}</th>{…}</tr></thead><tbody><tr><td><code>{exact value}</code></td>{… "—" when unset}</tr></tbody></table>
   {then the remaining scalar keys:}
-  <table class="rc-md"><thead><tr><th>args key</th><th>value</th></tr></thead><tbody><tr><td><code>{exact.key.path}</code></td><td><code>{exact value}</code></td></tr></tbody></table>
+  <table class="rc-md"><thead><tr><th>{object} key</th><th>value</th></tr></thead><tbody><tr><td><code>{exact.key.path}</code></td><td><code>{exact value}</code></td></tr></tbody></table>
 </details>
-<details class="rc-panel"><summary>JSON</summary><pre class="rc-json">{exact operation + args, pretty-printed, 2-space indent, < and & escaped}</pre></details>
+<details class="rc-panel"><summary>JSON</summary><pre class="rc-json">{exact operation + args (+ confirm_irreversible for a delete), pretty-printed, 2-space indent, < and & escaped}</pre></details>
 <script>
 document.querySelectorAll('.rc-json').forEach(function(el){
   var e=el.textContent.replace(/&/g,'&amp;').replace(/</g,'&lt;');
@@ -121,7 +128,7 @@ document.querySelectorAll('.rc-json').forEach(function(el){
 });
 </script>
 ```
-The JSON panel holds the whole `args`, including the complete `cfg_data` / `cfgData` and every variable value. For delete, the typed-slug confirmation is asked in chat after the click, with no button.
+The three panels together hold every value of the call; All settings carries the full system message and template text.
 
 **Markdown fallback (only when the render procedure can't run):**
 > **{Target display name}**
@@ -129,265 +136,284 @@ The JSON panel holds the whole `args`, including the complete `cfg_data` / `cfgD
 >
 > | Setting | Value |
 > |---|---|
-> | {Label} | **{Plain value} · {flags}** |
+> | {Setting label} | **{Plain value} · {flags}** |
 >
 > {notable settings, joined with ·} · {warning, if any}
 >
 > Reply **yes** to {verb} {object type}, or **show settings** / **show markdown** / **show JSON** to see more.
 
-On request: settings as a two-column Markdown table, markdown as Markdown tables with exact names in backticks, JSON in a fenced ` ```json ` block.
+On request: settings as a two-column Markdown table (Setting | Value), markdown as Markdown tables with exact names in backticks, JSON in a fenced ` ```json ` block.
 
 ## Mental model
 
-- A **prompt** is a config item of item type `prompt`. Its definition lives in `cfg_data`: a template with `${name}` placeholders, `variables`, an optional output contract, and `model` settings (§1, §6.3).
-- **Nothing in `cfg_data` is checked at save.** A broken definition saves fine and fails only when it runs. Use `test_run` to try a definition (§6.3, §14 note 2).
-- Identity: `id` (UUID) for `get` / `update` / `delete_permanently`; `slug` for `get_by_slug`, `invoke` and metrics. The slug is unique across all config items and can never change (§8.5, §8.6).
-- Lifecycle: **author** (create, update, delete) → **run** (`invoke` a saved prompt or `test_run` a draft; every run is queued, the call waits a bounded time, then answers the result or `202`) → **follow up** (`get_run`, metrics) (§1). No publish step.
-- Disabling = `update` with `enabled: false` ("Is Active" cleared). `invoke` then answers `404` `Prompt "<slug>" is disabled not found` (§6.1, §10.1).
+- A **prompt** is a config item with `item_type` `prompt`; its `cfg_data` holds the system message, the user-message template with `${variable}` placeholders, the declared `variables`, an optional output contract and the `model` settings (§1, §6).
+- Identity: `id` (UUID, server-generated) and `slug` (`^[a-z][a-z0-9_-]{0,127}$`, unique across **all** config item types, never changes) (§6.1).
+- Lifecycle: create (§8.5) → update (§8.6) → publish (§9.1) → invoke (§10.1) → poll (§10.2) → metrics (§10.4, §10.5). Publish copies the saved prompt into a **published snapshot** for runtime readers; `invoke` does not read it (§14.4).
+- Runs are queued: `invoke` / `test_run` either return the run result or `202` with a `job_id` to poll (§10.1).
+- **Nothing in `cfg_data` is checked at save or publish**; a broken definition fails only when run (§6.2, §14.2).
 
 ## Prerequisites
 
-- The Pivotly MCP server is connected. The tool sends the MCP request's `x-tenant-id` and **no** `x-app-slug`, so permission checks count platform roles plus permissions assigned to the user or the user's groups; app-scoped roles do not count (tool description, §3.3).
-- Permissions, all on object type `prompt` (§3.2). Give the codes; in the Portal's Roles → "Assign Permission" dialog, `execute` is labelled "Run" and `edit` "Change".
-
-| Operation | Needs |
-|---|---|
-| `filter`, `list` | `prompt` `list` |
-| `get_by_slug`, `get` | `prompt` `view` (plus item access when restricted) |
-| `create` | `prompt` `create` |
-| `update` | `prompt` `edit` (plus item edit access when restricted) |
-| `delete_permanently` | `prompt` `delete` |
-| `invoke`, `get_run`, `test_run` | `prompt` `execute` |
-| `get_metrics`, `get_prompt_metrics` | `prompt` `view` or `prompt` `list` |
-
-- Refusal: `403` `You do not have the prompt.<action> permission.` (metrics: `You do not have the prompt.view, prompt.list permissions.`). Ask an admin for the permission; never work around it.
-- `area` values are functional-area **codes** (the area slug without `fa-`, e.g. `support`), never `fa-` slugs. If the user gives `fa-support`, send `support` and say so. Published codes: `config-item_functional-area` with `list_published`.
-
-## Portal map
-
-Prompts live under **"Automation → Prompts"** (list columns ID, Name, Description, Slug, Version, Status ACTIVE/INACTIVE; "Add New"; row actions "Edit", "Delete"). The list's **"Delete" is permanent** ("This action cannot be undone"). The Portal has **no screen** for invoking a saved prompt outside a test case, polling a run, or metrics: those exist only through this tool.
-
-| Portal label | Path in the payload (§6.3) |
-|---|---|
-| Properties: "Name", "Slug", "Description", "Area", "Is Active" | `name`, `slug` (the Portal suggests a `pmt-` prefix, e.g. `pmt-ticket-classifier`), `description`, `area` (codes), `enabled` |
-| Template → "System Message" (switch + text) | `cfg_data.components.system.enabled`, `.system.content` |
-| Template → "User Template" | `cfg_data.components.template.content` |
-| Variables: Name, Type, Req, Default, Description | `cfg_data.variables[].name`, `.type`, `.required`, `.default`, `.description` (also `enum`, `fileConstraints`, §6.3.2) |
-| Model Settings: Provider, Model, Temperature, Max Tokens, Response Format, Top P, Frequency Penalty, Presence Penalty | `cfg_data.model.provider`, `.model`, `.temperature`, `.maxTokens`, `.responseFormat`, `.topP`, `.frequencyPenalty`, `.presencePenalty` |
-| Output Contract: Output Type, Validation Mode, Retry on Failure, JSON Schema | `cfg_data.components.outputContract.type`, `.validationMode`, `.retryOnFailure`, `.schema` |
-| Few-Shot Examples: Input, Output | `cfg_data.components.fewShotExamples[].input`, `.output` |
-| Test Cases: Test Name, Variables | `cfg_data.testCases[].name`, `.variables` (stored only; `id` too) |
-
-A test case's "Run" button runs the editor's current, unsaved definition as a test run. The tool's equivalent is `test_run` with that test case's `variables` (§6.3: no endpoint runs stored test cases).
-
-## The tool: `operation_prompt`
-
-Input `{ "operation": "<op>", "args": { … } }`; `args` omitted = `{}`; unknown keys are refused. The result is the raw API response. Name styles are mixed and must be kept as listed: read records are camelCase (`cfgData`, `fullPath`, `aclRequired`, §6.1); create/update `args.data` and their responses are snake_case (`cfg_data`, `full_path`, `acl_required`, §6.2); `test_run` takes camelCase (`promptSlug`, `promptId`, `cfgData`); the immediate run answer has `jobId` (or `job_id` on `202`), the run record `job_id`; metrics rows are snake_case.
-
-### filter (read) — §8.1
-Exact-match filters combined with AND; one page, no total count, no guaranteed order.
-| arg | type | notes |
-|---|---|---|
-| `itemType` | `"prompt"` | **required** for filter |
-| `id`, `createdBy`, `modifiedBy`, `parentItemId` | string (UUID) | exact |
-| `slug`, `name`, `description`, `fullPath` | string | exact |
-| `version`, `depth` | number / integer | exact |
-| `enabled`, `isDeleted` | boolean or string | `true`/`false`/`1`/`0`, or `yes`/`no`/`on`/`off`/`t`/`f`/`y`/`n` |
-| `page` | integer | ≥ 1, default 1 (the API refuses 0 here) |
-| `limit` | integer 0–100 | default 25 |
-Returns `data[]` of records (§6.1). Example: `{"operation":"filter","args":{"itemType":"prompt","enabled":true,"limit":25}}`.
-
-### get_by_slug / get (read) — §8.2, §8.3
-`get_by_slug`: `slug` (required, exact). `get`: `id` (required, UUID). Returns `data` = the record plus `access` { `can_edit`, `can_execute`, `can_delete`, `can_manage`, … }. `404` `NOT_FOUND` = missing, deleted or not viewable: check the spelling, then the user's access. Example: `{"operation":"get_by_slug","args":{"slug":"ticket-classifier"}}`.
-
-### list (read) — §8.4, §5.2
-| arg | type | notes |
-|---|---|---|
-| `fetchType` | `paginated` \| `list` | `list` returns every row |
-| `page` | integer ≥ 0 | zero-based, default 0 |
-| `pageSize` | integer 1–100 | default 25 |
-| `slugContains` | string | case-insensitive substring of `slug` |
-| `search` | string | case-insensitive substring of `name` or `slug` |
-| `sortModel` | **string (JSON text)** | e.g. `"[{\"field\":\"modifiedAt\",\"sort\":\"desc\"}]"` |
-| `filterModel` | **string (JSON text)** | e.g. `"{\"items\":[{\"field\":\"enabled\",\"operator\":\"is\",\"value\":true}],\"logicOperator\":\"and\"}"` |
-Returns `data[]` and `pagination` { `page`, `page_size`, `total_records` }. Default order: `createdAt`, newest first. See Shared mechanics for fields and operators.
-
-### create ⚠️ — §8.5
-
-**Slug check before create (S1).** Once the slug is chosen, and before `validate_schema` and the create Review card, call `pivotly_check_slug` with `{ "slug": "<slug>" }`. It is a read: no card, no approval. Slugs are unique across every config item type, and a deleted item keeps its slug, so a `get_by_slug` on this type alone is not enough. `taken` → name each holder (item type, name, deleted or not), propose a free slug and check it again; no create card. `unknown` → say which types could not be checked (`not_checked`) and add that as a warning line on the card. `available` → go on. The create can still be refused as a duplicate; then follow the error table.
-
-`args.data` (`args.parameters.id` and `data.id` are refused):
-| field | type | req | default / rule |
-|---|---|---|---|
-| `slug` | string | ! | `^[a-z][a-z0-9_-]{0,127}$`, unique across all config items, never changes |
-| `item_type` | `"prompt"` | ! | exactly `prompt` |
-| `cfg_data` | object | ! | the definition (§6.3); not checked at save |
-| `name` | string ≤ 255 | ? | the slug |
-| `description` | string ≤ 1000 or null | ? | `null` |
-| `full_path` | string ≤ 500 | ? | the slug; sets `depth` |
-| `parent_item_id` | string (UUID) | ? | `null` |
-| `enabled` | boolean or null | ? | `true` |
-| `area` | array of codes | ? | `[]`; each a published, active area code |
-| `acl_required` | boolean | ? | `false`; `true` is refused on create |
-| `version` | number | ? | ignored; don't send |
-Returns `201`, `data` = stored record (snake_case), `meta` { `action: "insert"`, `id`, `slug`, `version`, `item_type` }. Keep `data.id` for update/delete.
-
-### update ⚠️ — §8.6
-`args.id` (required, UUID) + `args.data`. **Full resubmission:** send the **current** `slug`, `item_type: "prompt"` and the **complete** `cfg_data` (it replaces the stored one whole; keys left out are removed). Other fields: omitted = unchanged; `name` must not be blank; `description` `""`/`null` clears; `enabled` `true`/`false` (not `null`); `area` replaces whole, `[]` clears; `acl_required` changes need ACL administration rights. `args.parameters.id` / `data.id`, if sent, must equal `args.id`. No version check: last write wins; every accepted update adds 1 to `version`. **An unknown id creates a new prompt** (`meta.action: "insert"`), so always take the id from a read.
-Returns `data` = stored record, `meta.action: "update"`.
-
-### delete_permanently ⚠️⚠️ — §8.7
-`args.id` (required, UUID). Removes the item for good. Returns `data` { `id`, `item_type`, `slug`, `version` }, `message` `delete`. Afterwards earlier runs answer `404` on `get_run` and drop out of metrics; slug references elsewhere (workflows, apps) are not checked; invoking the slug answers `404`. The delete step finds the item by `id` alone and does not check that it is a prompt, so delete only an id just read with `get` / `get_by_slug` whose `itemType` is `prompt`. A second call answers `404`.
-
-### invoke ⚠️ (queues a paid run) — §10.1
-| arg | type | notes |
-|---|---|---|
-| `slug` | string | **required**; the saved, enabled prompt |
-| `variables` | object | `{ <name>: value }`, checked against the saved `variables` (§6.6) |
-| `fileVariables` | object | `{ <name>: { content (base64), mimeType, fileName? } }`; `content` and `mimeType` required by the tool; `fileName` ignored |
-| `run_as_id` | string (UUID) or null | run as a service account you have a delegation to; it needs `prompt` `execute` |
-| `wait` | string or boolean | only `"false"` / `false` answers `202` at once |
-| `timeoutMs` | **string** | integer text, e.g. `"30000"`; clamped to 0 – max (55 000 by default); default wait 45 000; `"0"` answers `202` at once |
-| `version` | number or `"latest"` | ignored, never sent: a run always uses the saved definition |
-Answers (not the standard envelope): `200` run result (`status: "complete"`, `jobId`, `output`, `usage`, `validation`); `202` `{ status: "processing", job_id, poll_url }` → poll with `get_run`; `400` / `422` / `502` run result with `status: "error"`; `502` `{ status: "error", job_id, message }` when the run ended without a result. Example: `{"operation":"invoke","args":{"slug":"ticket-classifier","variables":{"ticket_text":"I was charged twice for my October invoice.","language":"en"},"timeoutMs":"30000"}}`.
-
-### get_run (read) — §10.2
-`jobId` (required, UUID from `jobId` / `job_id`). Returns the run record: `status` `processing` | `complete`; `job_id`; `queued_at` (while processing); `started_at`; `result` `success` | `warning` | `error` | `canceled`; `ended_at`; `message` (why it ended without a result); `response` = the run result without `jobId`, or `null`. The record also holds the inputs sent. Poll until `status` is `complete` (a re-queued run shows `processing` again); the interval is not documented, so a few seconds apart is this skill's convention. `404` `No prompt run found for id "<jobId>" not found` = wrong id, a deleted prompt, or a test run recorded against a non-prompt item. There is no cancel operation.
-
-### test_run ⚠️ (queues a paid run; draft not saved) — §10.3
-| arg | type | notes |
-|---|---|---|
-| `promptSlug` | string | **required**; an existing prompt's slug. The run is recorded against it (its `concurrency` settings and metrics apply; `enabled` not checked) |
-| `promptId` | string | **required**; that prompt's id; echoed, not checked (`promptId is required — save the prompt once before testing`) |
-| `cfgData` | object | **required** draft (same shape as `cfg_data`); `components.template` must be an object with string `content`; `model.provider` non-empty |
-| `promptVersion` | number | echoed; default 1 |
-| `variables`, `fileVariables`, `run_as_id`, `wait`, `timeoutMs` | as for `invoke` | checked against `cfgData.variables` |
-Answers exactly like `invoke` (fallback message `Prompt test run failed`). A brand-new definition needs a saved prompt first (create, then test).
-
-### get_metrics (read) — §10.4
-`days`: **string**, integer text (e.g. `"7"`), default 30. Returns `status: "ok"`, `period_days`, `data[]` per `prompt_slug` + `provider` + `model`: `invocation_count`, `success_count`, `error_count`, `total_tokens_input`, `total_tokens_output`, `total_tokens`, `total_cost` (decimal **text**, 6 places), `avg_latency_ms`, `max_latency_ms`; most runs first.
-
-### get_prompt_metrics (read) — §10.5
-`slug` (required; the tool refuses `"runs"`, which this endpoint cannot serve), `days` as above. Returns `slug`, `period_days`, `summary` { `invocation_count`, `success_count`, `error_count`, `total_tokens`, `total_cost` (a **number**), `avg_latency_ms` } and `executions[]` (at most 100, newest first: `result`, `tokens_input`, `tokens_output`, `tokens_total`, `estimated_cost` (text), `latency_ms`, `provider`, `model`, `created_at`). **The summary covers only the returned rows, not the whole period.** An unknown slug returns an empty result.
-
-Metrics count only finished runs of existing prompts created in the last `days` days, test runs included, across every tenant and caller; `warning` and `canceled` runs count only in `invocation_count`; runs of deleted prompts drop out (§10.4, §14 note 13).
-
-## The definition (`cfg_data`, §6.3)
-
-| Path | Needed | What it does |
-|---|---|---|
-| `components.template.content` | to run | The user message; `${name}` filled in. Missing `template` → `400`; a `template` without string `content` is queued and the run fails (`502`, `Prompt worker failure: …`) |
-| `components.system` { `enabled`, `content` } | no | System message, sent only when `enabled` is truthy and `content` non-empty |
-| `components.outputContract` { `type`, `schema`, `validationMode`, `retryOnFailure` } | no | Checks the answer (table below); `schema`: only its top-level `required` array is checked |
-| `components.fewShotExamples[]` { `input`, `output` } | no | Sent in order as user/assistant pairs; placeholders **not** filled in |
-| `variables[]` { `name`, `type`, `required`, `default`, `enum`, `description`, `example`, `fileConstraints` { `allowedMimeTypes`, `maxSizeBytes` } } | no | `type`: `string` \| `number` \| `boolean` \| `json` \| `list` \| `file`. A truthy non-array `variables` fails runs with `500` |
-| `model` { `provider`, `model`, `temperature`, `maxTokens`, `topP`, `frequencyPenalty`, `presencePenalty`, `responseFormat` } | `provider` to run | Passed unchanged to the AI provider service; accepted providers, models and ranges are not documented: a rejected value fails the run with `502` `AI Provider error: …`. `responseFormat`: `text` \| `json_object` \| `markdown` |
-| `concurrency` { `single_active_enabled`, `min_seconds_between_jobs` } | no | Read from the **saved** prompt when a run is queued: one run at a time, or a minimum gap; refusal `400` `Prompt run could not be queued` / `Prompt test run could not be queued`. Use `true`/`false` and a whole number; other values make runs fail with `400` |
-| `testCases[]` { `id`, `name`, `variables` }, `tags`, `notes`, `schemaVersion`, `format`, `exampleOutputFiles[]` | no | Stored only |
-
-Placeholders (§6.3.5): `${name}` with letters, digits, `_`; objects/arrays inserted as JSON text; an unresolved placeholder stays as is; file variables are attachments, never inserted.
-
-**Output contract outcomes (§6.3.6):**
-| Contract | Result |
-|---|---|
-| none | `outputContractResult: "skipped"`, `complete` |
-| `validationMode: "none"` or type not `json` | `passed`, answer text |
-| `json`, parses, `required` keys present | `passed`, parsed JSON |
-| `json` + `strict`, bad JSON or missing key, no retry | `failed`, run `status: "error"`, HTTP `422` |
-| `json` + `warn` (or other mode), bad answer | `passed` with warnings |
-| `json` + `strict` + `retryOnFailure` | second answer checked; always `complete` (HTTP `200`), warnings end with `Retry attempted`. **Check `validation.outputContractResult`**, it can be `failed` |
-Warnings: `Output is not valid JSON`, `Output is not valid JSON (even after fence extraction)`, `Missing required field: <name>`.
-
-## Run inputs and outcomes (§6.6, §7)
-
-Variable checks before queueing, all joined with `; ` into one `400`: `Required variable "<name>" is missing` (required, no value, no `default`), `Expected string for "<name>", got <type>` (likewise `number`, `boolean`, `object` for `json`, `array` for `list`), `Value "<value>" not in allowed values: <a, b, c>`, `Required file variable "<name>" is missing`. Undeclared keys are ignored. File type/size are checked when the run executes (run `status: "error"`, HTTP `400`).
-
-| Finished run | HTTP |
-|---|---|
-| `status: "complete"` (with or without warnings) | 200 |
-| `error` with a warning starting `AI Provider error` | 502 |
-| `error`, `outputContractResult: "failed"` | 422 |
-| `error`, run-time input refusal | 400 |
-| ended without a result (canceled, worker failure) | 502 |
-| not finished in the wait window | 202 → `get_run` |
-
-`usage` { `provider`, `model`, `tokensInput`, `tokensOutput`, `tokensTotal`, `estimatedCost`, `latencyMs` } adds both calls when the contract retry ran.
+- The Pivotly connector is connected and signed in. The tenant comes from the MCP request's `x-tenant-id` header; request headers are not tool inputs (tool listing).
+- Permission codes come only from the caller's platform roles (not app or tenant roles): `prompt.create`, `prompt.view`, `prompt.list`, `prompt.edit`, `prompt.delete`, `prompt.publish`, `prompt.execute` (§3.4, §7). On a restricted prompt (`acl_required: true` or a restricted functional area) the caller also needs the matching grant (`view`, `execute`, `edit`, `publish`, `delete`, `manage`).
+- Allowed `model.provider` and `model.model` values are not documented (decided by the AI provider service, §14.1). Ask the user for them; never guess.
 
 ## Shared mechanics
 
-- **`area` (§6.4):** codes, sorted and de-duplicated on save; every code must be a published, active area, else `400` `Unknown or unpublished Functional Area code(s): <codes>. Code: FA_NOT_PUBLISHED`. On update, an omitted `area` re-checks the stored codes; once one is unpublished, every update fails until you send a corrected `area` (e.g. the remaining valid codes or `[]`).
-- **`list` fields** for `sortModel` / `filterModel` (read names): `id`, `itemType`, `isDeleted`, `version`, `enabled`, `parentItemId`, `name`, `description`, `slug`, `fullPath`, `depth`, `cfgData`, `createdAt`, `createdBy`, `createdByIdentity`, `modifiedAt`, `modifiedBy`, `modifiedByIdentity`, `deletedAt`, `area`, `aclRequired`. Other fields are skipped.
-- **Filter item** `{ "field", "operator", "value"? }`; operators: `contains`, `doesNotContain`, `startsWith`, `endsWith` (string value), `equals`/`is`/`=`, `doesNotEqual`/`not`/`!=`, `>`/`after`, `>=`/`onOrAfter`, `<`/`before`, `<=`/`onOrBefore`, `isEmpty`, `isNotEmpty`, `isAnyOf` (non-empty array). `logicOperator` `and`|`or`; `quickFilterValues` match `name`, `slug`, `description` or `fullPath`. `%` and `_` act as wildcards in text matching.
-- **Invalid `sortModel` / `filterModel` JSON is ignored silently**: the list comes back unsorted or unfiltered. Build the JSON text carefully and check that the result looks filtered.
-- **Error envelope (§4.2):** `message`, optional `error_code` (`NOT_FOUND`, `ACCESS_DENIED`, `CFG_ITEM_LOCKED`, `22023`, `23505`, …), `details[]` for request-shape failures. Several `404` messages end with ` not found` appended; match on status and `error_code`.
+- **Call shape:** `{ "operation": "<op>", "validate_schema_as"?: "create", "args": { … }, "confirm_irreversible"?: true }`. `args` holds the operation's API fields; `confirm_irreversible` is top level and only on `delete_permanently`.
+- **Results are the raw API response** (tool listing). Config-item endpoints use the envelope `{ data, meta, status, error, message?, pagination? }` (§4.1); errors `{ data: null, meta, status, error: true, message, details?, error_code? }` (§4.2). Run results, `get_run`, `get_metrics` and `get_prompt_metrics` are **not** the envelope (§4.3). How a non-2xx answer is flagged in the tool result is not documented in the listing: read the result text for `status`, `message` and `error_code`.
+- **Mixed spelling is real; copy it.** Reads return camelCase rows (`itemType`, `cfgData`, `fullPath`, `aclRequired`); `create` / `update` send and return snake_case (`item_type`, `cfg_data`, `full_path`, `acl_required`) (§8.1, §8.5). `test_run` sends camelCase (`promptSlug`, `promptId`, `promptVersion`, `cfgData`). `get_run` takes `jobId`, while `202` and `get_run` bodies carry `job_id`, and the run result carries `jobId` (§6.5, §10.1, §10.2).
+- **Not-found messages end with ` not found`**, even when awkward (`Prompt "x" is disabled not found`) (§4.5).
+- Database-style codes (`22023`, `23505`, `23502`, `23514`, `22P02`, `22003`) and `meta.function` / `details` diagnostics are not stable: branch on HTTP status and message (§4.6, §11).
+- **Locked-item answer:** `403` `ACCESS_DENIED` `You don't have access to this item.`; `meta.restricted_by[]` names the restricting area or item and its `managing_roles` (§3.4). Tell the user who manages it; don't retry.
+
+### The definition (`cfg_data`, §6.2–§6.5)
+
+| Path | Needed | Meaning |
+|---|---|---|
+| `components.template.content` | at run | the user message; `${name}` placeholders substituted |
+| `components.system` `{ content, enabled }` | optional | sent only when `enabled` is `true` and `content` non-empty |
+| `components.outputContract` `{ type, schema, validationMode, retryOnFailure }` | optional | only `type` `json` is checked; only `schema.required` (field names) is checked |
+| `components.fewShotExamples` | optional | `[{ "input", "output" }]`, sent before the template, not substituted |
+| `variables[]` `{ name, type, required?, default?, enum?, fileConstraints? }` | optional | `type`: `string`, `number`, `boolean`, `json`, `list`, `file`; must be an array when present (else `500` at run) |
+| `fileConstraints` `{ maxSizeBytes, allowedMimeTypes }` | `file` only | checked at run |
+| `model` `{ provider, model?, temperature?, maxTokens?, topP?, frequencyPenalty?, presencePenalty?, responseFormat? }` | `provider` at run | `responseFormat`: `text`, `json_object`, `markdown` |
+| `concurrency` `{ single_active_enabled, min_seconds_between_jobs }` | optional | refuses new runs while one is active / too soon after the last (read from the saved item) |
+| `schemaVersion`, `format`, `components.template.format`, `components.exampleOutputFiles`, `testCases`, `tags`, `notes` | optional | stored, not read by the runtime |
+
+- `${name}`: letters, digits, `_`. Objects/arrays insert as JSON text; a placeholder without a value stays as written. File variables are attached, not substituted (§6.4).
+- Variable values: `default` applies when absent or `null` (required: also `""`, non-null default only); `enum` compares the value as text; undeclared values are ignored (§6.3).
+- With a `json` contract and a system message sent, the runtime appends a "respond with valid JSON only" instruction and the schema to the system message (§6.2).
+- **Definition check before any card (convention):** `components.template.content` is a string, `model.provider` is non-empty, `variables` is an array, every `${name}` in the messages is declared, every required variable is used. Report anything off as a question; the save itself would not catch it (§14.2).
+
+**Run result** (§6.5): `status` (`complete` / `error`), `promptId`, `promptVersion`, `output` (parsed JSON under a passing JSON contract, else text, `null` if no model answer), `usage` `{ provider, model, tokensInput, tokensOutput, tokensTotal, estimatedCost, latencyMs }`, `validation` `{ outputContractResult: passed | failed | skipped, warnings[] }`, optional `convertedFiles[]` `{ variable, fileId, downloadPath }`, and `jobId` (not inside `get_run`'s `response`).
+
+## Operations (`operation_prompt`)
+
+Annotations: not read-only, destructive, not idempotent, open-world. Per operation below.
+
+### Reads — `filter`, `list`, `get_by_slug`, `get` (read-only)
+
+| Op | args | Notes |
+|---|---|---|
+| `filter` | `itemType` **required** `"prompt"`; exact-match `id`, `slug`, `version`, `enabled`, `name`, `description`, `fullPath`, `depth`, `createdBy`, `modifiedBy`, `parentItemId`, `isDeleted`; `page` (≥ 1, default 1); `limit` (0–100, default 25); `include_locked` | no sort, no `pagination` (§5.1, §8.1). `enabled` / `isDeleted`: send JSON booleans; `true` / `1` / `false` / `0` text in any letter case also works, and the tool refuses any other text before the call. A non-UUID `id` / `createdBy` / `modifiedBy` fails with `500`. |
+| `list` | `fetchType` (`paginated` default / `list`); `page` (≥ 0, zero-based); `pageSize` (1–100, default 25); `slugContains`; `search` (name or slug); `area`; `unclassified`; `include_locked`; `sortModel`, `filterModel` (JSON **text**) | returns `pagination` `{ page, page_size, total_records }`; default order `createdAt` desc (§5.2, §8.4) |
+| `get_by_slug` | `slug` **required** | row + `published_area` (`null`) + `access` `{ acl_required, can_view, can_edit, can_execute, can_publish, can_delete, can_manage }` (§8.2) |
+| `get` | `id` **required** (UUID) | as `get_by_slug`; another item type's id → `404` `Config item type mismatch: …` (§8.3) |
+
+- Row fields (§8.1): `id`, `itemType`, `isDeleted`, `version`, `enabled`, `parentItemId` (always `null`), `name`, `description`, `slug`, `fullPath`, `depth`, `cfgData`, `createdAt`, `createdBy`, `createdByIdentity`, `modifiedAt`, `modifiedBy`, `modifiedByIdentity`, `deletedAt`, `area`, `aclRequired`. Feed `id` into `update` / `delete_permanently` / `test_run.promptId`, and `version` into cards.
+- `include_locked: true` adds **locked rows** `{ id, slug, name, item_type, area, access: { can_view: false } }` for restricted prompts the caller may not view (§5.3).
+- `sortModel` example: `"[{\"field\":\"name\",\"sort\":\"asc\"}]"`. `filterModel` example: `"{\"items\":[{\"field\":\"enabled\",\"operator\":\"equals\",\"value\":true}]}"`. Operators: `contains`, `doesNotContain`, `startsWith`, `endsWith`, `equals`, `is`, `=`, `doesNotEqual`, `not`, `!=`, `>`, `after`, `>=`, `onOrAfter`, `<`, `before`, `<=`, `onOrBefore`, `isEmpty`, `isNotEmpty`, `isAnyOf`. Invalid JSON text is ignored silently; a value that does not fit the column type fails with `500` `Failed to fetch config items` (§5.2).
+
+Example: `{ "operation": "get_by_slug", "args": { "slug": "summarize-ticket" } }`
+
+### `create` — ⚠️ writes a new prompt (§8.5)
+
+**Slug check before create (S1).** Once the slug is chosen, and before `validate_schema` and the create Review card, call `pivotly_check_slug` with `{ "slug": "<slug>" }`. It is a read: no card, no approval. Slugs are unique across every config item type, and a deleted item keeps its slug, so a `get_by_slug` on this type alone is not enough. `taken` → name each holder (item type, name, deleted or not), propose a free slug and check it again; no create card. `unknown` → say which types could not be checked (`not_checked`) and add that as a warning line on the card. `available` → go on. The create can still be refused as a duplicate; then follow the error table.
+
+| `args` key | Type | Req. | Notes |
+|---|---|---|---|
+| `data.item_type` | `"prompt"` | yes | |
+| `data.slug` | string | yes | `^[a-z][a-z0-9_-]{0,127}$`, sent exactly (not trimmed) |
+| `data.cfg_data` | object | yes | the definition; not checked at save |
+| `data.name` | string ≤ 255 | no | omitted or `""` → the slug |
+| `data.description` | string ≤ 1000 or `null` | no | |
+| `data.full_path` | string ≤ 500 | no | omitted or `""` → the slug |
+| `data.parent_item_id` | UUID | no | not checked; reads back as `null` |
+| `data.enabled` | boolean or `null` | no | default `true` |
+| `data.area` | string[] | no | codes of published, active functional areas, not `fa-` slugs |
+| `data.acl_required` | boolean | no | `false` only (`true` → `ACL_MANAGE_GRANT_REQUIRED`) |
+| `parameters`, `data.id` | — | — | an `id` is refused on create |
+
+`data.acl_grant` and `data.version` are ignored and never sent. Result: `201`, `data` = saved row (snake_case, `version` `1`), `meta` `{ action: "insert", id, slug, version, item_type }`. The new prompt is not published and can be invoked at once.
+
+Example: `{ "operation": "create", "args": { "data": { "item_type": "prompt", "slug": "summarize-ticket", "name": "Summarize ticket", "cfg_data": { "components": { "template": { "content": "Summarize this ticket: ${ticket_text}" } }, "variables": [ { "name": "ticket_text", "type": "string", "required": true } ], "model": { "provider": "<provider>", "model": "<model>", "temperature": 0.2 } } } } }`
+
+### `update` — ⚠️ patches a saved prompt (§8.6)
+
+| `args` key | Req. | Notes |
+|---|---|---|
+| `id` | yes | from a read; **an id that names no item creates a prompt with that id** (§8.6), so never type one in |
+| `data.item_type` | yes | `"prompt"` |
+| `data.slug` | yes | the **current** slug (cannot change) |
+| `data.cfg_data` | no | replaces the stored definition **whole**: start from the read's `cfgData`, change it, send all of it |
+| `data.name`, `data.full_path` | no | trimmed; blank → `409` `23502` |
+| `data.description` | no | blank or `null` clears |
+| `data.parent_item_id` | no | |
+| `data.enabled` | no | boolean only (`null` refused) |
+| `data.area` | no | `[]` clears, an array replaces; every kept code is re-checked (§14.15) |
+| `data.acl_required` | no | a change needs ACL manage on the prompt |
+| `data.acl_grant` | no | `{ role_id, view, execute, edit, publish, delete, manage }` (`allow` / `deny` / `null`); read only when `acl_required` turns from `false` to `true`, and then `manage` must be `allow` |
+| `parameters.id`, `data.id` | no | must equal `id` |
+
+Absent keys keep their value; `version` is ignored (stored + 1); no version check, last write wins. Result: `200`, `meta.action` `update` (`insert` on the unknown-id path). After an access change the caller may get `Saved. You no longer have access to this item.` with `meta.access_lost: true`. The published snapshot is unchanged; runs use the new saved definition at once. A transport-locked item refuses changes to `item_type`, `name`, `description`, `slug`, `cfg_data` (`CFG_ITEM_LOCKED`).
+
+### `delete_permanently` — ⚠️⚠️ irreversible (§8.7)
+
+`args`: `id` **required** only; top level `confirm_irreversible: true` on the approved call only. Removes the prompt, its published snapshot and its access grants; the slug becomes free; past runs and metrics stay. It deletes **by id whatever the item type**, so take the id from a `get` / `get_by_slug` of this prompt. Repeating → `404`. Result: `data` `{ id, item_type, slug, version }`.
+
+Example (after the yes): `{ "operation": "delete_permanently", "confirm_irreversible": true, "args": { "id": "3f1c2a9e-8b7d-4c6e-9a1f-2b3c4d5e6f70" } }`
+
+### `publish` — ⚠️ go-live snapshot (§9.1)
+
+`args`: `slug` **required**. Copies the saved `slug`, `name`, `description`, `cfg_data`, `version`, `enabled` into the snapshot, replacing the previous one. Result: `data` `{ pub_id, item_id, slug, version, enabled }`, `meta.action` `publish` (first time) or `republish`. A disabled prompt publishes too, but `get_publication` then answers `data: null`. Needs `prompt.publish` (and the Publish grant when restricted).
+
+### `get_publication` — read (§10.6)
+
+`args`: `slug` **required**. `data` `{ id, slug, name, description, cfg_data, version, published_at, published_by, pub_id }`, or `data: null` with `Prompt has no active publication` (never published, deleted, or published while disabled). A prompt whose slug is `runs` can't be read here (§10.2).
+
+### `invoke` — ⚠️ billed run of the saved definition (§10.1)
+
+| `args` key | Notes |
+|---|---|
+| `slug` | **required** |
+| `variables` | values by declared name; checked before queuing |
+| `fileVariables` | `{ <file variable>: { mimeType, content (Base64, optional `data:<type>;base64,` prefix), fileName? } }` |
+| `run_as_id` | a service account UUID, or `null` for the caller; this tool lists no service accounts, so ask the user |
+| `wait` | send `"false"` (answers `202` at once) |
+| `timeoutMs` | integer text, clamped 0–55000, default 45000; only if not using `wait` |
+| `version` | ignored, never sent: the saved version always runs |
+
+Checks before queuing: prompt exists and is enabled, has `components.template` and `model.provider`, variables valid (all problems joined by `; `), Run As accepted, run identity may view and execute, `concurrency` allows a new run. Files at run: `allowedMimeTypes` / `maxSizeBytes`; `application/pdf` and `image/*` are attached; `.docx` (or the docx MIME type) is converted to PDF (≤ 10 MB) and listed in `convertedFiles`; other types fail the run.
+
+| HTTP | Body | Means |
+|---|---|---|
+| 200 | run result, `status` `complete` | finished; check `validation.warnings` |
+| 202 | `{ status: "processing", job_id, poll_url }` | poll `get_run` with `jobId` = `job_id` |
+| 400 / 422 / 502 | run result, `status` `error` | input problem at run / `strict` contract failed / provider error (`AI Provider error: …`) |
+| 502 | `{ status: "error", job_id, message }` | ended without a result (`Prompt worker failure: …`, `Canceled before execution`, `Canceled during execution`, `Prompt run failed`) |
+
+Example: `{ "operation": "invoke", "args": { "slug": "summarize-ticket", "variables": { "ticket_text": "I reset my password and now I cannot log in." }, "wait": "false" } }`
+
+### `test_run` — ⚠️ billed run of a definition sent in the call (§10.3)
+
+| `args` key | Req. | Notes |
+|---|---|---|
+| `promptSlug` | yes | an existing prompt's slug; the run, its permission check, concurrency limits and metrics are recorded against it. Use the prompt being edited; never another prompt's slug unasked |
+| `promptId` | yes | that prompt's `id` (recorded, not checked); missing → `promptId is required — save the prompt once before testing` |
+| `promptVersion` | no | number, default `1`; send the read's `version` |
+| `cfgData` | yes | the definition to run; needs `components.template` and `model.provider` |
+| `variables`, `fileVariables`, `run_as_id`, `wait`, `timeoutMs` | no | as `invoke`; send `wait: "false"` |
+
+Outcomes as `invoke` (`Prompt test run failed` when a run ends without a message). Nothing in storage changes. Test runs count in the metrics under `promptSlug`.
+
+### `get_run` — read (§10.2)
+
+`args`: `jobId` **required** (UUID). Always `200`. Not finished: `{ status: "processing", job_id, queued_at, started_at, cancel_requested? }`. Finished: `{ status: "complete", result, job_id, started_at, ended_at, message?, response }` with `result` `success` / `warning` / `error` / `canceled` and `response` = the run result (or `null`). A non-UUID or unknown id → `404` `No prompt run found for id "<jobId>" not found`.
+
+### `get_metrics` / `get_prompt_metrics` — reads (§10.4, §10.5)
+
+- `get_metrics` `args`: `days` (integer text, default `"30"`). `{ status: "ok", period_days, data[] }`, one row per `prompt_slug`, `provider`, `model`: `invocation_count`, `success_count`, `error_count`, `total_tokens_input`, `total_tokens_output`, `total_tokens`, `total_cost` (decimal text), `avg_latency_ms`, `max_latency_ms`.
+- `get_prompt_metrics` `args`: `slug` **required**, `days`. `{ status: "ok", slug, period_days, summary, executions[] }`; `executions` = latest ≤ 100 finished runs, newest first (`status`, `result`, `tokens_input`, `tokens_output`, `tokens_total`, `estimated_cost`, `latency_ms`, `provider`, `model`, `created_at`); `summary` covers only those.
+- `success_count` excludes runs with warnings; `invocation_count` includes warning and canceled runs; test runs are included (§14.13). Both need `prompt.view` and `prompt.list`.
+
+### `validate_schema` — read-only check before a create card
+
+Only for `create`: `validate_schema_as: "create"` and **exactly** the `args` `create` will be sent; it runs the same checks and writes nothing (tool listing). Leave `confirm_irreversible` out. It checks the call's shape (slug pattern, `item_type`, lengths, types), not the definition: nothing in `cfg_data` is checked. **Only if the live tool lists it**: if `operation` has no `validate_schema`, or a call is refused because `operation` does not accept it, skip validation for the rest of the conversation and go straight to the card; never report that as a payload problem.
+- **Passed** (text starts `validation: passed`): show the card for the same `args`; it may carry one muted line from `not_checked` (e.g. "Checked before saving · uniqueness, areas and permissions are checked when it saves").
+- **Rejected** (issues with their paths, e.g. `operation "create": args.data.slug: …`): no card. Fix mechanical issues yourself (your own type or format mistake); a fix that changes a value the user gave (their slug, a variable) is asked first; values only the user knows are asked. Validate again; after 3 failed rounds, stop and report.
+- A pass never replaces the yes, and the save can still fail (uniqueness, areas, permissions).
 
 ## Workflows
 
-**Find a prompt.** `get_by_slug` when the slug is known; else `list` with `search` (name or slug) or `filter` with exact values. Show name, slug, version, Is Active (`enabled`), area, and a short summary of the template and variables.
+**Find / read a prompt.** `get_by_slug` when the slug is known; otherwise `list` with `search` (or `filter` for exact columns), then `get_by_slug`. Report name, slug, version, enabled, the template, variables, model, and `access`.
 
 **Create a prompt.**
-1. Gather: name, slug (suggest `pmt-<name>` as the Portal does; must match `^[a-z][a-z0-9_-]{0,127}$`), template text, variables (name, type, required, default, enum), provider and model, optional System Message, Output Contract, area codes. Ask for anything missing; never guess a provider or model name.
-2. Check every `${name}` in the template has a variable and vice versa; convert any `fa-` area slug to its code and say so.
-3. ⚠️ Review card for `create` → Review card (render, then wait).
-4. Call `create` with exactly that payload. Report id, slug, version 1. On `409` `23505` the slug exists (offer update); `22023` slug used by another item type; `23514` slug pattern; `FA_NOT_PUBLISHED` fix the codes. Back to step 3.
-5. STOP. Offer: "Test-run it" (Test-run a draft, paid) — never run unasked.
+1. Gather: name, slug, the system message and template, variables (name, type, required, default), output contract if any, provider and model (ask; never guess), description, areas.
+2. S1: `pivotly_check_slug` → `taken`: propose another slug; `unknown`: warning line for the card.
+3. Definition check (convention, see "The definition"); ask about anything off.
+4. Validate, only if the live tool lists `validate_schema` (otherwise go to step 5): `validate_schema` with `validate_schema_as: "create"` and the exact `create` args. Rejected → fix or ask, validate again; after 3 rounds, stop and report. Passed → step 5.
+5. ⚠️ Preview the same payload (a requested change → back to step 3) → Review card (render, then wait).
+6. `create` with exactly that payload. On error: report, propose a fix, back to step 3. Never retry unasked.
+7. Report the saved `id`, slug, version. Offer: "Test-run it" or "Publish it". STOP.
 
-**Update a prompt** (template, variables, model settings, name, area, …).
-1. `get` or `get_by_slug`; keep `id`, `slug` and the full `cfgData`.
-2. Apply the change to a copy of the full definition; resend it as `cfg_data` with the current `slug` and `item_type: "prompt"`. Leave out top-level fields that don't change.
-3. ⚠️ Review card for `update` (show what changes, version n → n+1, "live at once") → Review card (render, then wait).
-4. Call `update`. If `meta.action` is `insert`, the id was wrong and a new prompt was created: tell the user at once. `CFG_ITEM_LOCKED`: the item came from configuration transport; only `enabled`, `full_path`, `parent_item_id`, `area`, `acl_required` can change here. `ACCESS_DENIED`: the user needs `prompt` `edit` from a platform role or a direct/group permission.
-5. STOP. Offer a test run.
+**Update a prompt.**
+1. `get_by_slug` (or `get`) to obtain `id`, current `slug`, `version`, `cfgData`.
+2. Build `data` with `item_type`, the current `slug` and only the changed keys; if the definition changes, send the whole edited `cfgData` as `cfg_data`. Run the definition check.
+3. No `validate_schema` here: the tool validates only `create`. ⚠️ Preview old → new with the "runs use this at once" warning → Review card (render, then wait).
+4. `update`. Report the new `version`; on `access_lost` say the caller can no longer see it. Offer test-run / publish. STOP.
 
-**Disable or re-enable a prompt.** Same as Update with only `enabled: false` (or `true`) changed, plus the required `slug`, `item_type` and the complete current `cfg_data`. Card warning: "Turns the prompt off: invoke will refuse it." This is the Portal's "Is Active" checkbox.
+**Test-run a definition.**
+1. `get_by_slug` the prompt being edited for `id` and `version` (unsaved prompt → create it first).
+2. Collect variable values; definition check on the `cfgData` to send.
+3. ⚠️ Preview (billed) → Review card (render, then wait).
+4. `test_run` with `wait: "false"`, then follow the run (below).
+
+**Run (invoke) a prompt.**
+1. `get_by_slug`: confirm `enabled` is `true`, read the declared `variables`, and the saved `version` that will run.
+2. Collect every required variable without a non-null default, and files.
+3. ⚠️ Preview (billed; "runs saved version {n}, not the published snapshot") → Review card (render, then wait).
+4. `invoke` with `wait: "false"`, then follow the run.
+
+**Follow a run.** `get_run` with `jobId` (= `job_id`). `processing` → tell the user it is still running and check again; after about five checks ask whether to keep checking (convention; the doc only says to poll at a modest interval). `complete` → report `result`, `response.output`, `response.validation` (warnings, `outputContractResult`) and `response.usage.estimatedCost`. `result` `error` with `response: null` → report `message`. If a run call itself timed out before answering, a billed run may already be queued: don't re-run; check `get_prompt_metrics` for a new execution and ask the user.
+
+**Publish a prompt.**
+1. `get_by_slug` for the saved version, `enabled`, last modified; `get_publication` for what is published now.
+2. ⚠️ Preview the saved version (disabled → warning line) → Review card (render, then wait).
+3. `publish`. Then verify with `get_publication`: report `version`, `published_at` (or that it reads as none because the prompt is disabled).
 
 **Delete a prompt permanently.**
-1. `get` / `get_by_slug`; confirm `itemType` is `prompt`; show name, slug, id, version. Suggest disabling instead.
-2. ⚠️⚠️ Review card with the permanent warning, button "Delete permanently ↗" → Review card (render, then wait).
-3. After the click, ask the user to type the slug; continue only on an exact match.
-4. Call `delete_permanently` with that `id` and `confirm_irreversible: true`. Report the returned `data`.
+1. `get_by_slug` (or `get`) to confirm it is a prompt and get its `id`, `version`; `get_publication` to say whether it is published.
+2. ⚠️⚠️ Preview with the "Delete permanently ↗" button → Review card (render, then wait).
+3. On the yes only: `delete_permanently` with `args.id` and top-level `confirm_irreversible: true`. A refusal naming `confirm_irreversible` means nothing was sent.
+4. Report the deleted slug; past runs and metrics remain.
 
-**Test-run a draft** (before saving, or to run a stored test case).
-1. Needs a saved prompt for `promptSlug` / `promptId` (`get_by_slug`). Build `cfgData` (the draft, or the saved `cfgData` with the user's edits); take `variables` from the user or from `cfgData.testCases[].variables`.
-2. ⚠️ Review card: draft summary, variables, "Queues a new paid run" → Review card (render, then wait).
-3. Call `test_run` once. Report `output`, `validation.outputContractResult`, warnings, and `usage` (provider · model · tokens · cost · ms). On `202`, poll (step below), never call again.
-4. STOP. If the user likes it, offer "Update a prompt" with this definition (its own card).
-
-**Run a saved prompt.**
-1. `get_by_slug`: check `enabled` and the variables it declares; collect values for required ones (ask; no secrets).
-2. ⚠️ Review card: slug, variables, files (name and type only in the summary), `run_as_id` if any, "Queues a new paid run" → Review card (render, then wait).
-3. Call `invoke` once. `200`: show the output and usage. `202`: tell the user it is still running and poll with `get_run` using `job_id`. `4xx`/`502`: explain from "Run inputs and outcomes" and the errors below.
-
-**Poll a run.** `get_run` with the `jobId`; while `processing`, wait a few seconds and poll again (offer to keep checking). When `complete`, report `result` and `response` (or `message`).
-
-**Usage and cost.** `get_metrics` with `days` for all prompts; `get_prompt_metrics` for one slug (mention the 100-run cap of its summary). Present tokens, cost (texts are decimals), latency and success/error counts.
+**Restrict access / change areas.** `update` with `acl_required: true` plus `acl_grant` (`role_id` of a live platform role, `manage: "allow"`), or `area`; same card rules as Update. Needs ACL manage rights (§8.6).
 
 ## User phrasing → call
 
 | User says | Call |
 |---|---|
-| "which prompts do we have", "find the ticket prompt" | `list` with `search`, or `filter` `{itemType:"prompt"}` |
-| "show me pmt-ticket-classifier" | `get_by_slug` |
-| "only active prompts", "newest first" | `list` with `filterModel` (`enabled` `is` `true`) / `sortModel` (`modifiedAt` `desc`) as JSON text |
-| "create a prompt that…" | Create workflow → `create` |
-| "change the template / add a variable / lower the temperature" | Update workflow → `get` then `update` with full `cfg_data` |
-| "put it in the support area" | `update` with `area: ["support"]` |
-| "turn it off", "deactivate", "uncheck Is Active" | `update` with `enabled: false` |
-| "delete it for good" | Delete workflow → `delete_permanently` |
-| "try this draft", "run test case X" | `test_run` |
-| "run the classifier on this text" | `invoke` |
-| "is my run done?" | `get_run` |
-| "how much did prompts cost this week" | `get_metrics` `days: "7"` |
-| "usage of ticket-classifier" | `get_prompt_metrics` |
+| "show my prompts", "find the ticket prompt" | `list` `{ search }` |
+| "prompts in the hr area", "unclassified prompts" | `list` `{ area }` / `{ unclassified: true }` |
+| "open summarize-ticket", "what variables does it take" | `get_by_slug` |
+| "is this valid?", "check before saving" | `validate_schema` `validate_schema_as: "create"` (new prompts) |
+| "make a prompt that…" | Create workflow |
+| "change the model / temperature / template" | Update workflow (whole `cfg_data`) |
+| "turn it off" | `update` `{ enabled: false }` |
+| "try it with this text", "test my changes" | Test-run workflow |
+| "run it on this ticket" | Run workflow (`invoke`) |
+| "did it finish?", "what did it answer?" | `get_run` |
+| "make it live", "publish it" | Publish workflow |
+| "what is published?" | `get_publication` |
+| "how much did prompts cost this week" | `get_metrics` `{ days: "7" }` |
+| "how is summarize-ticket doing" | `get_prompt_metrics` |
+| "delete it for good" | Delete workflow |
+
+## Errors → next action
+
+| Message / code | Next action |
+|---|---|
+| `22023` `Slug "<slug>" already exists with item_type …` / `23505` `Slug "<slug>" already exists. …` | slug taken: propose another, re-check with `pivotly_check_slug` |
+| `23514` (check constraint) | slug breaks `^[a-z][a-z0-9_-]{0,127}$`: fix and re-validate |
+| `FA_NOT_PUBLISHED` | an area code is not a published, active functional area (also a stored one, on update): ask for valid codes or drop it |
+| `ACL_MANAGE_GRANT_REQUIRED`, `ACL_GRANT_INVALID` | create without `acl_required: true`; to restrict later send `acl_grant` with a live `role_id` and `manage: "allow"` |
+| `ACCESS_DENIED` `prompt.create is required …` / `You can't change this prompt. …` / `prompt.publish is required` / `prompt.delete … is required` | missing permission or grant: tell the user which; don't retry |
+| `ACCESS_DENIED` `You don't have access to this item.` | restricted: name `meta.restricted_by` and its `managing_roles` |
+| `22023` `Slug mismatch for id …` | send the current slug |
+| `CFG_ITEM_LOCKED` | transport-locked: change it where it came from, or the lock must be overridden; stop |
+| `NOT_FOUND` / `Config item not found` / `"<slug>" is not a prompt …` | check the slug or id with `list` |
+| `Prompt "<slug>" is disabled not found` | offer `update` `{ enabled: true }` (its own card) |
+| `… has invalid configuration (missing template)` / `… incomplete model settings (need provider)` / `cfgData is missing a template` | fix the definition; offer an `update` |
+| `Required variable "<name>" is missing`, `Expected <type> for "<name>", got <type>`, `Value "<value>" not in allowed values: …` | ask for the value; new card |
+| `Prompt run could not be queued` / `Prompt test run could not be queued` | `concurrency` limit: wait for the active run or the gap, then ask before running again |
+| `22P02` / `22003` on a run | the saved `concurrency` values are malformed: fix them with `update` |
+| `You do not have the prompt.execute permission.`, `RUN_AS_*` codes | permission or Run As problem (§3.5): report; ask for another `run_as_id` or run as the caller |
+| `ACCESS_DENIED` `The identity the job runs as may not execute this item` / `22023` `item_slug "…" not found in …` | run identity lacks execute / view on the prompt |
+| run result `422`, `outputContractResult` `failed` | model output failed the strict JSON check: show `validation.warnings`; suggest `retryOnFailure` or a clearer template |
+| run result `502` `AI Provider error: …` | provider refused (often provider/model values): report; ask before re-running |
+| `500` `Internal server error` on a run | `variables` not an array, or a server fault: check the definition |
 
 ## Pitfalls
 
-- **Saved is live:** no publish step; an `update` changes the next `invoke` at once (queued runs keep their snapshot).
-- **`update` replaces `cfg_data` whole** and creates a prompt when the id is unknown. Always read first, always resend everything.
-- **Broken definitions save fine.** Errors appear only at run time (`400` missing template/provider, `500` non-array variables, `502` worker failure). Test-run before relying on a change.
-- **Paid twice:** the contract retry calls the provider again; a stalled run is re-queued and runs again; calling again after `202`/`500` starts another run.
-- **Disabled vs test run:** `invoke` refuses a disabled prompt (`404` `Prompt "<slug>" is disabled not found`), `test_run` does not check `enabled`.
-- **Metrics:** `total_cost` / `estimated_cost` are text, `summary.total_cost` is a number; per-prompt summary covers only the newest 100 runs.
-- **App roles don't count through this tool** (no `x-app-slug` is sent; §3.3).
-- **Slug** ≤ 128 characters by pattern even though up to 255 pass the first check (`409` `23514`).
-- **Tool vs doc input layer:** `sortModel`, `filterModel`, `timeoutMs` and `days` are strings; `days` must be integer text (the API would read `"7.5"` as 7, the tool refuses it); `test_run` needs `components.template` as an object with string `content` (the API only needs a truthy template); `fileVariables.<name>.mimeType` is required by the tool for every file; `get_prompt_metrics` refuses slug `runs`; `filter` `page` must be ≥ 1 although the tool's shared schema allows 0.
+- `invoke` never runs the published snapshot; publishing does not change what runs, and an unpublished prompt runs (§14.4).
+- `update` with `cfg_data` replaces the whole definition; a fragment wipes the rest (§14.3).
+- `update` to an unknown id creates a new prompt (§8.6).
+- A strict JSON contract with `retryOnFailure: true` answers `200` even when the retry fails: check `validation.outputContractResult` (§14.10).
+- A run whose worker stops responding is queued again and can call the provider twice for one `job_id` (§14.11).
+- No cancel in this surface (§14.14).
+- Every update re-checks stored `area` codes; an unpublished area blocks all updates until `area` is changed (§14.15).
+- `filter` rows come in database order; `list` is the sorted, counted alternative (§5.1).
+- Slug `runs`: `get_prompt_metrics` and `get_publication` can't read it (§14.18).
+- `filter` `enabled` / `isDeleted` take a JSON boolean (recommended) or `true` / `1` / `false` / `0` text in any letter case; the tool refuses any other text, such as `yes` or `on`, before the call (§8.1). `isDeleted: true` matches nothing, because deleted prompts are removed physically.
+- Gaps not documented: allowed `model.provider` / `model.model` values and provider error texts (§14.1); how the tool flags a non-2xx answer; what an `invoke` / `test_run` that outlives the server's ~30 s wait returns (use `wait: "false"` to avoid it); where a `run_as_id` comes from.
