@@ -1,6 +1,6 @@
 ---
 name: manage-connection
-description: Look up Pivotly connections (config items of item type connection that record how the platform signs in to an outside system such as a database, an API, a mail server, Microsoft 365 or an OAuth account) through the read-only Pivotly MCP tool config-item_connection, with credentials never shown, and give Portal steps for every change. Use it whenever someone asks about a Pivotly connection, a conn- slug or the connections of a connector, even without naming Pivotly, e.g. which connections do we have, show me conn-mysql-reporting-db, what HubSpot connections exist, which connections are active, who connected OneDrive, why does a value say [redacted], I can list connections but not open one, Connection not found, how do I create, reconnect, disable or delete a connection.
+description: Find, list, inspect and explain Pivotly connections (saved links to outside systems such as a database, a mail server, an API that takes a key, or a service someone signed in to) through the read-only MCP tool config-item_connection, never showing credentials, and give Portal steps for every change. Use it whenever someone asks about a connection, a conn- slug or what is hooked up to an outside service, even without naming Pivotly, e.g. which connections do we have, is our HubSpot connected, show me conn-postgres-orders-db, who connected the OneDrive account, is the mail server connection still active, why is my connection list empty, why does it say [redacted], add a Postgres connection, reconnect Slack, change a connection's password, disable or delete that connection.
 category: core
 ---
 
@@ -10,316 +10,377 @@ category: core
 
 # Pivotly connections
 
-This skill reads Pivotly connections with the MCP tool `config-item_connection` and explains how to change them in the Portal. `§` numbers cite the internal connection API reference (revision 2026-11-11). That doc is not shipped with this plugin; everything needed is in this file. "Portal guide" marks guidance taken from the Portal itself (as of 2026-10-21).
+Read connections with the tool; send the user to the Portal for every change. `§` numbers cite the internal API reference this skill was written from. It is not shipped, and you don't need it. Sections marked **Portal** describe the Portal's screens, not the API.
 
 ## Safety policy
 
-- **Read-only.** Every operation of `config-item_connection` reads. None creates, changes, tests, reconnects, disables or deletes a connection, and connections have no publish step (§9). Never say a connection was changed. For any change, give the Portal steps in "Changing connections in the Portal" and let the user do it there.
-- **No writes without an explicit yes.** Nothing in this skill writes, so there is no confirmation card. If a user asks you to make a change, explain that this tool cannot, and give the Portal steps. Never look for another way to write a connection.
-- **Credentials never pass through the chat.** Never ask for, accept, repeat or show a password, client secret, API key, token or any other credential. Users type secrets only into the Portal's own fields (Portal guide). If a user pastes one, don't repeat it, tell them it belongs only in the Portal field, and suggest they treat it as exposed.
-- **Redacted stays redacted.** On `filter`, `get_by_slug`, `get` and `list` the tool returns `cfgData` with `secret_key` dropped, the scalar values of 19 kept keys, and every other value shown as `"[redacted]"` (see "What comes back"). Never try to recover a hidden value: not by guessing, not by filtering or sorting, not through another tool. Credentials are never part of any response (§1, §6.2).
-- **Visibility differs by read.** The list reads and the summary reads return connections that `get` / `get_by_slug` hide from the same caller (§3.5). Don't treat "it was listed" as "you may open it", and never present a restricted connection's details as something the caller was granted.
+- **Read-only.** `config-item_connection` has no operation that creates, changes, tests, disables or deletes a connection, so no call needs a confirmation. For a change, give the Portal steps below. Never say or imply that you made a change.
+- **Never ask for, accept, repeat or show a credential**: password, API key, token, client secret, private key. Users type secrets only into the Portal's own fields, never into the chat. If one is pasted here, don't repeat it or use it; say so, and suggest replacing it at the service because it is now in the chat.
+- **Never try to recover a `[redacted]` value**: not by guessing, not through filters or sorting, not by asking the user for it, not through another tool. Say that the tool hides it, and stop there.
+- **Report only what a read returned.** After the user makes a change in the Portal, read the connection again and report what it shows.
 
 ## Mental model
 
-- A **connection** is a config item (item type `connection`) holding how the platform signs in to an outside system: a database, an API, a mail server, a Microsoft 365 tenant, an OAuth account (§1).
-- It is identified by `id` (UUID) and `slug` (unique across all config items). Platform flows write slugs as `conn-<connector>-<title>`, all lowercase (§7).
-- `cfgData` holds only **non-secret settings**: which connector it belongs to (`connectorName`), when it was connected (`connectedAt`), and kind-specific settings such as a port or a mailbox (§6.2). Credentials are kept apart and never returned.
-- Two families of reads, with **different permissions** (§3.3):
-  - full item reads (`filter`, `list`, `get_by_slug`, `get`) under `connection.list` / `connection.view`;
-  - summary reads (`get_connection`, `list_by_connector`) under `workflow.view`.
-- Lifecycle: created in the Portal (form or OAuth sign-in) → edited → disabled or deleted. There is no draft or publish stage (§9). The Portal's delete sets `enabled` to `false`; the connection stays readable (§14).
+- A **connection** is a saved link between Pivotly and an external system. Workflows and other features refer to it by its `slug`, normally `conn-<connector>-<name or account>`.
+- It is a config item of type `connection`: the usual fields (`id`, `slug`, `name`, `enabled`, `version`, …) plus a settings object, `cfgData`, that says which **connector** it belongs to (`cfgData.connectorName`) and how to reach the system.
+- The platform's own connection flows keep credentials in a separate credential store. No operation of this tool reads that store.
+- Connections have no publish step: a connection can be used as soon as it is saved. "Is it published?" → that doesn't apply; look at `enabled`.
+- Results are not limited to what the caller created, nor to a tenant. A connection someone made by signing in is visible to everyone who passes the access checks (§3.5).
+
+**Two families of reads, two access rules:**
+
+| Family | Operations | Returns | Access |
+|---|---|---|---|
+| Config item reads | `filter`, `get_by_slug`, `get`, `list` | The whole config item, `cfgData` included | Decided for each connection |
+| Connection reads | `get_connection`, `list_by_connector` | Six-field summary, no `enabled` | `workflow.view` |
+
+The two can disagree about the same connection. A 403 from one operation says nothing about the others: report it for that operation only.
 
 ## Prerequisites
 
-- The Pivotly MCP server is connected and the user is signed in. The tool is `config-item_connection` (clients may show it with a server prefix).
-- The tenant comes from the MCP request's `x-tenant-id` header. Request headers are not tool inputs (tool description). Whether an app (`x-app-slug`) is sent: not documented; it can change which role assignments count (§3.1).
-- Permissions, written `<object type>.<action>` exactly as below (§3.3):
+- The Pivotly MCP server is connected and the user is signed in to it.
+- The tenant comes from the MCP request's own headers. Headers are not tool inputs: never put a tenant, app slug or token in `args`.
 
-| Operation | Needs |
+## Access rules
+
+**`filter`, `list`, `get_by_slug`, `get` (§3.4).** The first rule that gives an answer decides:
+
+1. **A grant** on the connection, or on a published functional area that contains it, that allows or denies viewing. An allow for editing also allows viewing. A grant on the connection beats one on an area, a nearer area beats a farther one, and deny wins a tie.
+2. **A restriction.** With no grant, a *restricted* connection is refused. It is restricted when its own `aclRequired` is `true`, or when a restricted functional area covers it.
+3. **The permission** `connection.view`. These also give it: `connection.edit`, `connection.*`, `*.view`, `*.edit`, `*.*`.
+
+`connection.list` has **no effect**: there is no separate list permission.
+
+**`get_connection`, `list_by_connector` (§3.3).** Both need `workflow.view` (also given by `workflow.edit`, `workflow.*`, `*.view`, `*.edit`, `*.*`) and don't check `connection.view`. `get_connection` also refuses a restricted connection the caller cannot view. `list_by_connector` **includes** restricted ones.
+
+Permissions count only from the caller's platform roles: roles assigned without an app or a tenant.
+
+| What the caller can't view | Result |
 |---|---|
-| `filter`, `list` | `connection.list` |
-| `get_by_slug`, `get` | `connection.view`, plus per-item access when the item is restricted (§3.4) |
-| `get_connection`, `list_by_connector` | `workflow.view` (no `connection` permission is checked) |
+| `filter`, `list` | Left out; still `200`. **An empty list can mean no access.** |
+| `get_by_slug`, `get`: restricted | `403` `ACCESS_DENIED` |
+| `get_by_slug`, `get`: not restricted | `404`, the same as a missing connection |
+| `get_connection`: no `workflow.view`, or restricted | `403` |
+| `list_by_connector`: no `workflow.view` | `403` |
 
-- Permission rules (§3.3): an allow on `edit` also grants `view`; a deny on `view` also blocks `edit`; nothing implies `list`, so `connection.list` must be granted itself or by a `*` rule. The most specific rule wins; between equally specific rules, deny wins.
-- Actions are spelled `view`, `list`, `edit`, `execute`, `publish`, `delete`, `manage`, `create` (§6.4, §7). Never write `change` or `run` for an action.
-- A 403 on one family says nothing about the other (tool description, §14).
+## config-item_connection
 
-## Tool `config-item_connection`
+Input is `{ operation, args }`. `operation` is required. Each operation takes only the `args` listed for it. All operations are read-only and safe to repeat. The listing has no output schema: the results below follow the API reference, and `cfgData` is cleaned as described under "What `cfgData` shows".
 
-Input: `{ "operation": <one of six>, "args": { … } }`. `operation` is required; `args` omitted = `{}`. Unknown keys in `args` are rejected (`additionalProperties: false`). Side effects: none; every operation is read-only and idempotent (§8, §10). Annotations: none in the listing; the tool description states read-only.
+| Operation | Use it to |
+|---|---|
+| `list` | Browse, search, sort, page and count. The default choice |
+| `filter` | Match columns exactly; read a slug longer than 100 characters |
+| `get_by_slug` | Read one connection in full, with what the caller may do |
+| `get` | The same, by `id` |
+| `get_connection` | Get one connection's short summary |
+| `list_by_connector` | List the enabled connections of one connector |
 
-| `operation` | § | REST endpoint | Required `args` | Returns |
-|---|---|---|---|---|
-| `filter` | §8.1 | `GET /v3/config-items?itemType=connection` | `itemType: "connection"` | Items matching equality filters, one page, unordered, no total |
-| `get_by_slug` | §8.2 | `GET /v3/config-items/connection/by-slug/{slug}` | `slug` | One item plus `access` |
-| `get` | §8.3 | `GET /v3/config-items/connection/{id}` | `id` (UUID) | One item plus `access` |
-| `list` | §8.4 | `GET /v3/config-items/connection` | none | A page of items with `pagination.total_records` |
-| `get_connection` | §10.1 | `GET /v3/connections/{slug}` | `slug` | A six-field summary |
-| `list_by_connector` | §10.2 | `GET /v3/connections/connector/{connectorName}` | `connectorName` | Summaries of that connector's enabled connections |
+### `list`
 
-**`args` properties** (names exactly as the schema has them):
-
-| Property | Type | Used by | Notes |
+| `args` | Type | Default | Notes |
 |---|---|---|---|
-| `itemType` | string, const `"connection"` | `filter` (required) | |
-| `id` | string | `get` (required), `filter` | A UUID. A non-UUID fails with 500, not 400: check before calling. |
-| `slug` | string | `get_by_slug`, `get_connection` (required), `filter` | 1–100 characters, exact and case-sensitive. |
-| `connectorName` | string | `list_by_connector` (required) | 1–100 characters, compared exactly with `cfgData.connectorName`. |
-| `version` | number | `filter` | Equality. Use a whole number. |
-| `enabled` | boolean or string | `filter` | Send `true` / `false`. Other text goes to the database and can fail with 500. |
-| `isDeleted` | boolean or string | `filter` | Same rule as `enabled`. |
-| `name`, `description`, `fullPath` | string | `filter` | Equality, exact and case-sensitive. |
-| `depth` | number | `filter` | Equality. Use a whole number. |
-| `createdBy`, `modifiedBy`, `parentItemId` | string | `filter` | A UUID; a non-UUID fails with 500. |
-| `page` | integer ≥ 0 | `filter`, `list` | `filter`: **1-based**, minimum 1, default 1. `list`: **0-based**, default 0. |
-| `limit` | integer ≤ 100 | `filter` only | Default 25. `0` returns nothing; a negative value removes the row limit (page 1 only; page 2+ fails with 500). Don't send negatives. |
-| `fetchType` | `"paginated"` \| `"list"` | `list` only | Default `paginated`. `list` returns every match; `page` and `pageSize` are ignored. |
-| `pageSize` | integer 1–100 | `list` only | Default 25. |
-| `sortModel` | array of `{ field, sort }` | `list` only | `sort`: `asc` \| `desc`. Applied in order; none → `createdAt` descending. |
-| `filterModel` | object `{ items?, logicOperator?, quickFilterValues?, quickFilterLogicOperator? }` or a bare array of items | `list` only | Item: `{ field, operator, value? }`. See "Filtering `list`". |
-| `slugContains` | string | `list` only | Slug contains the value, case-insensitive. |
-| `search` | string | `list` only | Name **or** slug contains the value, case-insensitive. |
+| `page` | integer ≥ 0 | 0 | **Starts at 0** |
+| `pageSize` | integer 1–100 | 25 | |
+| `fetchType` | `list` \| `paginated` | `paginated` | `list` returns every match at once; `page` and `pageSize` are then checked but not sent |
+| `search` | string | | Text in `name` or `slug`, any letter case |
+| `slugContains` | string | | Text in `slug`, any letter case |
+| `area` | string | | One functional area, by exact area code; areas below it are not included |
+| `unclassified` | boolean | off | `true`: only connections in no functional area |
+| `include_locked` | boolean | off | `true`: also return restricted connections the caller can't view, as locked rows |
+| `sortModel` | array of `{ field, sort }` | `createdAt` descending | `sort`: `asc` \| `desc` |
+| `filterModel` | object or array | | See "Filters and sorting" |
 
-`sortModel` and `filterModel` are passed as structured values; the tool JSON-encodes them on the wire (REST doc: JSON text, §5.2). Their `field` must be one of: `id`, `itemType`, `isDeleted`, `version`, `enabled`, `parentItemId`, `name`, `description`, `slug`, `fullPath`, `depth`, `createdAt`, `createdBy`, `createdByIdentity`, `modifiedAt`, `modifiedBy`, `modifiedByIdentity`, `deletedAt`, `area`, `aclRequired`. **`cfgData` is not accepted** by the tool, although the REST doc allows it (§5.4, §5.5).
-
-**Output.** The result is the API response (§4.1 envelope: `data`, `meta`, `status`, `error`, plus `message` on `get_by_slug` and `pagination` on `list`), except that `cfgData` is redacted (tool description). No output schema is published: read what came back before chaining.
-
-**Errors.** How the tool marks a failed call (for example `isError`) is not documented in the listing: surface the message, branch on HTTP status and `error_code`, never on wording (§14). Never retry unasked.
-
-### `filter` (§8.1)
-
-Use when the user knows an exact value: an exact name, slug, or `enabled` / `isDeleted` state. Text matches are exact and case-sensitive. No order, no total count, no sign that more rows exist beyond `limit` (§5.1, §8.1). Fields not in the inputs table (including `cfgData`, `area`, `aclRequired`, timestamps) cannot be filtered here.
+All filters combine with AND. The result is `data` (an array of config items) and `pagination` `{ page, page_size, total_records }`; `page` and `page_size` are `null` with `fetchType: "list"`. `total_records` counts what the caller can view, plus locked rows when `include_locked` is on. A page past the end gives an empty `data` and still the count.
 
 ```json
-{ "operation": "filter", "args": { "itemType": "connection", "enabled": true, "isDeleted": false, "limit": 50 } }
+{ "operation": "list", "args": { "search": "orders", "sortModel": [{ "field": "slug", "sort": "asc" }] } }
 ```
-→ `data`: array of items (shape below), without `access`. Disabled and deleted items are included unless filtered out.
 
-### `get_by_slug` (§8.2)
+### `filter`
 
-Use to open one connection in full when the slug is known. Returns the item plus the caller's `access` block; `message` is `Config item retrieved successfully`. Disabled items are returned; items marked deleted are not.
+| `args` | Type | Notes |
+|---|---|---|
+| `itemType` | `"connection"` | **Required** |
+| `slug`, `name`, `description`, `fullPath` | string | Exact, case-sensitive |
+| `id`, `createdBy`, `modifiedBy`, `parentItemId` | string | A full UUID; anything else gives `500`. `parentItemId` is not useful here: it is always `null` |
+| `version`, `depth` | number | A whole number |
+| `enabled` | boolean | `true`: active connections only |
+| `isDeleted` | boolean | `true` always gives an empty list |
+| `page` | integer | **Starts at 1** (default 1), although the schema accepts 0 |
+| `limit` | integer ≤ 100 | Default 25. Send 1 to 100 |
+| `include_locked` | boolean | As for `list`, but a filter on any column other than `name` or `slug` leaves every locked row out |
+
+Filters combine with AND. The result is `data` only: no total, and no guaranteed order, so paging can repeat or miss a row. To walk through everything, use `list`.
 
 ```json
-{ "operation": "get_by_slug", "args": { "slug": "conn-mysql-reporting-db" } }
+{ "operation": "filter", "args": { "itemType": "connection", "slug": "conn-postgres-orders-db" } }
 ```
 
-### `get` (§8.3)
+### `get_by_slug` and `get`
 
-The same as `get_by_slug`, by `id`. Check that `id` is a UUID first. An id of a visible item of another type answers 404 `Config item type mismatch: expected connection, got <item type> not found`.
+| Operation | `args` | Notes |
+|---|---|---|
+| `get_by_slug` | `slug` (string, required) | 1 to 100 characters, exact and case-sensitive |
+| `get` | `id` (string, required) | A UUID. The tool refuses anything else before any call |
+
+The result is `data`, one config item, with `published_area` (always `null` for a connection) and `access`. A disabled connection is returned with `enabled: false`.
 
 ```json
-{ "operation": "get", "args": { "id": "a3d9e5b0-1c2f-4f6e-8a7b-9c0d1e2f3a4b" } }
+{ "operation": "get_by_slug", "args": { "slug": "conn-hubspot-ops-example-com" } }
 ```
 
-### `list` (§8.4)
+### `get_connection`
 
-Use to browse, search, sort and count. Default sort `createdAt` descending, no tie-breaker (items with equal values can repeat or be skipped across pages). `pagination` is `{ page, page_size, total_records }`; with `fetchType: "list"`, `page` and `page_size` are `null`. `total_records` is counted separately from the rows and can differ slightly (§8.4).
+`args`: `slug` (string, required, 1 to 100 characters, case-sensitive). The result is `data.connection`: `id`, `slug`, `name`, and from `cfgData`, when present, `connectorName`, `userEmail`, `connectedAt`. It also returns a disabled connection **with nothing to show that it is disabled**; use `get_by_slug` for that.
 
 ```json
-{ "operation": "list", "args": { "search": "hubspot", "pageSize": 25,
-  "sortModel": [{ "field": "name", "sort": "asc" }],
-  "filterModel": { "items": [{ "field": "isDeleted", "operator": "is", "value": false },
-                             { "field": "enabled", "operator": "is", "value": true }], "logicOperator": "and" } } }
+{ "operation": "get_connection", "args": { "slug": "conn-hubspot-ops-example-com" } }
 ```
 
-### `get_connection` (§10.1)
+### `list_by_connector`
 
-Use for a quick summary under `workflow.view`, or when the user lacks `connection.view`. Returns `data: { success: true, connection: { id, slug, name, connectorName?, userEmail?, connectedAt? } }`; keys whose `cfgData` source is missing are absent. Disabled connections are returned; deleted ones answer 404 `Connection '<slug>' not found` (standard envelope, no `error_code`). No per-item access is applied.
+`args`: `connectorName` (string, required, 1 to 100 characters, exact and **case-sensitive**). The result is `data.connections`, an array of the same six-field summary, newest `connectedAt` first. Enabled connections only, restricted ones included, no paging. An unknown connector name gives an empty array, not an error.
 
 ```json
-{ "operation": "get_connection", "args": { "slug": "conn-hubspot-jane-doe-example-com" } }
+{ "operation": "list_by_connector", "args": { "connectorName": "hubspot" } }
 ```
 
-### `list_by_connector` (§10.2)
+## Filters and sorting (`list`)
 
-Use for "which connections does connector X have" and "who connected X". Returns `data: { success: true, connections: [ <summary> … ] }`: only **enabled**, not-deleted connections whose `cfgData.connectorName` equals the value exactly (case-sensitive). Ordered by `connectedAt` descending, connections without one first (§5.6). An unknown connector returns `[]`, not an error.
+- **Send the models as JSON structures, not as JSON text.** The tool encodes them.
+- **Fields**, for both models: `itemType`, `name`, `description`, `slug`, `fullPath`, `createdByIdentity`, `modifiedByIdentity`, `id`, `parentItemId`, `createdBy`, `modifiedBy`, `version`, `depth`, `isDeleted`, `enabled`, `aclRequired`, `createdAt`, `modifiedAt`, `deletedAt`, `area`. Any other field is refused, `cfgData` and its keys included.
+- **`filterModel`** is `{ items, logicOperator, quickFilterValues, quickFilterLogicOperator }`, or a bare array of items. Each item is `{ field, operator, value }`. Both logic operators are `and` (default) or `or`. `quickFilterValues` is an array of words to look for in `name`, `slug`, `description` and `fullPath`.
 
-```json
-{ "operation": "list_by_connector", "args": { "connectorName": "mysql" } }
-```
+| Operators | `value` |
+|---|---|
+| `contains`, `doesNotContain`, `startsWith`, `endsWith` | A string; any letter case |
+| `equals`, `is`, `=`, `doesNotEqual`, `not`, `!=` | One string, number or boolean |
+| `>`, `after`, `>=`, `onOrAfter`, `<`, `before`, `<=`, `onOrBefore` | One number or date string |
+| `isAnyOf` | A non-empty array of strings or of numbers |
+| `isEmpty`, `isNotEmpty` | None |
 
-## What comes back
+- **Boolean fields** (`enabled`, `aclRequired`, `isDeleted`) need a JSON boolean: `{ "field": "enabled", "operator": "is", "value": true }`. Text such as `"true"` is refused.
+- **`%` and `_` are wildcards** in `search`, `slugContains`, the quick filter and the text operators. Put a backslash before one to match it literally.
+- **By area:** use the `area` argument, and `unclassified: true` for no area. A `filterModel` item on `area` compares the text of the whole list.
+- **Rows with no value** never match `doesNotEqual`, `not`, `!=` or `doesNotContain`. To include them, add an `isEmpty` item and join with `or`.
+- **A value of the wrong kind for the field** (a word on a number or date field, or part of a UUID with `isAnyOf`) gives `500`.
+- **To page safely**, sort by `slug`, which is unique, and raise `page` until you have `total_records` rows.
 
-**Item fields** (§6.1; `filter`, `list`, `get_by_slug`, `get`):
+## Reading a config item
 
 | Field | Meaning |
 |---|---|
-| `id`, `slug`, `name`, `description` | Identity. OAuth sign-ins are named `<connectorName> - <userEmail>` (or `<connectorName> (user) - …`, `<connectorName> (<store>) - …`). |
-| `itemType` | Always `connection`. |
-| `enabled` | `false` = disabled, or removed by the Portal's delete (§14). Left out of `list_by_connector`. |
-| `isDeleted` | Marked deleted; no current flow sets it. Hidden by `get_by_slug`, `get`, `get_connection`, `list_by_connector`; still returned by `filter` and `list`. |
-| `version` | `1` at creation, +1 on every save. |
-| `fullPath`, `depth` | `fullPath` defaults to the slug; `depth` is 1 plus the `/` count. |
-| `parentItemId` | Always `null` in responses. |
-| `cfgData` | Non-secret settings, redacted by the tool (below). |
-| `createdAt`, `modifiedAt`, `deletedAt` | ISO 8601 UTC. `deletedAt` is normally `null`. |
-| `createdBy`, `modifiedBy`, `createdByIdentity`, `modifiedByIdentity` | Platform flows save as the built-in administrator (`00000000-0000-7000-8000-a00000000001`, identity `admin` unless renamed), so these **do not** say who connected. For OAuth connections, `cfgData.userEmail` does (§14). |
-| `area` | **Codes** of the functional areas the item is tagged with, for example `sales`. Never an area item's `fa-…` slug. Platform flows leave it `[]`. |
-| `aclRequired` | `true` = restricted: `get` / `get_by_slug` also need an access-list allow for `view` (§3.4). |
-| `access` | Only on `get_by_slug` and `get` (below). |
+| `name`, `description` | Display name and free text. Several kinds get a standard description, such as `OAuth connection for hubspot` |
+| `slug` | Identifier. Unique across all config items. Don't work out the connector from it; read `cfgData.connectorName` |
+| `enabled` | Whether the connection is active. See "Disabled and removed connections" |
+| `version` | Goes up by 1 on every save |
+| `createdAt`, `modifiedAt` | When it was created and last saved |
+| `createdBy`, `modifiedBy`, `createdByIdentity`, `modifiedByIdentity` | **Not who connected.** Connections made through the platform's connection flows are saved as the built-in administrator account, labelled `admin` unless renamed |
+| `area` | Codes of its functional areas; `[]` when none |
+| `aclRequired` | `true` when the connection itself is restricted. An area can restrict it while this is `false` |
+| `isDeleted`, `deletedAt` | Always `false` and `null`: deleted connections are never returned |
 
-Name styles are mixed and must be kept as they are: item fields are camelCase (`aclRequired`), the `access` block and `pagination` are snake_case (`can_edit`, `total_records`), and `cfgData` mixes both (`connectorName`, `secret_key`, `auth_type`, `authType`).
+**`access`** (`get_by_slug` and `get` only): `acl_required` (restricted, by itself or by an area), `can_view`, `can_edit`, `can_delete`, `can_manage` (manage who has access), `can_execute`, `can_publish`. The last two are usually `false` for connections; that is not a fault.
 
-**`cfgData` as the tool returns it** (on `filter`, `get_by_slug`, `get` and `list`; the summaries of `get_connection` and `list_by_connector` carry no `cfgData`). The REST reads return `cfgData` as stored, never validated (§6.2). The tool redacts it:
-- **Kept, scalar values only** (string, number, boolean, null): `connectorName`, `connectedAt`, `userEmail`, `scope`, `instance_url`, `name`, `port`, `ssl`, `authType`, `auth_type`, `tenant_id`, `client_id`, `mailbox`, `baseUrl`, `config`, `firmId`, `host`, `secure`, `editedAt`. An object or array under one of these keys reads `"[redacted]"`.
-- **Dropped:** `secret_key` (absent from the result).
-- **Every other key:** its value, nested values included, reads `"[redacted]"`. That covers, among the §6.2 keys below, `token_type`, `slack_team_id`, `shop_domain`, `company_domain`, `accounts_server`, `account_id`, `environment`, `esign_base_url`, `platform_base_url`, `webforms_base_url`, `token_url`, `authorization_url`, `integration_key` and `user_id`, and any key an item saved another way carries.
+**Locked rows** (`filter` and `list` with `include_locked: true`) have another shape: `id`, `slug`, `name`, `item_type`, `area`, `access: { "can_view": false }`. Say "restricted: you can't open it". Such a row has no `enabled` and no `cfgData`, so never call it active or name its connector. In `list`, a filter item on anything but `name`, `slug` or `area` leaves locked rows out.
 
-Read it defensively: a kept key can still be missing, or `"[redacted]"` when its stored value is not a scalar.
+### Disabled and removed connections (§6.4)
 
-| Kind (§6.2) | Fixed `connectorName` | Keys written besides `connectorName`, `connectedAt` |
-|---|---|---|
-| OAuth sign-in | the connector signed in to | `userEmail`; when available `scope`, `instance_url`, `token_type` (`bot` / `user`), `slack_team_id`, `shop_domain`, `company_domain`, `accounts_server`; DocuSign: `account_id`, `environment`, `esign_base_url`, `platform_base_url`, `webforms_base_url` |
-| Database | the database connector | `name`, `port`, `ssl`. Host, database and user are not in `cfgData`. |
-| API key | the connector | `authType` (`api_key` from the connection form) |
-| Pivotly | `pivotly` | none |
-| Outlook (app-only) | `outlook_work` | `auth_type` (`oauth2_client_credentials`), `tenant_id`, `client_id`, `mailbox`, `scope` |
-| SharePoint (app-only) | `sharepoint` | `auth_type`, `tenant_id`, `client_id`, `scope` |
-| ServiceNow (app-only) | `servicenow` | `auth_type`, `client_id`, `instance_url`, `token_url`, `authorization_url` |
-| DocuSign (credentials) | `docusign` | `auth_type` (`oauth2_jwt_bearer`), `environment` (`demo` / `prod`), `integration_key`, `user_id`, `scope`, `account_id` |
-| SyteLine | the connector | `name`, `baseUrl`, `config` |
-| Cosential | `cosential` | `name`, `authType` (`cosential`), `baseUrl`, `firmId` |
-| SMTP | the connector | `name`, `authType` (`smtp`), `host`, `port` (default `587`), `secure` |
+| What happened | `filter`, `list` | `get_by_slug`, `get` | `get_connection` | `list_by_connector` |
+|---|---|---|---|---|
+| Deleted as a config item (what the Portal's **Delete** does) | Gone | `404` | `404` | Gone |
+| Disabled | `enabled: false` | `enabled: false` | Returned, nothing shows it | Left out |
+| Removed through its connector, or disconnected by the user who signed in | `enabled: false` | `enabled: false` | Returned, nothing shows it | Left out |
 
-After creation: a Portal edit sets `editedAt` and overwrites the edited keys (editing the name there changes `cfgData.name`, not the item's `name`); an OAuth re-sign-in resets `connectedAt` and sets `enabled` to `true`; a token refresh can update `instance_url` (§6.2).
+- The last two look exactly alike. Say "it is disabled, or it was removed through its connector by a direct API call; the read can't tell which". No Portal screen does that kind of removal, so a connection handled only in the Portal was disabled.
+- When the user signs in to the same account again, a connection that is only `enabled: false` becomes active again with the same `id` and `slug`. After a real delete, signing in again creates a new connection: same `slug`, new `id`.
+- No operation lists deleted connections.
 
-**`access` block** (§6.4; the caller's own capabilities on this item):
+## What `cfgData` shows
 
-| Field | Means |
-|---|---|
-| `acl_required` | The item's `aclRequired`. |
-| `can_view` | Always `true` (otherwise the item is not returned). |
-| `can_edit` | Holds `connection.edit` and, if restricted, an access-list allow for `edit`. |
-| `can_execute`, `can_publish` | The same rule for `execute` / `publish`; only a `*` rule (for example `connection.*`) can grant them. |
-| `can_delete` | The same rule for `delete`. |
-| `can_manage` | Holds `acl.manage` and, if restricted, an allow for `manage`. Holding `edit` or having created the item does not count. |
+The tool shows only documented settings. It leaves out `secret_key`, and any other value reads `[redacted]`. `[redacted]` means "hidden because it isn't a known plain setting", not "broken" and not necessarily "a secret". A masked object keeps its key names, with each value reading `[redacted]`; an array is masked whole.
 
-Use it to tell the user what they could do in the Portal, for example "You can edit this connection but not delete it."
+`cfgData` is never validated: any key can be missing or have an unexpected type. Show the settings that answer the question, not the whole object. Very long numbers (16 digits or more) come back as text.
 
-## Filtering `list`
+**On every kind:** `connectorName`; `connectedAt` (when it was connected, updated on reconnect); `editedAt` (last in-place edit, if any); `name` (a copy kept in the settings, which can differ from the item's own `name`: use the item's).
 
-- Operators (§5.3): `contains`, `doesNotContain`, `startsWith`, `endsWith` (string value, case-insensitive); `isEmpty`, `isNotEmpty` (no value); `isAnyOf` (non-empty array); `equals`, `is`, `=`; `doesNotEqual`, `not`, `!=`; `>`, `after`; `>=`, `onOrAfter`; `<`, `before`; `<=`, `onOrBefore` (non-null scalar).
-- An item whose value does not fit its operator is skipped by the server, so the result is **wider** than asked. Check each item before sending (§5.2, §8.4).
-- A field that is `null` never matches a comparison operator, including `doesNotEqual`, nor `doesNotContain`.
-- `%` and `_` are wildcards in `slugContains`, `search`, `quickFilterValues` and the text-pattern operators; `\` escapes them (`\_` for a literal underscore). An `endsWith` value ending in one `\` fails with 500.
-- `quickFilterValues`: each non-blank term must appear in the name, slug, description or full path; `quickFilterLogicOperator` `and` (default) or `or`.
-- Timestamps: compare with ISO 8601 text. A value the field cannot be compared with (text for `version`, a bad timestamp) fails with 500 `Failed to fetch config items`.
-- `area`: text-pattern operators match the text form `{code1,code2}`; equality and `isAnyOf` need that exact form, for example `{sales}`, otherwise 500. Use area **codes**, never `fa-` slugs.
-- On `id`, `createdBy`, `modifiedBy`, a partial UUID turns comparisons into case-insensitive "contains" / "does not contain".
-- No way to filter or sort by connector through `list`: use `list_by_connector`, or `list` and read `cfgData.connectorName` from each item.
-
-## Errors → next action
-
-| Status | Code / message | Operations | Next action |
+| Kind | How to recognise it | Other settings it can show | Kept in the credential store, never shown |
 |---|---|---|---|
-| 401 | `Missing bearer token`, `Invalid token format`, `Unsecured tokens are not accepted`, `Token validation failed` | all | Sign-in problem: ask the user to reconnect the Pivotly server. Don't retry. |
-| 401 | `USER_NOT_IN_IAM` (`meta.code`) | all | The signed-in account is not a user Pivotly knows. Tell the user and stop. |
-| 403 | `Authorization failed. You don't have access to perform this action.` | all | Missing the family's permission (Prerequisites). Name it; try the other family if it answers the question. |
-| 400 | `details[].code` `too_small` / `too_big` / `invalid_type` / `invalid_value` / `invalid_union`; `Schema validation error` | `filter`, `get_by_slug`, `list` | Fix the value named in `details[].field` (paging bounds, types) and call again. |
-| 400 | `REQUIRED` (`error_code`) | `get_by_slug` | The slug was only spaces: ask for the slug. |
-| 404 | `NOT_FOUND` (`error_code`) | `get_by_slug`, `get` | Missing, deleted, **or restricted and not visible to you** (§3.4). Say so without guessing which; offer `list` / `get_connection`. |
-| 404 | `connection with slug "<slug>" not found` | `get_by_slug` | The slug had surrounding spaces: trim and retry once. |
-| 404 | `Config item type mismatch: expected connection, got <item type> not found` | `get` | The id is another item type: tell the user which. |
-| 404 | `Config item not found` | `get` | Removed between checks: re-list. |
-| 404 | `Connection '<slug>' not found` | `get_connection` | No such slug or deleted. Check spelling and case; try `list` with `slugContains`. |
-| 404 | `Route GET:<url> not found` | slug / id / connector reads | Value longer than 100 characters: use `filter` with `slug` or `list` with `slugContains` (§14). |
-| 500 | `Failed to check authorization via …` | all | The permission check could not run (for example a tenant id that is not a UUID). Report it; don't retry. |
-| 500 | `Failed to fetch config items by columns` / `Failed to fetch config items` | `filter` / `list` | A value the database cannot compare (non-UUID id, bad boolean text, fractional number, bad timestamp or area form). Fix the value. |
-| 500 | `Internal server error` | all | Includes a non-UUID `id` on `get`. Check inputs; report otherwise. |
+| Signed in to a service (OAuth) | `userEmail`, and no `authType` or `auth_type` | See the next table | Access token, refresh token, own app's client secret |
+| Database | `connectorName` contains `postgres`, `mysql`, `mssql`, `sqlserver`, `oracle`, `sqlite` or `redis` | `port`, `ssl` | Host, database name, user name, password, CA certificate |
+| API key or other credentials | `authType` = `api_key` | `bot_id`, `bot_username` (Telegram, Discord); `twilio_account_name`, `twilio_account_type`, `twilio_account_status` | Everything the user typed, the service's address included |
+| Pivotly | `connectorName` = `pivotly` | None | Client id, client secret |
+| SyteLine | `baseUrl` and `config`, no `authType` | `baseUrl` (server), `config` (configuration name) | User name, password |
+| Cosential | `authType` = `cosential` | `baseUrl`, `firmId` | User name, password, API key |
+| Mail server (SMTP) | `authType` = `smtp` | `host`, `port`, `secure` (TLS from the start) | User name, password |
+| Outlook, SharePoint or Microsoft Entra ID, app-only | `connectorName` = `outlook_work`, `sharepoint` or `microsoft_entra`, with `auth_type` = `oauth2_client_credentials` | `tenant_id` (the Microsoft Entra tenant, not a Pivotly one), `client_id`, `mailbox`, `scope` | Client secret |
+| ServiceNow, app credentials | `connectorName` = `servicenow`, with `auth_type` = `oauth2_client_credentials` | `client_id`, `instance_url`, `token_url`, `authorization_url` | Client secret |
+| Zoom, server-to-server | `auth_type` = `zoom_account_credentials` | `client_id`, `account_id`, `token_url`, `base_url` | Client secret |
+| DocuSign, JWT | `auth_type` = `oauth2_jwt_bearer` | `environment` (`demo`, `prod`), `integration_key` (a client id, not a secret), `user_id`, `account_id`, `scope` | Private key |
+| QuickBooks Online, app credentials | `auth_type` = `oauth2_refresh_token` | `api_environment` (`sandbox`, `production`), `client_id`, `realm_id` (company id), `redirect_uri`, `instance_url` | Client secret, tokens |
+| Workday, app credentials | `auth_type` = `workday_refresh_token` | `client_id`, `token_url`, `base_url`, `custom_report_base_url` | Client secret, tokens |
 
-Several caller mistakes come back as 500, not 400 (§11): validate UUIDs, booleans and whole numbers before calling.
+`authType` and `auth_type` are two different keys; each connection has one of them or neither.
+
+**Settings of a signed-in (OAuth) connection.** Only `userEmail` is always written.
+
+| Key | Meaning |
+|---|---|
+| `userEmail` | Who signed in. **Not always an email**, see below |
+| `scope` | The access the service granted, as scopes |
+| `instance_url` | The service's API address for this account (for example Salesforce, Zoho) |
+| `allow_writes` | Whether the connection may write, for connectors that ask |
+| `oauth_app`, `oauth_client_id` | `own`, and that app's client id, when the user signed in with their own OAuth app |
+| `token_type`, `slack_team_id` | Slack: connected as `bot` or `user`; workspace id |
+| `shop_domain`, `company_domain` | Shopify store; BambooHR company |
+| `workspace_id`, `region` | Intercom workspace; region `us`, `eu` or `au` |
+| `guild_id`, `guild_name` | Discord server |
+| `realm_id`, `api_environment` | QuickBooks Online company; `sandbox` or `production` |
+| `account_id`, `base_uri`, `environment` | DocuSign account, API address, `demo` or `prod` |
+| `account_identifier`, `accounts_server` | Snowflake account; Zoho's regional sign-in server |
+
+**What `userEmail` can hold:** normally the account's email. X gives the handle, `@<username>`. GitLab gives the user name when it shows no email. WhatsApp Business gives the account's name when there is no email, and two accounts can share a name. Shopify and BambooHR give the Pivotly user's email. When the service gives nothing, it is the Pivotly user's email or a placeholder ending in `@unknown.local`. Call it "the account", not "the email", unless it plainly is one.
 
 ## Workflows
 
-**Find a connection from a loose description.**
-1. Exact slug known → `get_by_slug`. Otherwise `list` with `search` (name or slug, case-insensitive) or `slugContains`.
-2. Several matches → show name, slug, `cfgData.connectorName`, `enabled` and let the user pick. Then `get_by_slug` for the full item.
+**Find a connection**
+1. `list` with `search` (a word from the name, service or account), sorted by `slug`.
+2. Several matches → show name, slug, `cfgData.connectorName` and active or not, and ask which one.
+3. None → "Why is it empty".
 
-**Show one connection.** `get_by_slug` (or `get` by id). Present name, slug, connector, enabled, connected at, the non-redacted settings, and what `access` allows. Mention values shown as `"[redacted]"` by key only. On 403 → try `get_connection` (needs `workflow.view`) and say only the summary is available.
+**Explain one connection**
+1. `get_by_slug`. Only an id → `get`. A slug over 100 characters → `filter` with `slug`.
+2. Recognise the kind from the table above.
+3. Answer in plain words: what it connects to, the account or server if shown, active or not, when it was connected and last edited, and what the caller may do (`access`). Say what isn't shown instead of leaving a gap: for a database, "the server, database and user name are stored with the credentials, so I can't see which server it points to".
 
-**Which connections do we have / which are active.**
-1. `list` with `filterModel` items `enabled is true` and `isDeleted is false`, `fetchType: "list"` for everything, or paginate with `pageSize`.
-2. Report `pagination.total_records`. A connection removed in the Portal still exists with `enabled: false` (§14): say "disabled or removed", not "deleted".
+**List one service's connections**
+1. `list_by_connector` with the exact `connectorName`.
+2. Empty → the name may be spelled differently, or they may all be disabled. `list` with `search`, and read `cfgData.connectorName` on the matches.
+3. `403` → this caller lacks `workflow.view`. `list` with `search` may still work, since it uses the other access rule.
 
-**Connections of a connector / who connected X.**
-1. Exact `connectorName` known (for example `mysql`, `hubspot`, `pivotly`, `outlook_work`) → `list_by_connector`. For OAuth connections each summary's `userEmail` is the signed-in account.
-2. Unsure of the spelling → `list` with `search: "<service>"` (OAuth names start with the connector name), read `cfgData.connectorName`, then step 1.
-3. `list_by_connector` leaves out disabled connections; to include them, use `list` and filter by `cfgData.connectorName` yourself.
-4. `createdBy` / `createdByIdentity` show the platform administrator account, not the person: never present them as who connected.
+**Who connected this?**
+1. `get_by_slug` → `cfgData.userEmail`, with `connectedAt`. That is the account that signed in, the closest thing to an owner.
+2. No `userEmail` → "Pivotly doesn't record who typed in the credentials for this kind of connection." Don't offer `createdBy` or `createdByIdentity` as the answer.
 
-**Why does a value say `[redacted]`.** The tool keeps only the scalar values of 19 non-secret `cfgData` keys (listed in "What comes back"), hides every other value, nested ones included, and drops `secret_key` (a reference to where credentials are stored, not a credential itself, §6.2). The values are not available through this skill. To see or change a setting, the user opens the connection in the Portal (non-secret fields are shown there; secret fields stay blank).
+**Is it active?**
+1. `get_by_slug` → `enabled`. Never answer this from `get_connection`.
+2. `true` → "It's active in Pivotly." That doesn't prove the stored credentials still work: this tool can't test a connection.
+3. `false` → "Disabled and removed connections".
+4. All active ones → `list` with the `enabled` `is` `true` item, or `filter` with `enabled: true`.
 
-**"I can list it but can't open it."** Lists and summaries skip per-item access (§3.5); `get` / `get_by_slug` answer 404 `NOT_FOUND` for a restricted connection without a `view` grant. The user needs an access-list grant on the connection (or a functional area it is tagged with) from someone who can manage access on it (`can_manage`).
+**Why is it empty, or why is one missing?**
+1. Check the request: spelling, filters that are too narrow, `page` 0 against 1, letter case of `connectorName` or a slug.
+2. Repeat the `list` with `include_locked: true` and only `search`, `slugContains` or `area`. Locked rows → they exist but are restricted for this user.
+3. Still empty → either there are none, or the user lacks `connection.view`. **The read can't tell these apart, so say both.** An administrator can check the user's access.
 
-**Any change (create, edit, reconnect, test, disable, delete).** This tool can't. Give the matching steps from the next section, then offer to read the connection back afterwards to confirm (for example `enabled` after a disable, `connectedAt` after a reconnect).
+**Count, or list what is in use**
+1. Count: `list` with `pageSize: 1` → `pagination.total_records`. Say "that you can view".
+2. By connector: walk every page sorted by `slug` and group by `cfgData.connectorName`. No operation groups or filters by connector across all connections.
+
+**The user wants a change**
+1. Find the connection first (not for a new one), so the steps name the right one. Check `access.can_edit` or `access.can_delete` when it helps.
+2. Give the matching Portal steps below. Never collect secret values for them.
+3. Before a disable or delete: say that workflows refer to the connection by its `slug`, and that this tool can't list which workflows use it.
+4. When the user says it's done, read it again. An edit raises `version` and updates `modifiedAt`. A deleted connection gives `404`. You can't confirm that a new password is right.
 
 ## Changing connections in the Portal
 
-Portal guide, as of 2026-10-21; labels may differ in other versions. Users type secrets only into these Portal fields, never into the chat.
+**Portal.** Everything in this section describes the Portal's screens; labels are the ones the user sees. Open **Admin › Connections** in the left menu. The list has a **Status** column (ACTIVE or INACTIVE). If a label or button isn't there, tell the user to follow what the form shows, or to ask an administrator. The permissions that exist for changes are `connection.create`, `connection.edit`, `connection.delete` and `connection.manage`; which one each Portal screen asks for is not documented.
 
-**Where.** Left menu **Admin › Connections** opens the connections list, with a **Status** column (ACTIVE / INACTIVE). **Add New** opens the editor; a row's menu has **Edit** and **Delete**.
+### Create
+1. **Admin › Connections** → **Add New**.
+2. Type a name in the **Name** field at the top. The editor's own Save button stays disabled for a new connection; that is normal.
+3. Pick the service in **Connector**.
+4. Fill in what the form asks for:
 
-**Create.**
-1. Type the name in the editor's **Name** field at the top (the editor's own Save stays disabled for a new connection; creation goes through the form below).
-2. Pick the service in **Connector** ("Search connectors...").
-3. Fill in what it asks for:
+   | Kind | Fields |
+   |---|---|
+   | Postgres, MySQL, SQL Server, Oracle | **Host**, **Port**, **Database** (Oracle: **Database (SID/Service Name)**), **Username**, **Password**, **SSL** or **Encrypt** |
+   | SyteLine | **Base URL**, **Configuration**, **Username**, **Password** |
+   | Cosential | **Base URL**, **Firm ID**, **Username**, **Password**, **API Key** |
+   | API key | **API Key / Token** |
+   | SMTP (mail server) | **SMTP Host**, **Port** (587 by default), **Use TLS (secure)**, **Username**, **Password** |
+   | Pivotly | **Client ID** and **Client Secret** of the Pivotly Service Account |
+   | Outlook (work), SharePoint | **Authentication**: **Sign in with Microsoft**, or app-only (**App-only (service mailbox)** for Outlook, **App-only (application access)** for SharePoint). App-only asks for **Tenant ID**, **Client ID**, **Client Secret**, plus **Mailbox** for Outlook. **Scope** is shown but fixed |
+   | Sign-in services (Google Drive, OneDrive, HubSpot, Salesforce, Teams, Outlook personal, Procore and similar) | Mostly none. Slack: as the bot or as the user. Shopify: the store address. BambooHR: the company. Some ask whether the connection may write, or for the client id of the user's own OAuth app |
+   | Microsoft Entra ID, ServiceNow, Zoom, DocuSign, QuickBooks Online, Workday with app credentials | Not recorded here: follow the labels the form shows |
 
-| Connector kind | Fields |
-|---|---|
-| Database (Postgres, MySQL, SQL Server, Oracle) | **Host**, **Port**, **Database** (Oracle: **Database (SID/Service Name)**), **Username**, **Password**, **SSL** or **Encrypt** |
-| SyteLine | **Base URL**, **Configuration**, **Username**, **Password** |
-| Cosential | **Base URL**, **Firm ID**, **Username**, **Password**, **API Key** |
-| API key | **API Key / Token** |
-| SMTP | **SMTP Host**, **Port** (587 by default; 587, 465 or 25), **Use TLS (secure)**, **Username**, **Password** |
-| Pivotly | **Client ID** and **Client Secret** of the Pivotly Service Account |
-| Outlook (work), SharePoint | **Authentication**: **Sign in with Microsoft** (OAuth) or app-only (**App-only (service mailbox)** / **App-only (application access)**) with **Tenant ID**, **Client ID**, **Client Secret**, plus **Mailbox** for Outlook. **Scope** is fixed. |
-| OAuth services (Google Drive, OneDrive, HubSpot, Salesforce, Teams, Outlook personal, Procore and similar) | No fields: see "Connect by OAuth" |
+5. Click **Create Connection**. For Postgres, MySQL, SQL Server and Oracle the Portal first opens the database ("Verifying connection…"); if that fails, it shows an error and creates nothing. Success reads "Connection created successfully".
 
-4. Click **Create Connection**. Database connections are checked first ("Verifying connection…"); a failed check shows an error and creates nothing. Success shows "Connection created successfully".
+**Sign-in (OAuth) services** show **Connect with \<service\>** instead of **Create Connection**. It opens the service's sign-in window, and the connection is saved as soon as the user allows access. Its name is generated: `<connector> - <account>`, with a suffix such as `(user)` or `(<store>)` after the connector in some cases. Everyone who passes the access checks can see it, not only the person who signed in: say so before someone connects a personal account.
 
-**Connect by OAuth.** The form shows **Connect with \<service\>**; sign in and allow access, and the connection is saved, owned by that account and named `<connector> - <email>`. If a **Configure \<service\> OAuth** dialog appears, the service's OAuth app is not set up: that is an administrator task (also under **Admin › OAuth Apps**).
+If a **Configure \<service\> OAuth** dialog appears, the service's OAuth app isn't set up yet. That is an administrator's task (**Client ID**, **Client Secret**, **Authorization URL**, **Token URL**, **Redirect URI**, then **Save and continue**). The same settings are under **Admin › OAuth Apps**.
 
-**Test.** No separate test button. Database connections are verified automatically on **Create Connection** and **Save Changes**; other kinds are not tested on save.
+A workflow step's connection picker can also create a connection inline, with the same fields.
 
-**Edit** (panel **Connection Details**). **Connection Name** and **Description** can change; **Slug** and **Connector** cannot (create a new connection for another connector). Secret fields stay blank ("Leave blank to keep current"): blank keeps the stored value, typing replaces it. **Save Changes** (databases are verified again). OAuth connections show **Connected · \<email\>** and can't be edited there: use **Reconnect / Reauthorize**.
+### Edit, or replace a password or key
+1. In the row's menu, **Edit** → panel **Connection Details**.
+2. **Connection Name** and **Description** can be changed. **Slug** and **Connector** can't: for another connector, create a new connection.
+3. Secret fields are blank ("Leave blank to keep current"). Blank keeps the stored value; typing replaces it.
+4. **Save Changes**. The four database kinds are verified again first.
 
-**Disable.** **Edit Properties** → untick **Is Active** and save (tick to re-enable). The header shows **Status: Enabled / Disabled**.
+A signed-in connection shows **Connected · \<email\>**, and its credentials can't be edited: use **Reconnect / Reauthorize**. An API key connection that stores an access token or a refresh token also counts as signed in and can't be edited (Intercom is the exception).
 
-**Delete.** Row menu **Delete** → confirm ("This action cannot be undone."). Afterwards the connection reads back with `enabled: false` (§14).
+### Reconnect
+**Edit** → **Reconnect / Reauthorize**, then sign in **to the same account**. This makes it active again if it was disabled, resets `connectedAt`, and keeps the name, slug and description. The slug is built from the account, so signing in with another account doesn't refresh this one.
 
-**Inside a workflow.** A workflow step's connection picker can create a connection inline with the same fields.
+### Test
+There is no test button in the connection editor. Postgres, MySQL, SQL Server and Oracle are tested when the user clicks **Create Connection** or **Save Changes**. The Portal doesn't test other kinds when they are saved.
+
+### Disable or re-enable
+**Edit** → **Edit Properties** → untick **Is Active** and save. Tick it to re-enable. The header shows **Status: Enabled / Disabled**. Suggest this over deleting when the user may want the connection back.
+
+### Delete
+In the row's menu, **Delete**, then confirm. **It is permanent:** the connection is gone for good, and no read returns it afterwards.
 
 ## User phrasing → call
 
-| User says | Call |
+| User says | Do |
 |---|---|
-| "which connections do we have?" | `list` (`fetchType: "list"` or paged) |
-| "show me conn-mysql-reporting-db" | `get_by_slug` `{ slug }` |
-| "open connection a3d9…" (a UUID) | `get` `{ id }` |
-| "find the reporting DB connection" | `list` `{ search: "reporting" }` |
-| "which connections are active?" | `list` with `enabled is true`, `isDeleted is false` |
-| "what HubSpot / MySQL connections exist?", "who connected OneDrive?" | `list_by_connector` `{ connectorName }` (spelling unsure → `list` `search` first) |
-| "is this connection disabled?" | `get_by_slug`, read `enabled` |
-| "what can I do with this connection?" | `get_by_slug`, read `access` |
-| "connections added this month" | `list` with `createdAt` `onOrAfter` an ISO date |
-| "connections in the sales area" | `list` with `area` `equals` `"{sales}"` (area codes) |
-| "what's the password / client secret?" | Refuse; credentials are never available. |
-| "create / edit / reconnect / disable / delete a connection" | No call: Portal steps |
+| "What connections do we have?" | `list`, sorted by `slug` |
+| "Show me conn-postgres-orders-db" | `get_by_slug` |
+| "Do we have HubSpot connected?" | `list_by_connector` `hubspot`; empty or 403 → `list` with `search` |
+| "Which slug do I use in my workflow?" | `list_by_connector` → `slug` (active ones only) |
+| "Which ones are switched off?" | `list` with item `enabled` `is` `false` |
+| "Is it still active?" | `get_by_slug` → `enabled` |
+| "Is it working?", "test it" | Can't be tested here: give `enabled`, then Portal "Test" |
+| "Who connected this?" | `get_by_slug` → `cfgData.userEmail` |
+| "When was it last changed?" | `get_by_slug` → `modifiedAt`, `cfgData.editedAt`, `cfgData.connectedAt` |
+| "Connections in the finance area" | `list` with `area: "finance"` |
+| "Connections with no area" | `list` with `unclassified: true` |
+| "Is there anything I can't see?" | `list` with `include_locked: true`; shows restricted ones only |
+| "Can I edit this one?" | `get_by_slug` → `access.can_edit` |
+| "Which database server does it use?" | Not shown: kept with the credentials. The connection's **Edit** screen shows its settings |
+| "What's the password?", "show the redacted value" | Refuse: credentials are never shown; a new one can be typed in the Portal |
+| "Find the connection I deleted" | Never listed. Check for a disabled one; otherwise it must be created again |
+| "Create / rename / reconnect / disable / delete it" | Portal steps |
+
+## Errors → next action
+
+Match on status and `error_code`, not on the message text.
+
+| Error | Meaning | Do |
+|---|---|---|
+| The tool refuses the input | An argument is unknown, missing or of the wrong type: text for a boolean, text on a boolean field, a model sent as JSON text, `cfgData` or another unlisted field, an item whose `value` doesn't fit its operator, an `id` on `get` that isn't a UUID | Fix the arguments and call again. Nothing was read |
+| `400` | Bad value, such as `page: 0` on `filter`. `details` may name it | Fix and call again |
+| `401` | The sign-in is missing, invalid or expired | Ask the user to sign in to the Pivotly MCP server again |
+| `401` `Authenticated user was not found in IAM` | The sign-in belongs to no Pivotly user | Send them to an administrator |
+| `403` `ACCESS_DENIED` | The connection is restricted for this user | Say it exists but is restricted. From `meta.restricted_by`, name the area (`kind: "area"`) or say the connection itself is restricted (`kind: "item"`), and name the `managing_roles`: those roles can give access. Ignore `meta.function` |
+| `403` `You do not have the workflow.view permission.` | Only `get_connection` and `list_by_connector` need it | Try `get_by_slug` or `list` |
+| `404` on `get_by_slug`, `get` | No such connection, deleted, **or not viewable by this user** | Say all three are possible. Check the spelling with `list` |
+| `404` `Config item type mismatch: expected connection, got <type> not found` | The id belongs to another config item type | Tell the user which type |
+| `404` `Connection '<slug>' not found` | `get_connection`: no such slug, or deleted | Check the spelling |
+| `500` | Often a bad value: on `filter`, an `id`, `createdBy`, `modifiedBy` or `parentItemId` that isn't a UUID; on `list`, a wrong kind of value in `filterModel` | Check the inputs and fix them; don't repeat the same call. If they are right, try once more, then report it. A `500` on every call can be a bad tenant header in the MCP setup, which isn't a tool input |
+
+How the MCP client displays an error is not documented: read what comes back.
 
 ## Pitfalls
 
-- **Two permission families** (§14): `connection.list` / `connection.view` vs `workflow.view`. A 403 on one says nothing about the other.
-- **Lists ignore per-item access** (§3.5): restricted connections appear in `filter`, `list`, `get_connection` and `list_by_connector` but answer 404 on `get` / `get_by_slug`.
-- **Removed is not deleted** (§14): the Portal's delete only sets `enabled` to `false`. To show live connections, filter `enabled` and `isDeleted`.
-- **`list_by_connector` shows enabled connections only**; `get_connection` shows disabled ones too.
-- **`filter` paging is 1-based** (`page`, `limit`); **`list` paging is 0-based** (`page`, `pageSize`). `filter` gives no order and no total: use `list` for counts.
-- **No `cfgData` filtering or sorting in the tool**, unlike the REST doc's §5.5 `cfgData contains` trick: the tool rejects `cfgData` as a field so hidden values can't be inferred.
-- **`cfgData` is not validated** (§14): keys depend on kind and later edits; any key can be missing or extra.
-- **Who connected**: `createdBy` names the platform administrator account; use `cfgData.userEmail` for OAuth connections.
-- **Slugs over 100 characters** can't be read by slug (§14): use `filter` `slug` or `list` `slugContains`.
-- **Wildcards**: `_` in a slug search matches any character (`conn_` also matches `conn-`); escape with `\_`.
-- **500 for caller mistakes** (§11): non-UUID ids, odd boolean text, fractional numbers, bad timestamps or `area` forms.
-- **Messages**: several 404 messages end in a doubled "not found"; branch on status and `error_code` (§14).
-- **Doc vs tool names**: the REST doc calls `filter` `list_by_columns` and `get` `get_by_id`; send the tool's names. `sortModel` / `filterModel` are JSON text in REST and structured values in the tool.
+- **Paging differs:** `list` starts at page 0 with `pageSize`; `filter` starts at page 1 with `limit`.
+- **An empty list is not proof** that nothing exists, and a `404` is not proof that a connection was deleted.
+- **`get_connection` and `list_by_connector` never show `enabled`.** The first includes disabled connections; the second leaves them out.
+- **No search inside `cfgData`.** `search: "ops@example.com"` finds a connection only when its name or slug contains that text. In slugs, `@` and `.` become `-`.
+- **`connectedAt` is not a health check.** It is when someone last connected, not when the connection last worked.
+- **A summary isn't a licence to see more.** `list_by_connector` can list a restricted connection that `get_by_slug` refuses. Report both as they are.
+- **Not documented:** what happens to a workflow when its connection is disabled or deleted. Say so if asked.
