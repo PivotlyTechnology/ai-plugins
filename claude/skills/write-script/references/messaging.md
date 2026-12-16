@@ -1,193 +1,197 @@
-# Messaging: `send_email`, `apply_gate`, `send_sms`
+# Messaging: e-mail, the notification gate and the event log (doc §7)
 
-How a script sends e-mail through the notification gate, how to run the same gate check for a message sent another way, and what to use for SMS. Read it whenever a script notifies someone, or fails with `NotificationBlockedError`, `smtp_config` errors or SMTP errors (§7).
+Read this when a script sends an e-mail, a text message or any other notification, or writes to the event log, or when a run fails with `NotificationBlockedError`, `send_sms is not yet implemented`, or a 403 on `setting.view`. It covers `send_email`, `send_sms`, `apply_gate`, `notification_gate_evaluate` and `app_event_log`.
 
-Every message a script sends is a side effect: list each `send_email` call (and any connector or HTTP call that sends a message) in the side-effect list before any save, `test_run` or `run`, with its recipients. Never send mail without that confirmation.
-
-## Which to use
+**Every message a script sends is a side effect.** List each `send_email` call, and each connector or HTTP call that sends a message, with its recipients, before any save, `test_run` or `run`. Never send mail or change data without that confirmation.
 
 | Need | Use |
 |---|---|
-| Send an e-mail | `send_email` (runs the gate check for you) |
-| Send through `OutlookConnector`, `TeamsConnector` or `HttpConnector` | `apply_gate` first, then send with the values it returns |
-| Send an SMS | `HttpConnector` to your SMS provider, after `apply_gate` with channel `phone` (`send_sms` does not work) |
+| an e-mail | `send_email`: it asks the gate for you |
+| a message through Outlook, Teams, Slack, Gmail or another channel | `apply_gate` first, then send with the values it returns |
+| a text message | `TwilioConnector`, after `apply_gate` with the channel `phone` (`send_sms` doesn't work) |
 
-## `send_email`
+## The notification gate
 
-```python
-from pivotly import (NotificationBlockedError, PivotlyAPI, get_env_variable,
-                     get_privileged_secret, send_email)
+Every e-mail sent with `send_email` passes Pivotly's notification gate first. The gate's answer comes from the platform and can:
 
-# Capability calls first: their tokens expire 60 s after the Runner mints them.
-client_id = get_env_variable("pivotly-api-client-id")
-token_endpoint = get_env_variable("pivotly-api-token-endpoint")
-api_scope = get_env_variable("pivotly-api-scope")
-smtp_host = get_env_variable("smtp-host")
-client_secret = get_privileged_secret("pivotly-api-client-secret")
-smtp_password = get_privileged_secret("smtp-password")
+- let the message through;
+- **restrict** it: prefix the subject and body, and deliver only to some addresses;
+- **block** it.
 
-api = PivotlyAPI(client_id=client_id, client_secret=client_secret.get_raw(),
-                 token_endpoint=token_endpoint, api_scope=api_scope)
-try:
-    result = send_email(
-        api,
-        to=["ops@example.com"],
-        subject="Daily sales sync finished",
-        body="120 orders exported.",
-        smtp_config={
-            "host": smtp_host,
-            "port": 587,
-            "user": "reports@example.com",
-            "pass": smtp_password.get_raw(),
-        },
-    )
-    print(result["gate"]["action"], result["recipients"])
-except NotificationBlockedError as err:
-    print("Not sent:", err)
-finally:
-    api.close()
-```
+Other channels pass the gate only if the script calls `apply_gate` or `notification_gate_evaluate` itself: no connector asks the gate for you. **Run `apply_gate` before sending through Outlook, Teams or another channel.**
 
-**Signature:** `send_email(api: PivotlyAPI, to: Union[str, List[str]], subject: str, body: str = None, html: str = None, cc: Union[str, List[str]] = None, bcc: Union[str, List[str]] = None, smtp_config: Dict = None, **kwargs) -> Dict`
+**How the gate decides.** The environment's `NOTIFICATION_MODE` setting sets the mode:
 
-It needs a `PivotlyAPI` client with credentials (see `pivotly-api-auth.md`): there is no way to send mail from a script without one.
-
-**What it does, in order:**
-
-1. `api.notification_gate_evaluate("email", <recipients>)`, with `to`, `cc` and `bcc` together, without duplicates. Needs `setting:view`.
-2. `api.app_event_log(...)` when the gate answers `block` or `restrict`. Needs admin\_log:create; without it the event is lost silently and the mail is still sent.
-3. An SMTP session to `smtp_config["host"]`. The SMTP server decides who may send.
-
-| Arg | Req. | Notes |
-|---|---|---|
-| `api` | yes | A client with credentials. |
-| `to` | yes | A string is split on commas; blanks are dropped; at least one address must remain. |
-| `subject` | yes | Non-empty string. |
-| `body` | no | Plain-text part. |
-| `html` | no | HTML part. With both, the message has both parts. |
-| `cc`, `bcc` | no | Same rules as `to`. `bcc` is not put in a header. |
-| `smtp_config` | yes | Keys below. |
-| `source_item_id`, `source_job_id` | no (keyword) | UUIDs, added to the logged event. |
-
-Other keyword arguments are accepted and **ignored**: `reply_to`, `priority`, `headers` and `attachments` have no effect. `send_email` cannot send attachments; to share a file, save it with `file_save` (see `pivotly-api-data.md`) and mention it in the body.
-
-`smtp_config` keys:
-
-| Key | Req. | Default | Notes |
-|---|---|---|---|
-| `host` | yes | | The SMTP server. Keep it in an `env` variable rather than hard-coding a real host. |
-| `user` | yes | | Login name, and also the `From` address. |
-| `pass` | yes | | Plain string from `get_privileged_secret(...).get_raw()`. Never a literal. |
-| `port` | no | `587` | |
-| `secure` | no | `False` | `True`: TLS from the start (port 465 style). `False`: plain, then STARTTLS; a server without STARTTLS fails. |
-
-**What the gate's answer does:**
-
-| `action` | Effect |
+| `NOTIFICATION_MODE` | `action` |
 |---|---|
-| `allow` | Sent unchanged; no event logged. |
-| `restrict` | `subject_prefix` + space before the subject; `body_prefix_text` + new line before `body` and `body_prefix_html` before `html` (when set); sent only to `delivered_addresses`, all as `To`; `cc` and `bcc` dropped; a `notification_gate_evaluated` event (severity `warn`) logged. |
-| `block` | A `notification_blocked` event (severity `error`) logged; nothing sent; `NotificationBlockedError` raised. |
-| missing | Counts as `block`. |
+| not set, or `disabled` | always `block`, with `Notification blocked: NOTIFICATION_MODE is disabled` |
+| `enabled` | always `allow` |
+| any other value | each recipient is checked against the environment's allow list: it passes, is replaced by another address, or is dropped. All pass: `allow`. Nobody left: `block`. Otherwise `restrict` |
 
-**Returns:**
+**How a recipient is checked.** The gate knows three channels, and an allow-list entry counts only for its own one:
 
-```json
-{
-  "sent": true,
-  "recipients": ["ops@example.com"],
-  "gate": {
-    "action": "allow",
-    "mode": "<mode>",
-    "environmentLabel": "<label>",
-    "deliveredAddresses": [],
-    "droppedRecipients": [],
-    "reroutedRecipients": [],
-    "message": null
-  }
-}
-```
-
-`recipients` lists every address it went to: `To`, then `Cc`, then `Bcc`. Which `gate` values the database sends is an open question.
-
-**Raises:**
-
-| Error | Cause |
+| Channel | The recipient matches an entry when |
 |---|---|
-| `ValueError: to is required` | `to` empty or `None` |
-| `ValueError: subject is required` | `subject` empty or not a string |
-| `ValueError: smtp_config is required` | `smtp_config` empty or `None` |
-| `ValueError: smtp_config must include host, user, and pass` | A key missing or empty |
-| `ValueError: at least one recipient (to) is required` | `to` holds only blanks and commas |
-| `NotificationBlockedError: <gate message>` | The gate answered `block` (text `Notification blocked by gate` when there is no message); `.gate_result` holds the whole answer |
-| `requests.exceptions.HTTPError: Failed to make API request: ...` | The gate check failed; nothing sent |
-| `smtplib.SMTPAuthenticationError`, other `smtplib` errors | The SMTP server refused the login or message |
-| `ConnectionRefusedError`, `TimeoutError`, `socket.gaierror`, other `OSError` | SMTP server not reachable (whether the Runner's network lets SMTP out is a deployment question) |
+| `email` | it is the same address, or it belongs to the domain of a `*@<domain>` entry. Upper and lower case don't matter |
+| `phone` | its digits and `+` are the same. Spaces, dashes and brackets don't matter |
+| `webhook` | its text is exactly the same |
 
-`smtplib` is blocked for your own imports, so catch SMTP errors with `except Exception as err:` and read `type(err).__name__` if you need the kind.
+An entry can name another address, which then gets the message instead. A recipient without an entry goes to the channel's reroute address if the environment has one, and is dropped if not.
 
-## `apply_gate`
+**A chat message (Slack, Teams and others)** has no channel of its own: use `webhook`, with the chat channel's id as the recipient. When the mode restricts, the allow list needs a `webhook` entry with exactly that id (an admin adds it). **Post only when the list you get back still holds the id:** an address that replaces it may not be a chat channel at all. The whole pattern is in `references/examples.md` §4.
 
-Runs the same gate check for a message you send yourself. It makes no REST call of its own; it calls the two functions you pass.
+**The gate's answer** holds `action`, `mode`, `environment_type`, `environment_label`, `banner_color`, `delivered_addresses` (who gets the message), `dropped_recipients` (who gets nothing), `rerouted_recipients` (whose message goes to another address), `recipient_resolution` (one entry per recipient: `original`, `outcome` (`pass_through`, `per_entry_reroute`, `global_reroute` or `dropped`) and `delivered_to`), `message` (the reason), and, unless the mode is `enabled` or `disabled`, `subject_prefix`, `body_prefix_text` and `body_prefix_html`.
 
-```python
-from connectors import OutlookConnector
-from pivotly import (NotificationBlockedError, PivotlyAPI, apply_gate,
-                     get_env_variable, get_privileged_secret)
+Nothing in a script can unblock a gate decision; the gate's rules belong to the environment. Never work around a block (for example by sending through `EmailConnector`, which skips the gate) unless the user explicitly wants an ungated send and understands it bypasses the gate.
 
-client_id = get_env_variable("pivotly-api-client-id")
-token_endpoint = get_env_variable("pivotly-api-token-endpoint")
-api_scope = get_env_variable("pivotly-api-scope")
-client_secret = get_privileged_secret("pivotly-api-client-secret")
-outlook = OutlookConnector.from_connection("con-outlook-mail")
+## `send_email` (writes: sends mail, and logs an event when the gate blocks or restricts)
 
-api = PivotlyAPI(client_id=client_id, client_secret=client_secret.get_raw(),
-                 token_endpoint=token_endpoint, api_scope=api_scope)
-
-
-def log_gate(assessment):
-    api.app_event_log({
-        "eventType": "outlook_gate_checked",
-        "eventCategory": "notification",
-        "severity": "info",
-        "sourceService": "daily-sales-sync",
-        "message": assessment.get("message") or "notification gate checked",
-        "eventData": {"action": assessment.get("action")},
-    })
-
-
-try:
-    subject, body, html, to, cc, bcc, assessment = apply_gate(
-        api.notification_gate_evaluate, log_gate, "email",
-        ["ops@example.com"], [], [],
-        "Daily sales sync finished", "120 orders exported.", None)
-    outlook.send_mail("reports@example.com", to, subject, body, cc=cc, bcc=bcc)
-except NotificationBlockedError as err:
-    print("Not sent:", err)
-finally:
-    outlook.close()
-    api.close()
+```text
+send_email(api, to, subject, body=None, html=None, cc=None, bcc=None, smtp_config=None,
+           **kwargs) -> dict
 ```
 
-**Signature:** `apply_gate(evaluate, log_event, channel, to, cc, bcc, subject, body, html)`
+A module-level function (`from pivotly import send_email`). Its first argument is a client: pass the ready `api`.
 
 | Arg | Notes |
 |---|---|
-| `evaluate` | Called as `evaluate(channel=..., recipients=[...])`; must return the gate's answer as a `dict`. Pass `api.notification_gate_evaluate`. |
-| `log_event` | Called as `log_event(assessment)` with the raw answer, for every action; its errors are swallowed. **Do not pass `api.app_event_log` itself**: the raw answer is not a valid event and is refused silently. Build an event as above. |
-| `channel` | `email`, `phone` or `webhook`. |
-| `to` | A **list** (a string would be split into characters). |
-| `cc`, `bcc` | Lists; `[]` for none (`None` raises `TypeError`). |
-| `subject`, `body`, `html` | Strings; `None` for a part you don't have. |
+| `api` | used for the gate and event calls |
+| `to` | `str` or `list[str]`; a string is split on commas; blanks dropped |
+| `subject` | required string |
+| `body`, `html` | plain-text and HTML parts; with both, the message has both parts |
+| `cc`, `bcc` | split like `to`; `bcc` isn't shown in the headers |
+| `smtp_config` | **required** dict: `host`, `user`, `pass` (non-empty), `port` (default 587), `secure` (`True` connects with SSL from the start; otherwise STARTTLS is always sent). `user` is also the `From` address. Values must be plain strings: pass `secret.get_raw()`, never the `Secret` |
+| `source_item_id`, `source_job_id` | optional keyword UUIDs recorded on the gate event |
 
-**Returns** a tuple of seven: `(subject, body, html, to_list, cc_list, bcc_list, assessment)`. **Send with the returned values, not your originals** (`restrict` changes them). `block` (or a missing `action`) raises `NotificationBlockedError`; an error from `evaluate` passes through and nothing should be sent.
+**Every other keyword argument is ignored, without an error.** That includes `attachments`, `reply_to`, `headers`, `priority` and a misspelled name: the e-mail goes out without them. To share a file, save it with `file_save` (`references/pivotly-api-data.md`) and say in the body where it is. `EmailConnector` can attach one, but it skips the gate, so its mail reaches the real recipients in every environment.
 
-## `send_sms` — never works
+**Keep the SMTP host and user in `env` variables** (`get_env_variable`), not in the source, and the password in a secret. The sample uses literals only to stay short.
 
-`send_sms(to: Union[str, List[str]], message: str, provider_config: Dict = None, **kwargs) -> Dict` always raises:
+What happens:
 
-```text
-NotImplementedError: send_sms is not yet implemented. SMS connector support will be added in a future release.
+1. Inputs are checked.
+2. `to`, `cc` and `bcc` are merged without repeats, and the gate is asked about all of them (`POST /api/v3/notification-gate/evaluate`, which needs **`setting.view`** for the run identity; there is no way around that check in a script).
+3. The gate's `action` decides:
+   - `block`, **or no `action` key at all** (an empty answer included): a `notification_blocked` event is logged and `NotificationBlockedError` is raised. Nothing is sent.
+   - `restrict`: `subject_prefix` goes before the subject; `body_prefix_text` before `body`, `body_prefix_html` before `html`; the mail goes only to `delivered_addresses`, all as `To`; `cc` and `bcc` are dropped; a `notification_gate_evaluated` event is logged.
+   - anything else: sent as given; no event.
+4. The SDK connects to your SMTP server directly from the script's process, logs in, sends and quits. **There is no SMTP timeout**: a server that never answers holds the script until its time limit. Whether the process can reach outside hosts at all isn't documented (gap).
+
+The event call needs the admin-log create permission; if it fails, the failure is ignored.
+
+Returns `{"sent": True, "recipients": [...], "gate": {"action", "mode", "environmentLabel", "deliveredAddresses", "droppedRecipients", "reroutedRecipients", "message"}}` (camelCase keys here, unlike the gate's own answer).
+
+**`sent: True` doesn't mean everyone got the e-mail.** When the gate restricts, the people in `gate['droppedRecipients']` get nothing and no error is raised: print that list. When the mail server refuses some addresses and accepts others, there is no error either, and `recipients` still lists all of them; only when it refuses every address does an error (`SMTPRecipientsRefused`) reach the script.
+
+| Exception | When |
+|---|---|
+| `ValueError: to is required` | `to` empty |
+| `ValueError: subject is required` | `subject` empty or not a string |
+| `ValueError: smtp_config is required` | missing or empty |
+| `ValueError: smtp_config must include host, user, and pass` | one of them missing or empty |
+| `ValueError: at least one recipient (to) is required` | `to` holds only commas or blanks |
+| `requests.exceptions.HTTPError: Failed to make API request: API error (403): You do not have the setting.view permission.` | the gate call was refused; nothing sent |
+| `NotificationBlockedError` | the gate blocked the message |
+| `smtplib` and socket errors | login, TLS, connection or delivery failed; raised unchanged. A script can't import `smtplib`, so catch them with `except Exception as err` and print `type(err).__name__` with the text |
+
+```python
+import json
+from pivotly import send_email, get_privileged_secret, NotificationBlockedError
+
+smtp_pass = get_privileged_secret('smtp-password')
+
+try:
+    result = send_email(
+        api,
+        to=['ops@example.com'],
+        subject='Nightly sync finished',
+        body='All 42 records were loaded.',
+        smtp_config={'host': 'smtp.example.com', 'port': 587,
+                     'user': 'robot@example.com', 'pass': smtp_pass.get_raw()},
+    )
+    print(json.dumps({'sent': result['sent'], 'gate': result['gate']['action'],
+                      'dropped': result['gate']['droppedRecipients']}))
+except NotificationBlockedError as e:
+    print(json.dumps({'sent': False, 'blocked': str(e)}))
 ```
 
-Instead call your SMS provider's REST API with `HttpConnector` (see `connectors.md`), with the provider's key from `get_privileged_secret`, after `apply_gate` with channel `phone`.
+The script imports `send_email` from `pivotly`; it must not import `smtplib` (blocked).
+
+## `NotificationBlockedError`
+
+`from pivotly import NotificationBlockedError`. `NotificationBlockedError(message, gate_result)`: `str(e)` is the gate's `message` (or `Notification blocked by gate`), and `e.gate_result` is the whole gate answer. Catch it when a blocked message is an expected outcome, and report it on stdout.
+
+## `send_sms`: doesn't work
+
+`send_sms(to, message, provider_config=None, **kwargs)` always raises `NotImplementedError: send_sms is not yet implemented. SMS connector support will be added in a future release.` and makes no call. To send a text message, use `TwilioConnector` (`references/connectors-catalog.md`), gated with `apply_gate`.
+
+## `apply_gate`
+
+```text
+apply_gate(evaluate, log_event, channel, to, cc, bcc, subject, body, html) -> tuple
+```
+
+Applies the gate's decision to a message you send some other way. It sends nothing itself.
+
+- `evaluate` is called as `evaluate(channel=..., recipients=[...])` and must return the gate result: pass `api.notification_gate_evaluate` (needs `setting.view`).
+- `log_event` is called with the gate result before the decision is applied; any exception it raises is ignored. Build an event from the result, as in the sample. **Don't pass `api.app_event_log` itself:** the gate result isn't a valid event, so nothing is logged and nothing is raised.
+- `channel` is `email`, `phone` or `webhook`.
+- **`to`, `cc` and `bcc` must be lists** (a string would be split into single characters). Pass `[]` for none.
+- `subject`, `body`, `html` are strings or `None`; they're prefixed when the gate restricts. A `None` subject becomes the text `<prefix> None`, so pass `''` when you have none.
+- Returns `(subject, body, html, to_list, cc_list, bcc_list, assessment)`. `block` or no `action` raises `NotificationBlockedError`; `restrict` prefixes, keeps only `delivered_addresses` in `to` and empties `cc` and `bcc`. An error from `evaluate` passes through: send nothing.
+- **Send the returned values, never your own.** Otherwise a restricted message reaches people whom the gate removed.
+
+```python
+from pivotly import apply_gate, NotificationBlockedError
+from connectors import TwilioConnector
+
+sms = TwilioConnector.from_connection('twilio-alerts')
+
+def log_gate(assessment):
+    api.app_event_log({'eventType': 'notification_gate_evaluated', 'eventCategory': 'notification',
+                       'severity': 'info', 'sourceService': 'pump-alerts',
+                       'message': f"gate: {assessment.get('action')}"})
+
+try:
+    subject, body, html, to, cc, bcc, gate = apply_gate(
+        api.notification_gate_evaluate, log_gate, 'phone',
+        ['+15550100'], [], [], '', 'Pump 3 is down', None)
+except NotificationBlockedError as e:
+    print(f'Blocked: {e}')
+else:
+    for number in to:
+        sms.send_message(to=number, body=body, from_='+15550199')
+    print(f"Sent to {len(to)} number(s), dropped: {gate.get('dropped_recipients')}")
+finally:
+    sms.close()
+```
+
+`TwilioConnector.from_connection` is called first, before the gate call, because its connection token lasts 60 seconds. Without a Twilio connection, use the constructor `TwilioConnector(account_sid, api_key_sid, api_secret, ...)` with values from `get_privileged_secret(...).get_raw()` (`references/connectors-catalog.md`).
+
+## `notification_gate_evaluate`
+
+```text
+api.notification_gate_evaluate(channel, recipients) -> dict
+```
+
+- `POST /api/v3/notification-gate/evaluate`; permission `setting.view`.
+- `channel`: `email`, `phone` or `webhook`; `recipients`: a non-empty list.
+- Returns the envelope's **`data` only** (`{}` when none), not the whole envelope. Its keys are listed at the top of this file.
+- **It only answers; the script has to obey.** Treat an error, `{}` or a missing `action` as `block`, and don't send. `apply_gate` does that for you, so prefer it.
+- Raises `ValueError: channel is required`, `ValueError: recipients must be a non-empty list`, and the common errors.
+
+## `app_event_log` (writes)
+
+```text
+api.app_event_log(event) -> None
+```
+
+- `POST /api/v3/app-events` with `event` as the body. Permission: the admin-log create permission.
+- Body: `eventType`, `eventCategory`, `severity` (`info`, `warn`, `error` or `critical`), `sourceService`, `message` (all required, non-empty strings); optional `eventData` (dict), `sourceItemId`, `sourceJobId` (UUIDs). **Leave out an optional key that you have no value for:** the backend refuses `None` there, and the whole event is lost without an exception.
+- **Returns `None` and never raises**: every failure, a refused or invalid request included, is swallowed. A failed request still prints `API request failed: <error>` to stderr (dropped on success). So don't rely on it to tell you whether the event was written.
+
+```python
+api.app_event_log({'eventType': 'sync_done', 'eventCategory': 'integration',
+                   'severity': 'info', 'sourceService': 'nightly-sync',
+                   'message': 'Loaded 42 records'})
+```

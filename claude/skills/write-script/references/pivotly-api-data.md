@@ -1,293 +1,407 @@
-# PivotlyAPI: domain data, data views, reports, transactions, files
+# Pivotly API: core data, data views, files and attachments (doc §6.2, §6.5)
 
-The `PivotlyAPI` methods that read and write domain records, run data views and reports, read transactions, and read and save files and attachments. Read it when a script works with Pivotly data or must keep a file. Every method needs a client built as in `pivotly-api-auth.md`, and its errors follow the conventions there (§6.2, §6.4, §6.8, §6.9).
+Read this when a script reads or writes domain records, hands changes to another system, runs a data view or database view, or reads, saves or downloads Pivotly files and record attachments. Every method is called on `api` (or a `PivotlyAPI()`), acts as the run identity, and returns the envelope (result in `['data']`) unless its entry says otherwise. Common errors, retries, timeouts and the answers whose keys you must print first ("Never guess a key") are in `references/pivotly-api-auth.md`. Methods marked **writes** are side effects to list before any save, test or run.
 
-[writes] marks a method that writes or starts work, and [writes, permanent] one whose effect cannot be undone; list it in the side-effect list before any save, `test_run` or `run`.
+## Core data
 
-## Domain data
+### `data_write` (writes)
 
-### [writes] `data_write`
-
-```python
-result = api.data_write(
-    domain="customer", system="crm", operation="upsert", latency="synchronous",
-    source_record_ref="CRM-1001", data={"name": "Acme", "email": "ops@acme.example.com"},
-)
+```text
+api.data_write(domain, system, operation, latency, source_record_ref, data, **kwargs) -> dict
 ```
 
-**Signature:** `data_write(domain: str, system: str, operation: str, latency: str, source_record_ref: str, data: Dict, **kwargs) -> Dict`. Sends `POST /api/v3/core-data-write` with `{"parameters": {"domain", "system", "operation", "latency", "source_record_ref", ...kwargs}, "data": <data>}`; keyword arguments whose value is `None` are not sent. No route permission: Core checks the identity (open question).
+`POST /api/v3/core-data-write`. Permission: decided by Core.
 
-| Arg | Type | Req. | Notes |
-|---|---|---|---|
-| `domain` | `str` | yes | Domain slug. |
-| `system` | `str` | yes | System slug. |
-| `operation` | `str` | yes | `insert`, `update`, `delete`, `upsert`, `merge`, `link`, `bundle_header`, `no_op`, `undelete`, `purge`. Only non-empty is checked by the backend. |
-| `latency` | `str` | yes | `synchronous`, `asynchronous`, `batch`, `staged`, `seeded`. |
-| `source_record_ref` | `str` | yes | Your system's id for the record. |
-| `data` | `dict` or `list` | yes | The record's fields. A non-empty list of objects sends a bundle. |
-| `**kwargs` | | no | Extra `parameters` keys: `tenant_id`, `app_slug`, `core_record_id` (UUID), `hard_delete`, `version_token`, `require_fww_lock`, `force_fww_override`, `source_change_ref`, `force_source_change`, `parent_tx_id` (UUID), `bundle_id` (UUID), `bundle_seq` (int), `group_id` (UUID), `direct_write`, `enforce_not_null`, `enforce_unique`, `suppress_events`, `return_record`. Others are dropped. |
+| Arg | Notes |
+|---|---|
+| `domain`, `system` | slugs |
+| `operation` | `insert`, `update`, `upsert`, `delete`, `purge`, `undelete` (needs `core_record_id`) or `link` (needs `core_record_id` and `source_record_ref`; only connects the two). `delete` with `hard_delete=True` is a `purge` |
+| `latency` | `synchronous` writes now (201). `asynchronous` and `batch` queue the write, `staged` parks it, `seeded` only logs it and writes no data (all 202). Anything else, such as `sync`, fails with a 500 whose text is lost. Use `synchronous` unless the user wants a queued write |
+| `source_record_ref` | your key for the record in `system`. Must be text: `None` answers 400. `''` and `'0'` mean "no key" |
+| `data` | a dict (one write), or a non-empty list (a bundle, below). Case in the keys doesn't matter |
+| `**kwargs` | `tenant_id`, `app_slug`, `core_record_id` (UUID), `hard_delete`, `version_token`, `require_fww_lock`, `force_fww_override`, `source_change_ref`, `force_source_change`, `parent_tx_id` (UUID), `bundle_id` (UUID), `bundle_seq`, `group_id` (UUID), `direct_write`, `enforce_not_null`, `enforce_unique`, `suppress_events`, `return_record`. Others are dropped, and so is any whose value is `None` |
 
-Returns the envelope with Core's result in `data`: status 201 when `latency` is `synchronous`, else 202. With `operation="delete"` and a `core_record_id`, the backend first soft-deletes the record's attachments (and each attached file no other record uses).
-
-Errors: 400 `Schema validation` with `details` (`Domain is required`, `Batch must contain at least one item`); Core's answers such as 404 `Target record not found for update or delete`, 409 `Record already exists for the unique value`, 409 `First-write-wins lock could not be acquired`.
-
-### [writes] `insert`, `update`, `delete`, `upsert`
+`data` must hold JSON values: convert dates and decimals first (`references/pivotly-api-auth.md`, Transport).
 
 ```python
-api.insert(domain="customer", system="crm", latency="synchronous",
-           source_record_ref="CRM-1002", data={"name": "Globex"})
+result = api.data_write('customer', 'crm', 'upsert', 'synchronous', 'C-1001', {'name': 'Acme'})
+message = result.get('message') or ''
+if result['meta'].get('skipped'):
+    print('Nothing written:', message)
+elif 'first write wins' in message:
+    print('Some values were left out:', message)
 ```
 
-`insert(domain: str, system: str, latency: str, source_record_ref: str, data: Dict, **kwargs) -> Dict`; `update`, `delete` and `upsert` take the same arguments. Each calls `data_write` with `operation` set to its name. Prefer `upsert` in scripts that may run twice.
+**How Core finds the record.** It uses the first of these that applies:
 
-### [writes, permanent] `core_hard_delete` (permanent)
+1. `core_record_id`, when given;
+2. `source_record_ref`, but **only when the domain has `xref_enabled` and `system` isn't `core`**;
+3. the domain's unique attributes in `data` (text ignores case).
+
+When nothing matches, `upsert` inserts; `update`, `delete` and `purge` answer 404 `Target record not found for update or delete`. So on a domain without `xref_enabled`, or with the system `core`, repeating an `upsert` whose `data` holds no unique attribute adds **another** record. Ask the user about this before you call an upsert safe to repeat.
+
+**What comes back:**
+
+- `synchronous`: `data` holds the written columns plus `id` and `core_record_id`. `meta` holds `tx_id`, `core_record_id`, `transaction_type_performed`, `resolved_via`, `skipped`, `version_changed`, `version`, `version_token`, `records_processed` and more.
+- `synchronous` with `return_record=True` (single writes only): `data` is `{'record': <as domain_read gives it>, 'read_view': <dict or None>}`. When the run identity can't read the record, or it is deleted now, both are `None` and `meta['return_record_unreadable']` is `True`. If the read fails, `data` stays as above and `meta['return_record_failed']` is `True`. A bundle, any other `latency`, and some skipped writes ignore `return_record`.
+- Any other `latency`: `data` is `{}` and `meta['tx_id']` names the transaction. **The 202 only means the write was accepted; it can still be refused.** Check `api.transaction_get(tx_id)` (`references/pivotly-api-platform.md`).
+
+**A success can mean nothing was written.** Then `meta['skipped']` is `True` and `message` says why:
+
+- `No inputs were provided that match the domain schema`: no key of `data` is an attribute of the domain;
+- `skipping because no writeable columns were being set`: the record already holds every value, or the run identity may not write those columns;
+- `source_change_ref already processed (stored: <ref>, inbound: <ref>)`;
+- `No operation: already deleted`. On a domain with `xref_enabled`, a second delete answers 409 instead, unless `system` is `core`.
+
+**Values can be left out of a write that succeeds:**
+
+- Keys the domain doesn't have, and columns the run identity may not write, are dropped without an error.
+- An empty text (`''`) is stored as null. In an insert, a required attribute with `''` counts as missing.
+- A first-write-wins attribute (conflict rule `fww`, on a domain with `track_versions`) is changed by an `update` or `upsert` only when you pass the record's current `version_token` from `domain_read`; or, on a domain with `xref_enabled`, when `system` (not `core`) wrote the newest version or confirmed it with `set_egress_record_status`; or when `system` is `core` and you pass `force_fww_override=True`. Otherwise the other values are written, and `message` ends with `first write wins columns dropped from update: <names>`. With `require_fww_lock=True` nothing is written: 409 `First-write-wins lock could not be acquired`.
+
+**Bundles.** A list `data` is one unit of at most 1000 elements: one refused element undoes all. The 400 then says only `... err_msg: BUNDLE_FAILED. ...`, not which element; write them one by one to find out. The answer has no result per element, so a skipped one doesn't show. A plain dict element uses the call's own `source_record_ref`, so several plain elements all name the **same** record. Give each element its own key:
 
 ```python
-api.core_hard_delete(domain="customer", system="crm", latency="synchronous",
-                     source_record_ref="CRM-1002")
+api.data_write('customer', 'crm', 'upsert', 'synchronous', '', [
+    {'_parameters': {'source_record_ref': 'C-1001'}, '_data': {'name': 'Acme'}},
+    {'_parameters': {'source_record_ref': 'C-1002'}, '_data': {'name': 'Bolt'}},
+])
 ```
 
-`core_hard_delete(domain: str, system: str, latency: str, source_record_ref: str, **kwargs) -> Dict` calls `data_write` with `operation="purge"` and `data={}`. Core decides whether the identity may purge. Call it out as irreversible in the side-effect list.
+**Related records in the same call.** The key `_expands` in `data` is a dict of related domain slug to a **list** of records (anything but a list is ignored without an error). With a published relationship that points to the main domain, Core fills in the link. Related records use the call's own parameters too, so give each its own key, and don't pass `core_record_id` in such a call:
+
+```python
+api.data_write('order', 'crm', 'upsert', 'synchronous', 'SO-1', {
+    'status': 'open',
+    '_expands': {'order_line': [
+        {'_parameters': {'source_record_ref': 'SO-1-1'}, '_data': {'sku': 'A-1', 'quantity': 2}},
+        {'_parameters': {'source_record_ref': 'SO-1-2'}, '_data': {'sku': 'B-7', 'quantity': 1}},
+    ]},
+})
+```
+
+- One refused related record undoes everything (400 `... err_msg: COMPOUND_FAILED. ...`, without saying which). But when the **main** record is refused, the related records can still have been written, with an empty or broken link. To avoid that, write the main record in its own call first.
+- The answer is about the main record only: `meta['skipped']` can be `True` although related records were written.
+
+**Errors to expect:**
+
+| Text | Cause |
+|---|---|
+| 400 `Schema validation` with details | a parameter of the wrong shape |
+| 400 `NOT_NULL: <attribute> is required` | an insert without a required attribute |
+| 400 `... err_code: <code>. err_msg: <text>. err_detail: <detail>` | Core refused the write; read `err_msg`: `CONFIG_NOT_FOUND: domain` (not published), `TENANT_REQUIRED` (pass `tenant_id`), `AMBIGUOUS_UNIQUE_TARGET` (unique attributes point to different records) |
+| 403 `You don't have permission to add records to <domain>` (or `change records in`, `delete records from`, ...) | a permission to grant |
+| 403 `... err_msg: ROW_SCOPE_DENIED. err_detail: <operation>:<before or after>` | the run identity's row rules don't cover the record as stored (`before`) or as it would become (`after`); nothing is written |
+| 403 `event suppression requested but not authorized (suppress_events_access)` | `suppress_events=True` without that right; nothing is written |
+| 409 `Record already exists for the unique value` | a duplicate |
+| `... too many 500 error responses` | often a rule set that blocks the write. To read its message, send the write once with latency `asynchronous` and look at its transaction |
+
+### `insert`, `update`, `delete`, `upsert` (writes)
+
+```text
+api.insert(domain, system, latency, source_record_ref, data, **kwargs) -> dict
+api.update(domain, system, latency, source_record_ref, data, **kwargs) -> dict
+api.delete(domain, system, latency, source_record_ref, data, **kwargs) -> dict
+api.upsert(domain, system, latency, source_record_ref, data, **kwargs) -> dict
+```
+
+Each is `data_write` with `operation` set to its own name; everything above applies, skipped writes included.
+
+```python
+api.upsert('customer', 'crm', 'synchronous', 'C-1001', {'name': 'Acme Ltd'})
+```
+
+- `delete` still needs `data`. `{}` is enough with `core_record_id`, or when the domain has `xref_enabled` and `system` isn't `core`. Otherwise put the domain's unique attributes in it, or Core finds no record.
+- A deleted record stays in the domain as deleted; `undelete` brings it back.
+- **A delete also removes the record's attachments,** and every file that no other record uses. `undelete` doesn't bring those back. `meta['attachment_cleanup']` holds the counts. Say this in the side-effect list.
+
+### `core_hard_delete` (writes, permanent)
+
+```text
+api.core_hard_delete(domain, system, latency, source_record_ref, **kwargs) -> dict
+```
+
+`data_write` with `operation='purge'` and `data={}`. It removes the record for good, with its links to other systems, its attachments, and the files no other record uses. `undelete` can't bring it back. Call it out in the confirmation.
+
+- Core can find the record only by `core_record_id`, or by `source_record_ref` when the domain has `xref_enabled` and `system` isn't `core`. Otherwise 404 `Target record not found for update or delete`.
+- Without the right to delete permanently: 403 `You don't have permission to permanently delete records from <domain>`.
+
+```python
+api.core_hard_delete('customer', 'crm', 'synchronous', 'C-1001')
+```
 
 ### `domain_read`
 
-```python
-result = api.domain_read(domain="customer", system="crm", limit=100, sort_col="name")
-rows = result.get("data") or []
-total = (result.get("pagination") or {}).get("total_records")
+```text
+api.domain_read(domain, system, tenant_id=None, filters=None, select_cols=None, sort_col=None,
+                sort_dir='asc', limit=25, offset=0, record_status=1, **kwargs) -> dict
 ```
 
-**Signature:** `domain_read(domain: str, system: str, tenant_id: Optional[str] = None, filters: Optional[Dict] = None, select_cols: Optional[list] = None, sort_col: Optional[str] = None, sort_dir: str = "asc", limit: int = 25, offset: int = 0, record_status: int = 1, **kwargs) -> Dict`. Sends `POST /api/v3/core-data-read`. No route permission: Core decides what the identity may read.
+`POST /api/v3/core-data-read`. Permission: decided by Core for the run identity.
 
-| Arg | Default | Notes |
-|---|---|---|
-| `domain`, `system` | | Slugs. Required. |
-| `tenant_id` | `None` | Sent only when given. |
-| `filters` | `{}` | Passed to Core as is. Its grammar is Core's and not documented here: filter in Python when unsure. |
-| `select_cols` | `[]` | Columns to return; empty means all. |
-| `sort_col` | backend `id` | Sent only when given. |
-| `sort_dir` | `"asc"` | `asc` or `desc`. |
-| `limit`, `offset` | `25`, `0` | Not negative. Page with them. |
-| `record_status` | `1` | Dropped by the read route. Use `include_deleted_records` or `read_from`. |
+- **`limit` is the size of one page, 25 by default.** It has no maximum, and `hard_cap` doesn't limit it. One call is one page: anything past it is left out with no error.
+- `sort_col` is one column (default `id`); `sort_dir` is `asc` or `desc`. `select_cols` empty means all columns the run identity may read. A multi-tenant domain needs `tenant_id`.
+- **`record_status` is dropped by the backend.** Use `include_deleted_records=True`.
+- Other keyword arguments it accepts: `app_slug`, `read_view`, `read_view_join` (`left`, `inner`), `expands`, `max_expand_items`, `max_depth`, `count_mode` (`none`, `estimate`, `exact`, `auto`), `read_from` (`current`, `archive`), `include_deleted_records`, `hard_cap`, `force_meta`, `require_order`. SDK defaults: `expands=[]`, `max_expand_items=0`, `max_depth=1`, `count_mode='auto'`, `read_from='current'`, `include_deleted_records=False`, `hard_cap=10000`, `force_meta=True`, `require_order=False`.
+- Returns: `data` is the list of rows; `meta` holds `has_more`, `total_records`, `count_mode`, `page` (starts at 1), `page_size` and `message`. **`total_records` can be an estimate** above about 1000 records; pass `count_mode='exact'` when the number matters.
 
-Keyword parameters (SDK default → backend accepts): `expands` (`[]` → list of domain slugs or objects), `max_expand_items` (`0` → non-negative int, backend default 8), `max_depth` (`1` → backend default 2), `count_mode` (`"auto"` → `none`, `estimate`, `exact`, `auto`), `read_from` (`"current"` → `current`, `archive`), `include_deleted_records` (`False`), `hard_cap` (`10000`), `force_meta` (`True`), `require_order` (`False`), `app_slug` (not sent). Pass `max_expand_items` whenever you use `expands`. Other keys are dropped.
+**Filters** are `{attribute: value}`; a record must match every entry. Names and text ignore case.
 
-Returns the envelope: `data` is Core's rows; `pagination` is `{page, page_size, total_records}` when Core returns counts. Errors: 400 for a bad `sort_dir`, negative `limit`/`offset`, a wrong type; Core's answers (for example 403 for a data-access refusal).
+| Value | Matches |
+|---|---|
+| text, a number or a bool | that value. Text with `*` or `?` is a pattern: `'Ac*'` finds `Acme` |
+| `None` | an empty (null) attribute |
+| a list | any value in it. Never send an empty list: the read fails with a 500 |
+| a dict of operators | every operator in it: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `between` (`[low, high]`, both ends count), `like` (`*` and `?`), `not_in` (a list), `is_null` / `is_not_null` (`True`), `contains` (JSON and list attributes only), `contained_by` (JSON only) |
 
-Paging loop:
+- **An unknown operator is ignored, so the read comes back unfiltered.** There is no `in`: write `{'status': ['open', 'new']}`, not `{'status': {'in': [...]}}`. `contains` on a text attribute is ignored too; use `like`.
+- `neq` and `not_in` leave out records where the attribute is empty.
+- Deleted records are left out, unless you pass `include_deleted_records=True` or filter on `is_deleted` or `deleted_at`.
 
 ```python
-rows, offset, page_size = [], 0, 500
+page = api.domain_read('customer', 'crm', limit=100,
+                       filters={'status': ['active', 'new'], 'amount': {'gte': 100}})
+rows = page['data']
+```
+
+**Every record, page by page.** Sort on `id`, raise `offset` by the page size, and stop on `meta['has_more']`:
+
+```python
+offset, size = 0, 500
 while True:
-    batch = api.domain_read(domain="order", system="erp", sort_col="order_no",
-                            limit=page_size, offset=offset).get("data") or []
-    rows.extend(batch)
-    if len(batch) < page_size:
+    page = api.domain_read('customer', 'crm', sort_col='id', limit=size, offset=offset)
+    for row in page['data']:
+        print(row['id'])
+    if not page['meta']['has_more']:
         break
-    offset += page_size
+    offset += size
 ```
 
-### [writes] `domain_publish`
+Sorting on a column with equal values can make pages repeat or miss records. When records can be deleted while you read, leave `offset` out and send `filters={'id': {'gt': <the last id>}}` for the next page. If you stop early on purpose, print that more records exist.
+
+**Related records (`expands`).** Each entry adds a key with the related records to every row.
+
+- The SDK's defaults switch it off: any entry fails with 400 `Too many expansions (max 0)`, and `max_depth=1` adds nothing. Pass both `max_expand_items` (at least the number of entries) and `max_depth=2`.
+- **One entry brings back at most 50 related records for the whole page, not per row.** The rest are left out with no error, and no argument raises the number. So use it only when each row has one related record (an order's customer), with `limit` 50 or less.
+- Keep the attribute that links the two domains in `select_cols` and in the entry's `select`, or the key comes back empty.
+- An entry is a domain name, or a dict with `alias` (required; the key in the row), `domain`, and optionally `select`, `order` (`{'by': ..., 'dir': ...}`), `cardinality` (`one` or `many`) and `join` (`{'on': {'target_col': ..., 'base_col': ...}}`). Without `join` the domains need a published relationship, else 400 `Expansion '<name>': no published relationship found and no join condition specified.`
+- When the run identity may not read the related domain, the key holds `[]` or `None`, with no error.
 
 ```python
-result = api.domain_publish("customer")["data"]
-print(result["statuses"]["publish"], result["has_warnings"])
+page = api.domain_read('order', 'crm', limit=50,
+                       expands=['customer'], max_expand_items=1, max_depth=2)
 ```
 
-`domain_publish(slug: str) -> Dict` sends `POST /api/v3/domain-publish/{slug}`. Permission `domain:publish`. Returns `data` `{response, pub_id, slug, statuses: {publish, prune, archive}, step_responses, has_warnings}`. Errors: 403 `Unknown error`; 409 with `details.error_detail` `VERSION_BACKFILL_REQUIRED`; 500 with `VERSION_BACKFILL_FAILED`; other Core answers. It makes a domain live: treat it as a stage change and flag it.
+For many related records per row, read the related domain itself with the ids of the page:
 
-## Data views
+```python
+page = api.domain_read('customer', 'crm', limit=100)
+ids = [row['id'] for row in page['data']]
+
+contacts, offset = [], 0
+while ids:
+    part = api.domain_read('contact', 'crm', filters={'customer_id': ids},
+                           limit=500, offset=offset)
+    contacts.extend(part['data'])
+    if not part['meta']['has_more']:
+        break
+    offset += 500
+print(len(contacts), 'contacts of', len(ids), 'customers')
+```
+
+**Errors to expect:** 400 `READ_ACCESS_DENIED` (no read access to the domain; a 400, not a 403); 400 `READ_COL_NOT_AUTHORIZED: filters reference unreadable column "<column>" on domain "<domain>"` (unknown or unreadable attribute; the same check covers `select_cols` and `sort_col`); 400 `TENANT_REQUIRED`; 400 with the database's own text (a filter value of the wrong type); 403 `domain disabled`. A domain that doesn't exist or isn't published fails with a 500, so the text is lost.
+
+### `domain_egress` (writes)
+
+```text
+api.domain_egress(domain, system, tenant_id=None, filters=None, select_cols=None, sort_col=None,
+                  sort_dir='asc', limit=25, offset=0, record_status=1, **kwargs) -> dict
+```
+
+`POST /api/v3/core-data-egress`. Permission: decided by Core. Use it **only** to hand changes to another system; `system` is the one that receives them (`core` is refused: 400 `EGRESS_CORE_BLOCKED`). To look at data, use `domain_read`.
+
+**Every call writes.** It stores a batch and one egress record for every record it reads, and it can move the stored cursor of that domain and system:
+
+| `sync_mode` | Starts | Moves the cursor |
+|---|---|---|
+| `incremental` (the SDK's default) | after the stored cursor | yes, to the last change it read |
+| `resume` | after `resume_after_tx` (a UUID; without it 400 `EGRESS_MISSING_WATERMARK`) | yes, to the last change it read |
+| `full` | at the first record, every time | no |
+
+- An exploratory `incremental` or `resume` call makes the next real sync skip those changes. `full` leaves the cursor alone but still stores each record's version, so a later `change_detection='version'` call leaves those versions out. To go on after a first `full` batch, send `sync_mode='resume'` with `resume_after_tx=meta['ending_tx_id']` and the same `change_detection`; that moves the cursor.
+- **The cursor moves before the script has used the records.** To be able to read a batch again, take the cursor with `get_egress_cursor` before the call, then send `sync_mode='resume'`, `resume_after_tx=<that cursor>`, `change_detection='none'` and `skip_self_updates=False`.
+- There is one cursor per domain and system. A call with `filters` moves it past the changes the filter left out.
+- **Deletions aren't sent by default,** and the cursor still moves past them, so the other system keeps records that are gone here. Pass `include_deleted_records=True` from the first call on and look at `is_deleted` in every record. A deleted record can arrive that was never sent before. With `change_detection='hash'` the deletion of a record sent before is left out even then, and a record deleted for good is never sent. To find missed deletions: `domain_read` with `filters={'is_deleted': True}`.
+- **A retry gives the next batch:** after a timeout the SDK calls again, and the script never sees the first batch. The method takes no `timeout`, so call it on `PivotlyAPI(timeout=120)`.
+
+Other arguments: `limit` is the batch size (`batch_size_req` wins). `change_detection` is `version`, `hash` or `none` (default `none` for `full`, else `version`). `skip_self_updates` leaves out records only `system` itself changed (default `False` for `full`, else `True`). `hard_cap` is the most records one call reads (default 1100). `update_egress_record_status=True` marks every sent record `success` at once. `sort_col`, `sort_dir`, `offset`, `record_status` and `expands` have no effect.
+
+`meta` holds `egress_count`, `egress_skipped_count`, `starting_tx_id`, `ending_tx_id`, `batch_id`, `batch_size_req`, `sync_mode`, `change_detection` and `hard_cap_reached`. One call is one batch, and `data` can be empty while more changes wait. Call again until `data` is empty **and** `hard_cap_reached` is `False`:
+
+```python
+from pivotly import PivotlyAPI
+
+client = PivotlyAPI(timeout=120)
+while True:
+    batch = client.domain_egress('customer', 'erp', limit=200, include_deleted_records=True)
+    for record in batch['data']:
+        if record['is_deleted']:
+            print('delete', record['id'])
+        else:
+            print('send', record['id'])
+    if not batch['data'] and not batch['meta']['hard_cap_reached']:
+        break
+```
+
+Cursors, batches and record status: `references/pivotly-api-integration.md`.
 
 ### `view_query`
 
-```python
-rows = api.view_query("dvw-open-orders").get("data") or []
+```text
+api.view_query(view_name) -> dict
 ```
 
-`view_query(view_name: str) -> Dict` sends `GET /api/v3/views/{view_name}` (no parameters; authentication only). `view_name` may hold letters, digits, `_` and `-`. If a data view with this slug is published as a function, the backend calls its latest published function with no arguments; otherwise it reads the database view of that name in the `usdf` schema. Every row, no paging. Errors: 400 `View name must contain only alphanumeric characters, underscores, and dashes`; 404 `View or function '<view_name>' not found`; 500 `Failed to query view`.
+- `GET /api/v3/views/{view_name}`. Letters, digits, `_` and `-` only, else 400 `View name must contain only alphanumeric characters, underscores, and dashes`. No route-level permission.
+- With the slug of a published data view, it runs that view with no arguments (Core decides access). Otherwise it reads the database view of that name; none gives 404 `View or function '<view_name>' not found`.
+- `data` is **all** rows, with no page and no count; the columns are the view's own, so print one row in a test run first. A database view comes back whole, whatever its size.
+
+```python
+rows = api.view_query('vw_open_orders')['data']
+```
 
 ### `data_view_execute`
 
-```python
-rows = api.data_view_execute(
-    "dvw-open-orders",
-    parameters={"p_status": "open", "p_since": "2026-01-01"},
-)["data"]
+```text
+api.data_view_execute(slug, parameters=None) -> dict
 ```
 
-`data_view_execute(slug: str, parameters: Optional[Dict] = None) -> Dict` sends `POST /api/v3/data-views/{slug}/execute` with `{"parameters": parameters or {}}`. Permission `data_view:execute`. Each parameter name must match `^[a-z][a-z0-9_]*$`; values keep their JSON types. The backend calls the latest `complete` function publication with the parameters as named arguments. Returns status 200, message `Data view executed`, `data` = list of rows keyed by the view's columns.
-
-Errors: 400 `Invalid parameter name: "<name>"`, or a non-object `parameters`; 403 `Unknown error`; 404 `No published function data view found for slug "<slug>". Publish the data view first.`; 500 `Failed to execute data view "<slug>"` (for example a parameter the function does not have), seen as `Max retries exceeded`.
-
-## Reports
-
-### [writes] `report_execute`
+- `POST /api/v3/data-views/{slug}/execute`. Permission: decided by Core.
+- `slug` is exactly as stored. New data views start with `dvw_`; older ones can start with `dvw-`. Ask for it; don't convert one into the other.
+- It returns **every row** in `data`; `meta` is empty. The columns are the view's own: print one row in a test run first.
+- **A parameter the view doesn't declare is ignored without an error,** so a misspelled name gives rows nobody asked for. A view published as a plain view ignores all parameters. A missing required parameter, or a value of the wrong type, fails with a 500.
+- Errors: 400 `Data view "<slug>" returns more than <n> rows, ...` (100,000 by default); 403 `user lacks read_access on data_set "<slug>"` or `user has no readable output columns on data_set "<slug>"`; 404 `No published data view found for slug "<slug>". Publish the data view first.`
 
 ```python
-rendered = api.report_execute(
-    "rpt-sales-summary",
-    parameters={"year": 2026, "region": "NA"},
-    wait=True,
-    timeout=120,
-)["data"]
-html = rendered.get("htmlContent")
-file_url = rendered.get("downloadUrl")
+rows = api.data_view_execute('dvw_open_orders', {'p_status': 'open'})['data']
 ```
 
-**Signature:** `report_execute(slug: str, parameters: Optional[Dict] = None, data: Optional[Dict] = None, wait: bool = False, timeout: Optional[int] = None) -> Dict`. Sends `POST /api/v3/reports/{slug}/execute` (`?wait=true` when `wait`). Permission `report:execute`. Each run is recorded as a job.
-
-| Arg | Default | Notes |
-|---|---|---|
-| `slug` | | The published report's slug. |
-| `parameters` | `None` | Checked against the published parameter list. |
-| `data` | `None` | Extra data for the report's data context. |
-| `wait` | `False` | `True`: run now and return the output. `False`: start and return at once (202). |
-| `timeout` | client's (30 s) | Per-attempt seconds for this call. With `wait=True`, make it longer than the report takes. |
-
-- Supported type/format pairs: `interactive` with `interactive` or `pdf`; `html` with `html` or `pdf`; `dataset` with `csv` or `xlsx`.
-- `wait=True` returns status 200, message `Report executed successfully`; `data` has `jobId`, `slug`, `outputFormat`, `sources`, `warnings` (when any), and the output: `resolvedSections` + `resultInBlob: false` (interactive; over `REPORT_MAX_INTERACTIVE_PAYLOAD_MB`, default 25 gzipped: `resultInBlob: true`, `fileKey`, `downloadUrl`), `htmlContent` (html), or `fileKey` + `downloadUrl` (a file). `downloadUrl` is absolute; fetch it with `download_file`.
-- `wait=False` returns 202, message `Report execution accepted`, `data` `{"executionId": "<uuid>", "statusUrl": "<path>"}`.
-- With `wait=True`, if the connection closes first (a client timeout) the backend cancels the run, and then the SDK retries it. A 500 (data source, render or storage failure) is retried too, so the report can run up to 4 times. Choose `timeout` with room to spare, or use `wait=False` and poll.
-
-Errors: 400 `Unsupported render combination: reportType="<type>" + outputFormat="<format>"`; 400 `Parameter validation failed` with `details` `{"parameterErrors": [...]}`; 403 `Unknown error`; 404 `Report has not been published`; 413 `Request body is too large` (over 55 MB).
-
-### `report_execution_status`
+To read one page, use `call`. The route takes `limit` (1–1000), `offset`, `count_mode` and `filters`; `offset` and `count_mode` need `limit`. Pages can repeat or miss rows unless the view sorts its own rows.
 
 ```python
-import time
+from pivotly import call
 
-started = api.report_execute("rpt-sales-summary", parameters={"year": 2026})
-execution_id = started["data"]["executionId"]
-status = {}
-for _ in range(15):
-    time.sleep(2)
-    status = api.report_execution_status("rpt-sales-summary", execution_id)["data"]
-    if status["status"] in ("complete", "failed", "cancelled"):
-        break
-if status.get("status") == "complete" and status.get("downloadUrl"):
-    pdf_bytes = api.download_file(status["downloadUrl"])
+page = call('/api/v3/data-views/dvw_open_orders/execute',
+            data={'parameters': {'p_status': 'open'}, 'limit': 500, 'offset': 0})
+print(len(page['data']), page['meta']['has_more'])
 ```
-
-`report_execution_status(slug: str, execution_id: str) -> Dict` sends `GET /api/v3/reports/{slug}/executions/{execution_id}/status`. Permission `report:execute`. `data`: `executionId`, `slug`, `status` (`pending`, `running`, `complete`, `failed`, `cancelled`), `outputFormat`, `createdAt`, `startedAt`, `completedAt`, `sources`, `error` (when failed), `downloadUrl` / `htmlContent` / `resolvedSections` / `resultInBlob` (once complete), `warnings`. Errors: 403 `Unknown error`; 404 `Execution not found`; 500 for a non-UUID `execution_id`. Keep the poll loop inside the job's time limit.
-
-### `download_file`
-
-```python
-pdf_bytes = api.download_file(status["downloadUrl"])
-```
-
-`download_file(url: str) -> bytes` sends `GET <url>` with the client's token, timeout and retries. `url` is an absolute Pivotly download URL: a report's `downloadUrl`, or `f"{api.api_url}/api/v3/files/{file_id}/download"`. For a report file it needs `folder:download` plus read access to the file's folder. The whole file is held in memory (1 GiB limit).
-
-Errors: `ValueError: url must be a non-empty string`; `requests.exceptions.HTTPError: Failed to download file: <detail>` (for example `404 Client Error: Not Found for url: <url>`, or `Max retries exceeded`; the backend's message is not shown; `.response` is `None`, read the cause). Backend: 404 `File not found`; 403 when the permission or folder access is missing.
-
-### Report methods that never work
-
-| Method | What happens | Use instead |
-|---|---|---|
-| `report_execution_result` | Always 410 `Execution result retrieval is deprecated. Use POST /:slug/execute?wait=true to receive the result inline.` | `report_execute(..., wait=True)`, or `report_execution_status` once `complete` |
-| `report_execution_cancel` | Always 410 `Cancellation via DELETE is deprecated. Close the HTTP connection on the sync /execute?wait=true call to abort.` | Nothing: a script cannot cancel a report run. Keep reports short, or stop polling. |
-
-## Transactions (read only)
-
-### `transactions_list`
-
-```python
-import json
-
-result = api.transactions_list(filters={
-    "pageSize": 50,
-    "filterModel": json.dumps([
-        {"field": "domain", "operator": "equals", "value": "customer"},
-        {"field": "result", "operator": "equals", "value": "error"},
-    ]),
-})
-for tx in result.get("data") or []:
-    print(tx["id"], tx["opTypeReq"], tx["status"], tx["result"])
-```
-
-`transactions_list(filters: Optional[Dict] = None) -> Dict`, `GET /api/v3/transactions/`. Permission `transaction:list`. `filters`: `page`, `pageSize`, `sortModel`, `filterModel`; other keys dropped. Newest first by default; `pagination` may also carry `count_mode`.
-
-- Row keys: `id`, `tenantId`, `transactionTargetType`, `opTypeReq`, `opTypePerf`, `latency`, `domain`, `system`, `coreRecordId`, `jobSlug`, `jobId`, `createdBy`, `createdAt`, `modifiedAt`, `status`, `result`, `skipped`, `versionChanged`, `attemptCount`, `maxAttempts`, `bundleId`, `bundleSeq`, `groupId`, `parentTxId`, `input`, `response`, `changedCols`, `changes`, `log`.
-- `status`: `not_set`, `staged`, `preprocessing`, `pending`, `processing`, `complete`. `result`: `not_set`, `success`, `warning`, `error`, `skipped`, `cleared`, `canceled`.
-- Here and in `transaction_get`, `opTypePerf` holds the requested operation (same as `opTypeReq`); archive rows hold the performed one.
-- Strict filters: an unknown field gives 400 `Unknown filter field "<field>"`; `%`, `_`, `\` match literally in `contains` / `startsWith` / `endsWith`; numbers and booleans there match as text.
-- The database picks the tenants the caller sees and can refuse the call (400); the SDK sends no tenant headers.
-
-Errors: 400 bad `page`/`pageSize`, unknown field, or a database refusal; 403 `Unknown error`; 500 `Failed to fetch transactions`.
-
-### `transaction_get`, `transactions_archive_list`, `transaction_archive_get`
-
-| Method | Route | Permission | Notes |
-|---|---|---|---|
-| `transaction_get(id: str)` | `GET /api/v3/transactions/{id}` | `transaction:view` | One row with the keys above. 400 non-UUID; 404 `Transaction not found`; 500 `Failed to fetch transaction`. |
-| `transactions_archive_list(filters: Optional[Dict] = None)` | `GET /api/v3/transactions-archive/` | `transaction_archive:list` | Rows without `input`, `response`, `changes`, `log`; `opTypePerf` is the performed operation; unknown filter fields are skipped. 500 `Failed to fetch transactions archive`. |
-| `transaction_archive_get(id: str)` | `GET /api/v3/transactions-archive/{id}` | `transaction_archive:view` | 404 `Transaction archive not found`; 500 `Failed to fetch transaction archive`. |
 
 ## Files and attachments
 
+### `folder_contents`
+
+```text
+api.folder_contents(folder_id, storage_location=None, search_keyword=None, folders_only=False,
+                    page=0, page_size=50) -> dict
+```
+
+- `GET /api/v3/files/folders/{folder_id}/contents`. Permission: `folder.list` plus READ access on the folder.
+- `folder_id` is the folder's UUID, or `root`. `search_keyword` matches part of the name, in this folder only.
+- `data` is a list of entries: `id`, `recordType` (`folder` or `file`), `logicalName`, `folderId`, `folderPath`, `mimeType`, `size`, `storageLocation`, `createdAt`, `modifiedAt` and others. Folders come first.
+- **No `pagination` and no total; at most 200 entries per call.** Read on until a page has fewer than `page_size`:
+
+```python
+files, page = [], 0
+while True:
+    entries = api.folder_contents(folder_id, page=page, page_size=200)['data']
+    files.extend(e for e in entries if e['recordType'] == 'file')
+    if len(entries) < 200:
+        break
+    page += 1
+print(len(files), 'files')
+```
+
+SDK errors: `ValueError: 'folder_id' is required`, `ValueError: 'page' is zero-based and cannot be negative, got <page>`, `ValueError: 'page_size' must be between 1 and 200, got <page_size>`.
+
 ### `file_get`
 
-```python
-import base64
-
-found = api.file_get("6f1e2d3c-4b5a-4f6e-8d7c-9b0a1f2e3d4c")["data"]
-text = base64.b64decode(found["content_base64"]).decode("utf-8")
+```text
+api.file_get(file_id) -> dict
 ```
 
-`file_get(file_id: str) -> Dict` sends `POST /api/v3/files/read-base64` with `{"file_id": file_id}`. Permission `folder:download` plus read access to the file's folder (root: the permission only). `data`: `{"file_id", "logical_name", "mime_type", "size", "content_base64"}`.
-
-Errors: `FileTooLargeError: file '<file_id>' base64 payload exceeds 8388608 bytes` when `content_base64` is longer than `FILE_READ_MAX_BYTES` (8 MiB of base64, about 6 MiB of file; checked after the whole answer arrived). Import both from `pivotly`. Then download instead: `api.download_file(f"{api.api_url}/api/v3/files/{file_id}/download")` (same permission). Backend: 400 non-UUID; 403 `You do not have access to this folder`; 404 `File not found`; 500 `Storage path not found in file record`.
-
-### [writes] `file_save` — how a script keeps a file
-
-```python
-import base64
-import csv
-import io
-
-buf = io.StringIO()
-writer = csv.writer(buf)
-writer.writerow(["region", "total"])
-writer.writerow(["NA", 1200])
-saved = api.file_save(
-    folder_path="Reports/2026",
-    filename="sales-na.csv",
-    content_base64=base64.b64encode(buf.getvalue().encode("utf-8")).decode("ascii"),
-    content_type="text/csv",
-)["data"]
-print(saved["file_id"], saved["folder_path"])
-```
-
-**Signature:** `file_save(folder_path: str, filename: str, content_base64: str, content_type: str, storage_location: Optional[str] = None) -> Dict`. Sends `POST /api/v3/files/write-base64`. Permission `folder:create`, plus write access to the deepest existing folder of `folder_path` (root: the permission only).
-
-| Arg | Req. | Notes |
-|---|---|---|
-| `folder_path` | yes | Folder names separated by `/`, trimmed; empty names skipped; `""` is the root. Missing folders are created. |
-| `filename` | yes | At least 1 character. |
-| `content_base64` | yes | Standard base64 (`+`, `/`, `=` padding; whitespace ignored). URL-safe base64 is refused. At most 50 MB decoded. |
-| `content_type` | yes | The MIME type stored with the file. |
-| `storage_location` | no | Default `fsl-local`. Must exist and start with `fsl-local`. |
-
-Returns message `File saved successfully`, `data` `{"file_id", "logical_name", "mime_type", "size", "folder_id", "folder_path", "storage_location"}` (`folder_id` is `None` at the root).
-
-Errors: 400 `content_base64 is not valid base64`, `Decoded content exceeds the 50 MB limit`, `content_base64 decoded to empty content`, `Unknown storage_location: <slug>`, `Only local storage locations are supported by this endpoint`, or an empty `filename`/`content_base64`; 403 `You do not have access to this folder`; **409 `File already exist in storage location folder`** when the name is taken — also possible on the SDK's own retry after a timeout, when the first attempt saved the file; 413 `Request body is too large` (over 70 MB). Put a date or run id in `filename` for scripts that run more than once, or catch the 409.
-
-Common MIME types: `text/csv`, `application/json`, `text/plain`, `application/pdf`, `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` (`.xlsx`).
-
-### [writes] `data_attachment_save`
+- `POST /api/v3/files/read-base64`. Permission: `folder.download` with READ access on the file's folder (else 403 `You do not have access to this folder`). A missing file: 404 `File not found`.
+- `data` is `{file_id, logical_name, mime_type, size, content_base64}`.
+- Raises `FileTooLargeError: file '<id>' base64 payload exceeds 8388608 bytes` when the base64 text is over `FILE_READ_MAX_BYTES` (8 MiB, a file of about 6 MiB). The file was already downloaded by then. `from pivotly import FileTooLargeError`. For a larger file, use `download_file`.
 
 ```python
 import base64
 
-note = "Customer approved the quote on 2026-11-12."
-saved = api.data_attachment_save(
-    domain="customer",
-    core_record_id="2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d",
-    filename="approval-note.txt",
-    content_base64=base64.b64encode(note.encode("utf-8")).decode("ascii"),
-    content_type="text/plain",
-)["data"]
-print(saved["fileId"])
+env = api.file_get(file_id)
+raw = base64.b64decode(env['data']['content_base64'])
 ```
 
-`data_attachment_save(domain: str, core_record_id: str, filename: str, content_base64: str, content_type: str) -> Dict` sends `POST /api/v3/attachments/{core_record_id}/{domain}/save`. Permission `attachment:create`. `domain`: letters, digits and `_` only; `core_record_id`: the record's UUID. The backend stores the file locally, saves a file record and links it, both through Core as the caller. Returns `data` `{"message": "Attachment saved successfully", "fileId", "coreRecordId", "domain"}`. Errors: 403 `Unknown error`; 400 `Core Record ID must be a valid UUID`, `Domain is required`, `Domain must contain only alphanumeric characters and underscores`; Core's refusals.
+### `file_save` (writes)
+
+```text
+api.file_save(folder_path, filename, content_base64, content_type, storage_location=None) -> dict
+```
+
+- `POST /api/v3/files/write-base64`. Permission: `folder.create` with WRITE access on the deepest existing folder of `folder_path` (else 403 `You do not have access to this folder`). Missing folders are created.
+- An empty `folder_path` is the root. `storage_location` defaults to `fsl-local`; only slugs starting with `fsl-local` work. Decoded content up to 50 MB.
+- `content_base64` is standard base64 with its `=` padding. The URL-safe kind (`base64.urlsafe_b64encode`, with `-` and `_`) is refused.
+- `data` is `{file_id, logical_name, mime_type, size, folder_id, folder_path, storage_location}`.
+- **It never replaces a file:** a name the folder already has answers 409 `File already exist in storage location folder`. Put a date or time in the name. After a lost answer, that 409 can also mean the first attempt saved the file: look with `folder_contents` before saving under another name.
+- 400: `content_base64 is not valid base64`, `Decoded content exceeds the 50 MB limit`, `content_base64 decoded to empty content`, `Unknown storage_location: <slug>`, `Only local storage locations are supported by this endpoint`. 413 `Request body is too large`: the whole request is over 70 MB.
+
+```python
+import base64
+
+data = base64.b64encode(csv_text.encode('utf-8')).decode('ascii')
+saved = api.file_save('exports/daily', 'customers.csv', data, 'text/csv')['data']
+```
+
+### `download_file` (returns `bytes`, not the envelope)
+
+```text
+api.download_file(url) -> bytes
+```
+
+- `GET <url>` exactly as given, with the run identity header. **Only for Pivotly file URLs,** such as a report's `downloadUrl` or the URL in the sample. For any other host use `HttpConnector` or `requests`.
+- Permission: `folder.download` plus READ access on the file's folder.
+- No size limit, but **the whole file is in memory**, so keep it well below the run's 1 GiB. `file_get` holds the whole file too.
+- Raises `ValueError: url must be a non-empty string`, or `requests.exceptions.HTTPError: Failed to download file: <requests message>`.
+
+```python
+content = api.download_file(f'{api.api_url}/api/v3/files/{file_id}/download')
+```
+
+### `data_attachment_save` (writes)
+
+```text
+api.data_attachment_save(domain, core_record_id, filename, content_base64, content_type) -> dict
+```
+
+- `POST /api/v3/attachments/{core_record_id}/{domain}/save`. Permission: `attachment.create`. It stores the file, then attaches it to the record.
+- The domain must be published, and the record must exist and not be deleted. `core_record_id` is a UUID (else 400 `Core Record ID must be a valid UUID`).
+- **All attachments of a domain share one folder, so a file name works only once, even for different records.** Put the record's id in the name.
+- The content isn't checked: text that isn't valid base64 is stored as a broken file.
+- `data` is `{message, fileId, coreRecordId, domain}`.
+- **A used name, a missing or deleted record and an unpublished domain all answer 500,** so the script sees only `... too many 500 error responses`. A failed call can also leave the file behind. Use a new name when you call again.
+
+```python
+name = f'{record_id}-contract.pdf'
+saved = api.data_attachment_save('customer', record_id, name, pdf_b64, 'application/pdf')['data']
+print(saved['fileId'])
+```
+
+The route also takes `parent_folder` and `sub_folder`, which the method can't send. With `call`, each record can have its own folder, so names repeat only within one record:
+
+```python
+from pivotly import call
+
+call(f'/api/v3/attachments/{record_id}/customer/save', data={
+    'filename': 'contract.pdf',
+    'content_base64': pdf_b64,
+    'content_type': 'application/pdf',
+    'sub_folder': record_id,
+})
+```

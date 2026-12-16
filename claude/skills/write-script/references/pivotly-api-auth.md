@@ -1,181 +1,173 @@
-# PivotlyAPI: authentication and conventions
+# Calling the Pivotly API: authentication and common rules (doc §5, §6 common behaviour)
 
-How to build an authenticated `PivotlyAPI` client in a script, and the rules every `PivotlyAPI` method shares: envelope, errors, list filters, retries, timeouts, closing. Read it before using any method in the other `pivotly-api-*.md` files, and when a call fails with 401, 403 `Unknown error` or `Max retries exceeded` (§5, §6.0, §6.11).
+Read this before any script that calls the Pivotly API, and when a run fails with a `PivotlyAPI(...)` gate error, `OAuth2 credentials not configured`, `Pivotly API URL not configured`, a 401 or 403. It covers the run identity, the ready client `api`, `PivotlyAPI()`, `get_api()`, `call()` and the module shortcuts, retries and timeouts, what a call returns, the list rules (pages, sorting, filtering) and the error format. Which calls write is in `SKILL.md`, rule 1.
 
-## The Runner gives no Portal credentials
+## The run identity
 
-Every `PivotlyAPI` method, and `send_email`, needs a client that holds credentials. The Runner gives a user script none of its own, so the script brings them. The identity behind those credentials (not the job's Run As setting) is the one every call uses and every permission is checked against.
+A script calls the Pivotly API as its **run identity**: the script's Run As account, or the person who started the run. The Runner mints a run identity token for every run whose job id is a UUID (test runs included), unless minting fails, and the SDK sends it on every call. A script never handles logins, client ids or bearer tokens.
 
-## The credential pattern (the only one to write)
+- Every call is allowed or refused by the run identity's permissions. When a call returns 403 `You do not have the <type>.<verb> permission.`, the fix is to give the run identity that permission (a Portal task), not to change the code.
+- Inside a run the token's lifetime is the script's time limit plus 60 seconds; once the job ends, calls answer 401 `Unknown error`.
 
-An admin stores the app's client id, token endpoint and scope as `env` variables, and its client secret as a secret approved for this script. Then:
+## The pattern to use
 
 ```python
-from pivotly import PivotlyAPI, get_env_variable, get_privileged_secret
+from pivotly import PivotlyAPI
 
-# Capability calls first: their tokens expire 60 s after the Runner mints them.
-client_id = get_env_variable("pivotly-api-client-id")
-token_endpoint = get_env_variable("pivotly-api-token-endpoint")
-api_scope = get_env_variable("pivotly-api-scope")
-client_secret = get_privileged_secret("pivotly-api-client-secret")
+customers = api.domain_read('customer', 'crm', limit=100)   # the ready client
 
-api = PivotlyAPI(
-    client_id=client_id,
-    client_secret=client_secret.get_raw(),
-    token_endpoint=token_endpoint,
-    api_scope=api_scope,
-)
-try:
-    item = api.config_item_get(slug="daily-sales-sync", item_type="script")["data"]
-    print(item["name"])
-finally:
-    api.close()
+client = PivotlyAPI(timeout=60)   # your own client: same identity, its own timeout
+orders = client.domain_read('order', 'crm', limit=100)
 ```
 
-- The slugs are examples; use the ones the admin created. Ask the user for them rather than guessing.
-- Pass `client_secret.get_raw()`, never the `Secret` itself (a `Secret` makes the first call fail with a `TypeError`).
-- Set `api_scope` to the Portal API's scope (for example `api://<portal-api-client-id>/.default`). The SDK default, `api://<client_id>/.default`, gets 401 `Token validation failed`.
-- Leave `api_url` out: the Runner sets `PIVOTLY_API_URL`.
-- Never print the access token, the client's headers or the token endpoint's answer (the fetched token is not redacted).
-- `PivotlyAPI(access_token=...)` also works with a ready Portal token, but it is never refreshed and must stay valid for the whole run. It must come from a secret, never from the source.
+- **Prefer the ready client `api`**, or `PivotlyAPI()` / `PivotlyAPI(timeout=<seconds>)` when you need another timeout.
+- `get_api()` and the module-level shortcuts (`call`, `domain_read`, `data_write`, `prompt_invoke`) also work in a run, as the same identity. This skill prefers `api` and `PivotlyAPI()` because they don't depend on the fallback logic below.
+- Never pass login arguments, an `Authorization` header or an `x-run-identity-token` header.
+- To reach another system, use a connector with `from_connection`, or `get_privileged_secret` plus `HttpConnector` or `requests` (`references/connectors.md`). Never put vendor tokens in Pivotly API calls.
 
-## Never present these as working
+## `api`: the ready client
 
-`get_api()`, the module-level `call()`, and the module-level `domain_read`, `data_write` and `prompt_invoke` read `CLIENT_ID`, `CLIENT_SECRET`, `TOKEN_ENDPOINT` and `API_SCOPE`, which the Runner never sets. Each raises on first use:
+- The launcher builds one `PivotlyAPI()` before your code runs and binds it to `api` (it also binds a second, longer alias to the same object; use `api`).
+- It is in your globals and in builtins, so imported scripts see it too. No import is needed.
+- If building it failed, the run still starts, and the first attribute use of `api` raises `RuntimeError: The ready '<client alias>' client is not available in this run: <ExceptionType>: <message>`. The usual cause is a missing API URL (see below).
+- Assigning to `api` hides the ready client. Never name your own variable `api`.
+
+## `PivotlyAPI(...)`
+
+Signature (for reference, not a call to copy):
 
 ```text
-RuntimeError: OAuth2 credentials not configured. Set CLIENT_ID and CLIENT_SECRET environment variables.
+PivotlyAPI(client_id=None, client_secret=None, api_url=None, token_endpoint=None,
+           api_scope=None, timeout=30, access_token=None)
 ```
 
-Use the client's own methods instead: `api.domain_read(...)`, `api.data_write(...)`, `api.prompt_invoke(...)`. `call()` has no counterpart on a client: use the `PivotlyAPI` method for the route you need.
+- **A script may pass only `timeout`** (seconds per attempt, default 30; one call can make up to four attempts). `PivotlyAPI()` and `PivotlyAPI(timeout=60)` are the only forms that pass the gate.
+- Every other argument (`client_id`, `client_secret`, `api_url`, `token_endpoint`, `api_scope`, `access_token`), any positional argument and any non-literal `**mapping` are refused by the gate before the run (messages in `references/runtime-and-sandbox.md`).
+- At run time, with the run identity token set, a login argument raises `RuntimeError: PivotlyAPI() cannot be given <names> inside a user script run: the run's identity comes from the Run As pick, not from the script. Use PivotlyAPI() with no arguments; only timeout is still accepted.`
+- The API URL comes from `PIVOTLY_API_URL`, which the Runner sets when it has an API base URL. If it is missing: `RuntimeError: Pivotly API URL not configured. Set PIVOTLY_API_URL environment variable or pass api_url parameter.` This is an environment problem for an administrator; the script must not pass `api_url`.
+- The constructor makes no network call. `close()` exists but isn't needed: the process ends with the run. A `PivotlyAPI` can't be used in a `with` block (`TypeError`).
+- The class constants `TOKEN_REFRESH_BUFFER` and `APPLICATION_JSON_CONTENT_TYPE` belong to a login flow a script can't use.
 
-## The constructor
+## Transport (every method)
 
-**Signature:** `PivotlyAPI(client_id: Optional[str] = None, client_secret: Optional[str] = None, api_url: Optional[str] = None, token_endpoint: Optional[str] = None, api_scope: Optional[str] = None, timeout: int = 30, access_token: Optional[str] = None)`. No REST call; the first method call fetches a token.
+- URL: the API URL plus the method's path. Header `x-run-identity-token` is added by the SDK.
+- An extra header named `Authorization` or `x-run-identity-token` raises `RuntimeError: A request inside a user script run cannot carry the <names> header: the run's identity comes from the Run As pick, not from the script. Every other header is passed through.`
+- GET sends `params` as the query string; POST, PUT, PATCH and DELETE send `data` as a JSON body.
+- **A `date`, `datetime` or `Decimal` in `data` raises `TypeError: Object of type <type> is not JSON serializable`,** and nothing is sent. SQL connectors return such values: convert them first, with `.isoformat()`, `str(...)` or `float(...)`.
+- **A `NaN`,** which `pandas` uses for an empty cell, fails with `Out of range float values are not JSON compliant` in an `HTTPError`. Send `None` instead.
 
-| Arg | Default | Notes |
+**Retries.** Up to 3 retries, so 4 attempts in all, after waits of 0, 1 and 2 seconds (or the answer's `Retry-After`). The SDK retries on 429, 500, 502, 503 and 504, **on a timeout, and on a failed or dropped connection**, for **every** method, POST and PATCH included. An answer that breaks off halfway isn't retried: the call fails. The server may already have done the work of an attempt the SDK gave up on, so **a write or a paid run can happen more than once**. Make writes safe to repeat: an `upsert` Core can match again (`references/pivotly-api-data.md`), an ingest batch with your own `id`.
+
+**Lost error texts.** When a 429 or a 5xx is still there after the last retry, the script sees only `... Max retries exceeded with url: <path> (Caused by ResponseError('too many 500 error responses'))`; the backend's message is gone. Core answers many refusals, such as a missing required field, in a way that becomes a 500. So first check that the call sends the fields its entry lists.
+
+### Timeouts for slow calls
+
+A call that times out every time takes about four times its `timeout`. Give a slow call enough for its first attempt to finish:
+
+| Slow call | Timeout to use | Why |
 |---|---|---|
-| `client_id` | `None` | OAuth2 client id of an app that is a Pivotly identity. |
-| `client_secret` | `None` | Plain string: `secret.get_raw()`. |
-| `api_url` | `PIVOTLY_API_URL` | Leave it out. A trailing `/` is removed. |
-| `token_endpoint` | `''` | OAuth2 token URL. Without it no token is fetched. |
-| `api_scope` | `api://<client_id>/.default` | Set it to the Portal API's scope. |
-| `timeout` | `30` | Seconds per HTTP attempt. |
-| `access_token` | `None` | A ready token, sent as is and never refreshed; the client-credentials arguments are then unused. |
+| `prompt_invoke` | `timeout=60` or more | the server answers after 45 seconds by default, 55 at most; each new attempt is another paid run |
+| `report_execute(..., wait=True)` | longer than the whole report (`references/pivotly-api-platform.md`) | when the SDK gives up, the server stops the run and the next attempt starts from the beginning |
+| `ingest_batch_execute` | longer than the whole load, for example `timeout=300` | the server answers when every record is loaded |
+| `domain_egress`, `domain_publish` | they take no `timeout`: call them on `PivotlyAPI(timeout=120)` | a repeated egress call answers with the **next** changes, so the script never sees the first ones; a repeated publish publishes again |
 
-Raises `RuntimeError: Pivotly API URL not configured. Set PIVOTLY_API_URL environment variable or pass api_url parameter.` when neither is set (the Runner sets it; report it).
+A timeout above the run's own limit (30 seconds by default) can't help: the Runner stops the script first. Then tell the user that an admin must raise `SCRIPT_TIMEOUT`. Whether a proxy ends long requests sooner isn't documented (gap); for a report, starting it without `wait` and asking for its status is safer.
 
-Other members: `TOKEN_REFRESH_BUFFER` (`300`), `APPLICATION_JSON_CONTENT_TYPE` (`'application/json'`), and the attributes `api_url`, `timeout` (change it to change later calls) and `session`.
+## What a call returns
 
-## How the client authenticates
+Most methods return the parsed envelope `{data, meta, status, error, message?, pagination?}`, with the result in `data`. These don't:
 
-| Arguments passed | Each call sends |
+| Method | Returns |
 |---|---|
-| `access_token` | `Authorization: Bearer <JWT>` with that token, never refreshed |
-| `client_id`, `client_secret` and `token_endpoint` (all three) | `Authorization: Bearer <JWT>` from the client-credentials flow |
-| anything else | no `Authorization` header: 401 |
+| `prompt_invoke` | the prompt's own answer, with **no `data` key** |
+| `notification_gate_evaluate` | only the envelope's `data` |
+| `app_event_log` | always `None` |
+| `download_file` | the file as `bytes` |
+| `get_secret` | a `Secret` (doesn't work in a script) |
 
-Client-credentials flow: before the first call, and within 300 s of expiry, the client posts `grant_type=client_credentials`, `client_id`, `client_secret` and `scope=<api_scope>` to `token_endpoint` (timeout 30 s, not retried) and reads `access_token` and `expires_in` (default 3600). If that fails it logs `PivotlyAPI: Failed to acquire token: <detail>` (or `PivotlyAPI: Invalid token response: <detail>`) on stderr and sends the call without a token, which fails with `API error (401): Missing bearer token`.
+**Success doesn't always mean everything was written.** Some calls answer 200 or 201 although the write was skipped or records were refused. `SKILL.md` rule 1 lists what to check for each.
 
-The backend accepts a signed JWT from its OpenID issuer, whose audience is the Portal API (else 401 `Token validation failed`; unsigned: 401 `Unsecured tokens are not accepted`), and which maps to a Pivotly IAM user — for an app, a service account (else 401 `Authenticated user was not found in IAM`).
+### Never guess a key
 
-## Conventions shared by every method
+Some answers hold keys that depend on the user's own installation, so these files can't list them:
 
-**Return value.** Most methods return the backend's envelope as a `dict`:
+- `cfg_data` or `cfgData`, per item type;
+- the rows of `view_query` and `data_view_execute`;
+- a report's `resolvedSections` and `sources`, and a prompt's `output`;
+- a job's `inputData`, `configData`, `metaData`, `resultData` and `stepLogs`;
+- a connection's credentials (print only the names: `references/secrets-variables-connections.md`), and a vendor's answer to a connector method;
+- what a key list covers with "and others" or "and more".
 
-```json
-{
-  "data": {},
-  "meta": {},
-  "status": 200,
-  "error": false,
-  "message": "Config item retrieved successfully",
-  "pagination": { "page": 0, "page_size": 25, "total_records": 120 }
-}
-```
+Have the script print the raw answer once in a test run, with `print(json.dumps(result, default=str))`, and then read it with `.get(...)`. Never print an answer that holds credentials.
 
-- The payload is in `data`. `message` and `pagination` appear on some routes only.
-- Row keys from Portal tables are camelCase (`itemType`, `cfgData`, `createdAt`), while method arguments are snake_case (`cfg_data=`). Keep both as written.
-- Exceptions: `prompt_invoke` has its own shape; `notification_gate_evaluate` returns only `data`; `app_event_log` and `close` return `None`; `download_file` returns `bytes`.
+## Lists: pages, sorting and filtering
 
-**Errors.** Every failed call raises `requests.exceptions.HTTPError` whose message starts with `Failed to make API request: ` and continues with:
+For the cursor, batch, record, transaction, job, worker, variable and setting lists (and `call` to `/api/v3/config-items/{item_type}/`):
 
-| Rest of message | Cause |
-|---|---|
-| `API error (<status>): <message>` (plus ` (details: <details>)` when present) | Status ≥ 400 or `"error": true`. `<message>` is `Unknown error` when the answer has none. |
-| `<pool>: Max retries exceeded with url: <path> (Caused by ResponseError('too many <status> error responses'))` | 429, 500, 502, 503 or 504 on every attempt; the backend's message is lost. |
-| `... (Caused by ReadTimeoutError(...))` | No answer within `timeout` on every attempt. |
-| `... (Caused by NewConnectionError(...))` | Host not reachable. |
-| `Expecting value: line 1 column 1 (char 0)` | The answer was not JSON. |
-
-`<pool>` reads like `HTTPSConnectionPool(host='pivotly.example.com', port=443)`. The backend's `error_code` is never shown.
-
-| Status | Message | When |
-|---|---|---|
-| 400 | the failing field's message, or `Schema validation error` (several); `details` lists `{field, message, code}` | path, query or body fails the route's schema |
-| 400 | `Schema validation`, with `details` | a body checked inside the handler (`data_write`) |
-| 401 | `Missing bearer token`, `Invalid token format`, `Unsecured tokens are not accepted`, `Token validation failed`, `Authenticated user was not found in IAM` | authentication |
-| 403 | `Unknown error` | the identity lacks the method's permission |
-| 403 | a database message | a data-level access check |
-| 404 | `Route <METHOD>:<path> not found` | the route does not exist |
-| 404, 409, 410, 422 | route or database message | not found, conflict, gone, cannot be carried out |
-| 429, 500 | retried, then the `Max retries exceeded` form | too many requests, server error |
-
-**Reading the status code.** The raised error's `.response` is `None`; the original error is chained on it:
-
-```python
-def status_of(err):
-    response = getattr(err.__cause__, "response", None)
-    return response.status_code if response is not None else None
-
-try:
-    job = api.job_get("00000000-0000-0000-0000-000000000000")
-except Exception as err:
-    if status_of(err) != 404:
-        raise
-    job = None
-```
-
-**List methods and `filters`.** The `filters` dict goes out as query parameters, unchanged:
-
-- `page` from 0 (default 0); `pageSize` 1 to 100 (default 25; more gives 400).
-- `sortModel`: a JSON **string** of `[{"field": "<name>", "sort": "asc" | "desc"}]`.
-- `filterModel`: a JSON **string** of `[{"field": "<name>", "operator": "<op>", "value": <value>}]`; every condition must match.
-- Operators: `equals`, `contains`, `startsWith`, `endsWith`, `isEmpty`, `isNotEmpty`, and on most lists `after`, `before`, `onOrAfter`, `onOrBefore`.
-- Field names are the camelCase row keys. Most lists skip an unknown field (`transactions_list` refuses it).
-- Call `json.dumps` yourself. An invalid `sortModel` / `filterModel` is ignored without error and the list comes back unsorted or unfiltered.
-- The answer has `pagination: {"page", "page_size", "total_records"}`.
-- Exceptions: `config_items_filter` has its own keys; `egress_records_list` needs `domain` and refuses a bad model; the cursor lists take Python lists and encode them for you.
+- **Pages.** `page` is zero-based; `pageSize` is 1–100 (default 25), so one call returns at most 100 rows. `pagination['total_records']` is the full count (for `transactions_list` it can be an estimate). To read every row, ask for the next page until one has fewer rows than `pageSize`, and sort on a field with unique values such as `id`; with the default order (newest first) a new row shifts the later pages.
+- **Field names** in `sortModel` and `filterModel` are the **camelCase keys of the rows**: `createdAt`, not `created_at`.
+- **An unknown sort field is ignored** (newest first), and **an unknown filter field is ignored too, so the list comes back unfiltered**. Only `transactions_list` refuses it: 400 `Unknown filter field "<field>"`.
+- `sortModel` is `[{'field': ..., 'sort': 'asc' or 'desc'}]`; `filterModel` is `[{'field': ..., 'operator': ..., 'value': ...}]`, and all entries must match. Operators: `equals`, `contains`, `startsWith`, `endsWith`, `isEmpty`, `isNotEmpty`, `after`, `before`, `onOrAfter`, `onOrBefore`. An entry without its `value` filters nothing. In the text operators, `%` and `_` are wildcards (except in `transactions_list`).
+- Where a method takes a `filters` dict, pass both models as **JSON strings** (`json.dumps([...])`). A model the backend can't read is ignored as a whole, for example one with an unknown operator; only `egress_records_list` answers 400.
 
 ```python
 import json
 
-result = api.jobs_list(filters={
-    "page": 0,
-    "pageSize": 50,
-    "sortModel": json.dumps([{"field": "createdAt", "sort": "desc"}]),
-    "filterModel": json.dumps([
-        {"field": "itemSlug", "operator": "equals", "value": "daily-sales-sync"},
-    ]),
-})
-jobs = result.get("data") or []
+sort = json.dumps([{'field': 'id', 'sort': 'asc'}])
+jobs, page = [], 0
+while True:
+    rows = api.jobs_list({'page': page, 'pageSize': 100, 'sortModel': sort})['data']
+    jobs.extend(rows)
+    if len(rows) < 100:
+        break
+    page += 1
 ```
 
-**Retries.** Every call is retried up to 3 times (4 attempts) on 429, 500, 502, 503 and 504, on connection errors and on read timeouts, with a short back-off (honouring `Retry-After`). This applies to writes too: a write can run more than once (a duplicate record, a second prompt run, a second report run). Write scripts so a repeated write does no harm (upsert by `source_record_ref`, check-then-create, dated file names).
+`domain_read`, `data_view_execute`, `folder_contents` and `config_items_filter` page differently; see their entries.
 
-**Timeouts.** `timeout` (default 30 s) applies per attempt, so one call can take about four times as long. `prompt_invoke`, `report_execute` and `ingest_batch_execute` take a per-call `timeout`; for others set `api.timeout`. The job's time limit still applies to the whole script.
+## Errors (every method)
 
-**Headers.** The client sends `Content-Type: application/json`, `Accept: application/json` and `Authorization`. It never sends `x-tenant-id` or `x-app-slug` (how Core picks a tenant without them is an open question).
+Every failure is a `requests.exceptions.HTTPError` whose text starts `Failed to make API request: `, with **`response=None`**. The backend's answer, when there was one, is one level down, in `err.__cause__.response`. Read the status, the `error_code` and the message there with the `failure(err)` helper in `references/errors.md`, not from the text.
 
-## `close`
+| Text starts with | Cause |
+|---|---|
+| `Failed to make API request: API error (400): <message>` | the body or query failed the backend's checks, or Core refused the call; a schema failure adds ` (details: [{'field': ..., 'message': ..., 'code': ...}])` (`Schema validation error` when there are several) |
+| `... API error (401): Missing bearer token` | an IAM or AI-assist route: not available to a script |
+| `... API error (401): Unknown error` | the run identity token was refused, for example after the job ended |
+| `... API error (403): You do not have the <type>.<verb> permission.` | the run identity lacks that permission; `... permission on this resource.` means a per-item access rule refused it |
+| `... API error (404): <message>` | not found, or no such route |
+| `... API error (409): <message>` | a conflict: it already exists, or something else is changing it. After a lost answer it can also mean the first attempt worked |
+| `... API error (410): <message>` | a retired route |
+| `Failed to make API request: HTTPSConnectionPool(...): Max retries exceeded with url: ... too many 500 error responses` | four times a 500 (or 429, 502, 503, 504). For a write, usually a field Core requires and didn't get, or a rule set that blocks it |
+| `Failed to make API request: <requests message>` | timeout, connection failure, or a body that isn't JSON |
 
-`close() -> None` closes the client's HTTP session; no REST call. `PivotlyAPI` has no `with` support, so always close it in `try` / `finally`:
+Each failure also logs `API request failed: <error>` at ERROR on stderr. A script that uses the reason: `references/examples.md` §7.
+
+"Decided by Core" in the method references means the route checks no permission itself; Pivotly's database functions decide for the run identity, and a denial comes back as an error envelope.
+
+## `get_api()`
+
+`get_api() -> PivotlyAPI` returns one shared client per process, built on first use:
+
+1. When `CLIENT_ID` or `CLIENT_SECRET` is missing from the environment (always, in a run): with a run identity token set, it returns a plain `PivotlyAPI()` acting as the run identity (a different object from `api`, same identity).
+2. Without a run identity token (the job id isn't a UUID, or minting failed) it raises `RuntimeError: OAuth2 credentials not configured. Set CLIENT_ID and CLIENT_SECRET environment variables.`
+
+That same error then comes from the shortcuts below, and from `resolve_connection` without a connection token. It means the run has no identity token; the fix is on the platform side (run the script through `config-item_script` `test_run` or `run`, which create UUID jobs), never setting credentials in the script.
+
+## `call()` and the module-level shortcuts
+
+All four go through `get_api()`, so they act as the run identity.
+
+- `call(endpoint, method='POST', data=None, params=None) -> dict` sends one request to a path starting with `/` and returns the JSON body: the envelope for most routes, whatever the route answers for the rest (a prompt run has no envelope). `method` is `GET`, `POST`, `PUT`, `PATCH` or `DELETE` (any case); anything else raises `ValueError: Unsupported HTTP method: <method>`. It takes **no** `headers` and no `timeout` argument (30 seconds per attempt, with the retries above). Useful for a route no method covers (examples in the method references).
+- `domain_read(domain, system, **kwargs)`, `data_write(domain, system, operation, latency, source_record_ref, data, **kwargs)` and `prompt_invoke(slug, variables=None, timeout=None)` are the same as `get_api().<method>(...)`. The first is a read; `data_write` and `prompt_invoke` write, and `prompt_invoke` returns the prompt's own answer, not the envelope.
+- `/api/v3/iam*` and the AI-assist routes answer 401 `Missing bearer token` to the run identity, through `call` too.
 
 ```python
-api = PivotlyAPI(client_id=client_id, client_secret=client_secret.get_raw(),
-                 token_endpoint=token_endpoint, api_scope=api_scope)
-try:
-    jobs = api.jobs_list(filters={"pageSize": 5})["data"]
-finally:
-    api.close()
+from pivotly import call
+
+jobs = call('/api/v3/jobs/', method='GET', params={'page': 0, 'pageSize': 10})
 ```
+
+When you have the choice, write `api.<method>(...)` instead: same result, fewer moving parts. A `call` with `POST`, `PUT`, `PATCH` or `DELETE` to a route that changes something is a side effect to list, like the method it replaces.
+
+`RUN_IDENTITY_TOKEN_HEADER` (`'x-run-identity-token'`) is exported, but a script has no use for it: the SDK adds the header, and the gate refuses it in any `headers=` mapping.

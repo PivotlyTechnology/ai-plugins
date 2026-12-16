@@ -1,249 +1,347 @@
-# PivotlyAPI: config items, jobs, variables, settings, prompts, event log
+# Pivotly API: config items, transactions, jobs and workers, prompts and reports, variables and settings (doc §6.1, §6.4, §6.6, §6.7)
 
-The `PivotlyAPI` methods that read and save config items, read jobs and workers, manage variables and settings, run prompts, check the notification gate and log app events. Read it when a script works with Pivotly's own configuration or jobs, runs a prompt, or logs an event. Every method needs a client built as in `pivotly-api-auth.md`, and its errors follow the conventions there (§6.1, §6.4, §6.7, §6.8, §6.10).
+Read this when a script reads or saves config items, publishes a domain, looks at transactions, jobs or workers, invokes a prompt, runs a report, or lists or saves variables and settings. Methods are called on `api`, act as the run identity, and return the envelope (result in `['data']`) unless the entry says otherwise: **`prompt_invoke` doesn't**. Common errors, the list rules (pages, sorting, filtering), the timeouts for slow calls and the answers whose keys you must print first ("Never guess a key") are in `references/pivotly-api-auth.md`. Methods marked **writes** are side effects to list before any save, test or run. The event log is in `references/messaging.md`.
 
-[writes] marks a method that writes or starts work; list it in the side-effect list before any save, `test_run` or `run`.
+## Config items and publishing
 
-## Config items
+### `config_item_save` (writes)
+
+```text
+api.config_item_save(slug, item_type, cfg_data, name=None, description=None, id=None,
+                     version=None, enabled=True, user_id=1) -> dict
+```
+
+- Without `id`: `POST /api/v3/config-items/{item_type}/` (create, 201). With `id` (UUID): `PATCH /api/v3/config-items/{item_type}/{id}` (update). Permission: decided by Core for the item.
+- `slug` 1–255 characters; `item_type` 1–100 (for example `script`, `domain`, `report`); `name` up to 255; `description` up to 1000 (an update without it keeps the stored one); `version` a positive integer; `user_id` isn't used.
+- `cfg_data` is the item's definition; its shape depends on the item type and Core checks it. Don't guess a shape: the item's own skill (for example `manage-domain`) knows it.
+- The backend also takes `area`, `parent_item_id`, `full_path`, `acl_required` and `acl_grant`, which this method can't send. Use `call` for them.
+
+**An update without `name` and `enabled` renames the item and turns it back on.** The SDK always sends both: the slug as `name`, and `enabled=True`. And `cfg_data` replaces the stored definition as a whole; it isn't merged. So to change one thing, read the item first and send its current values back:
+
+```python
+item = api.config_item_get(slug='tpl-weekly', item_type='template')['data']
+cfg = item['cfgData']
+cfg['content'] = 'Hello again'
+api.config_item_save(item['slug'], 'template', cfg, id=item['id'],
+                     name=item['name'], enabled=item['enabled'])
+```
+
+A create (the keys of `cfg_data` depend on the item type):
+
+```python
+saved = api.config_item_save('tpl-weekly', 'template', {'content': 'Hello'}, name='Weekly')
+```
+
+| Error | Cause |
+|---|---|
+| 409 `Slug "<slug>" already exists. Provide _parameters.id to update the existing record (id=<id>).` | create, and an item of the same type has the slug |
+| 400 `Slug "<slug>" already exists with item_type "<type>"; cannot save as "<other>".` | create, and an item of another type has it |
+| 400 `Validation failed`, with `A new data view slug must start with dvw_ and use only lowercase letters, digits and _ (no -).` | a new data view slug. Existing ones keep theirs, even with `dvw-` |
+| 400 `Slug mismatch for id <id> (existing="<slug>", provided="<other>")` | an update can't rename the slug (only an unpublished domain can be renamed) |
+| 400 `Item type conflict for slug "<slug>" (existing="<type>", provided="<other>")` | an update with another type |
+| 400 `ID mismatch between URL and body.` | the `id` differs |
+| 409 `"<slug>" came from <source> and is locked. Change it in <source> and promote it again, or override the lock.` (`error_code` `CFG_ITEM_LOCKED`) | an update of an item that Configuration Transport brought from another environment. Changing only `enabled` still works: send `cfg_data`, `name` and `description` as they are |
+
+A script that writes config items changes the platform's configuration: say so plainly in the confirmation.
 
 ### `config_item_get`
 
-```python
-item = api.config_item_get(slug="daily-sales-sync", item_type="script")["data"]
-source = item["cfgData"].get("script")
+```text
+api.config_item_get(slug=None, id=None, version=None, item_type=None) -> dict
 ```
 
-**Signature:** `config_item_get(slug: Optional[str] = None, id: Optional[str] = None, version: Optional[int] = None, item_type: Optional[str] = None) -> Dict`. `GET /api/v3/config-items/{item_type}/by-slug/{slug}` when `slug` is given (it wins over `id`), else `.../{item_type}/{id}`. Permission `<item_type>:view`.
+- By `slug` (wins when both are given) or `id`. **`item_type` is required** although it defaults to `None`. Permission: decided by Core for the item.
+- `version` is sent but not read: the answer is always the current version.
+- `data` is the item, with camelCase keys: `id`, `slug`, `itemType`, `name`, `description`, `enabled`, `version`, `cfgData` and others, plus `published_area` and `access`.
+- Raises `ValueError: Either 'slug' or 'id' must be provided`, or `ValueError: 'item_type' is required: configuration items are read through /api/v3/config-items/{item_type}/..., and no route resolves an item without its type. Pass item_type='report', 'script', 'domain', or whichever type the item has.`
 
-- `item_type` is required in practice (`report`, `script`, `domain`, …).
-- `version` is sent but ignored: you always get the current item.
-- `data` keys: `id`, `itemType`, `slug`, `name`, `description`, `version`, `enabled`, `isDeleted`, `parentItemId`, `fullPath`, `depth`, `cfgData`, `area`, `aclRequired`, `createdAt`, `createdBy`, `createdByIdentity`, `modifiedAt`, `modifiedBy`, `modifiedByIdentity`, `deletedAt`, plus `access` `{acl_required, can_view, can_edit, can_execute, can_publish, can_delete, can_manage}`. A domain read by id also has `publish_status`.
-
-Errors: `ValueError: Either 'slug' or 'id' must be provided`; `ValueError: 'item_type' is required: configuration items are read through /api/v3/config-items/{item_type}/..., and no route resolves an item without its type. Pass item_type='report', 'script', 'domain', or whichever type the item has.`; 404 `<item_type> with slug "<slug>" not found`; 404 `Config item not found` or `Config item type mismatch: expected <a>, got <b>` (by id); 403 `Unknown error`.
+```python
+item = api.config_item_get(slug='rpt-sales', item_type='report')['data']
+```
 
 ### `config_items_filter`
 
-```python
-result = api.config_items_filter(itemType="script", enabled=True, limit=100)
-slugs = [row["slug"] for row in result["data"]]
+```text
+api.config_items_filter(**filters) -> dict
 ```
 
-`config_items_filter(**filters) -> Dict`, `GET /api/v3/config-items` with the keyword arguments as query parameters. Permission `<itemType>:list` (checked first, so a call without `itemType` gets 403).
-
-| Key | Notes |
-|---|---|
-| `itemType` | Required. |
-| `id`, `slug`, `name`, `description`, `fullPath`, `createdBy`, `modifiedBy`, `parentItemId` | Exact match. |
-| `version`, `depth` | Exact match, int. |
-| `enabled`, `isDeleted` | `True`, `False`, `1` or `0`. |
-| `page` | Starts at **1** here. Default 1. |
-| `limit` | Default 25, at most 100. |
-
-Keys are camelCase; others are dropped. `data` is a list of item rows (no `access`, no `pagination`). Errors: `ValueError: At least one filter parameter is required`; 403 `Unknown error`; 400 `Item type should be valid`; 500 `Failed to fetch config items by columns`.
-
-### [writes] `config_item_save`
+- `GET /api/v3/config-items` with the keyword arguments as the query; each is an exact match. At least one is needed (`ValueError: At least one filter parameter is required`).
+- **`itemType` is required, in camelCase** (missing: 400). Also: `id`, `version`, `enabled`, `name`, `description`, `slug`, `fullPath`, `depth`, `createdBy`, `modifiedBy`, `parentItemId`, `isDeleted`, `include_locked`; `page` (**1-based**) and `limit` (at most 100, default 25). Other keys are dropped.
+- **Use it to find an item, not to read everything:** there is no total and no order, so pages can repeat or skip items.
 
 ```python
-item = api.config_item_get(slug="rpt-weekly-sales", item_type="report")["data"]
-cfg = item["cfgData"]
-# change cfg here
-api.config_item_save(
-    slug=item["slug"], item_type="report", cfg_data=cfg,
-    name=item["name"], description=item["description"],
-    enabled=item["enabled"], id=item["id"],
-)
+found = api.config_items_filter(itemType='script', enabled='true', name='Daily sync')['data']
 ```
 
-**Signature:** `config_item_save(slug: str, item_type: str, cfg_data: Dict, name: Optional[str] = None, description: Optional[str] = None, id: Optional[str] = None, version: Optional[int] = None, enabled: bool = True, user_id: int = 1) -> Dict`. Without `id`: `POST /api/v3/config-items/{item_type}/` (create, 201). With `id`: `PATCH /api/v3/config-items/{item_type}/{id}` (update, 200). Permission `<item_type>:create` for a new item, `<item_type>:edit` on the item for an update (`-` in the type becomes `_`, `data-view` → `data_view`).
+Every item of a type, through the paged route:
 
-| Arg | Default | Notes |
+```python
+import json
+from pivotly import call
+
+scripts, page = [], 0
+while True:
+    rows = call('/api/v3/config-items/script/', method='GET', params={
+        'page': page, 'pageSize': 100,
+        'sortModel': json.dumps([{'field': 'slug', 'sort': 'asc'}])})['data']
+    scripts.extend(rows)
+    if len(rows) < 100:
+        break
+    page += 1
+```
+
+### `domain_publish` (writes)
+
+```text
+api.domain_publish(slug, confirm_data_loss=False) -> dict
+```
+
+- `POST /api/v3/domain-publish/{slug}`. It changes the domain's live structure; removed fields disappear from it. Core needs `domain.publish`, and the domain's own publish access when it is restricted; without it: 403 `domain.publish (and the item's resource ACL publish when restricted) is required`.
+- Without `confirm_data_loss`, a publish that removes fields, or makes old values unrestorable, is refused with 409; the message ends `Confirm in the Portal, or send confirm_data_loss: true.` Never set `confirm_data_loss=True` without the user's explicit yes for that domain.
+- **Read the outcome from `data['response']`:** `result` is `success` or `warning`, and `meta` holds `pub_id`, `slug`, `create_result`, `prune_result` and `archive result` (with a space). `data['step_responses']` holds the answers of `publish`, `prune` and `archive`. Don't read `data['pub_id']`, `data['statuses']` or `data['has_warnings']`: they are always empty or `False`.
+- **After an error, the new structure can already be live:** when the first step worked and `prune` or `archive` failed, the call fails with 409 or 500 but nothing is undone.
+- A domain that doesn't exist, or that the run identity may not see, answers 404.
+- 409 `VERSION_BACKFILL_REQUIRED: domain "<domain>" has <n> rows still needing version repair ...`: more than 100,000 old rows. Nothing is published, and an admin must run that repair first. With fewer rows Core repairs them during the publish; when that fails, you only see `... too many 500 error responses`.
+- It takes no `timeout`, and a repeated call publishes again. For a large domain, call it on `PivotlyAPI(timeout=120)`.
+
+```python
+done = api.domain_publish('customer')['data']['response']
+if done['result'] != 'success':
+    print('Published with warnings:', done['meta'])
+```
+
+## Transactions, jobs and workers (read only)
+
+The list methods take a `filters` dict: `page`, `pageSize` (at most 100), and `sortModel` and `filterModel` as **JSON strings** with **camelCase** field names. Rules and a loop that reads every page: "Lists" in `references/pivotly-api-auth.md`. `tenantId` as a key is ignored; use a `filterModel` entry on the field `tenantId`. Ids must be UUIDs.
+
+| Method | Permission | Notes |
 |---|---|---|
-| `slug` | | 1 to 255 characters. |
-| `item_type` | | In the path and body. |
-| `cfg_data` | | A JSON object; Core checks its content. |
-| `name` | the slug | At most 255. **Leaving it out on an update renames the item to its slug.** |
-| `description` | `None` | At most 1000; not sent when empty. |
-| `id` | `None` | Set to update, leave out to create. |
-| `version` | `None` | Positive int; how Core uses it is an open question. |
-| `enabled` | `True` | Always sent. **On an update pass the current value, or a disabled item is enabled again.** |
-| `user_id` | `1` | Accepted, never sent. |
+| `transaction_get(id)` | `transaction.view` | the way to follow your own writes (below). Unknown id: 404 `Transaction not found` |
+| `transactions_archive_list(filters=None)` | `transaction_archive.list` | same rows, without `input`, `response`, `changes` and `log` |
+| `transaction_archive_get(id)` | `transaction_archive.view` | unknown id: 404 `Transaction archive not found` |
+| `transactions_list(filters=None)` | `transaction.list` | **doesn't work in a normal run** (below) |
+| `jobs_list(filters=None)` | `job.view` | |
+| `job_get(id)` | `job.view` | the keys of `jobs_list` plus `inputData`, `configData`, `metaData`, `resultData`, and `stepLogs` for a workflow run |
+| `jobs_by_item(item_id)` | `job.view` | the config item's **id**, not its slug; only its 25 newest jobs. For more, `jobs_list` with a filter on `itemId` |
+| `workers_list(filters=None)` | `worker.list` | also `includeArchived` and `includeStale`, each the text `'true'` or `'false'` |
 
-It cannot send `parent_item_id`, `full_path`, `area` or `acl_required`. Errors: 400 `Slug is required`, `Slug must be less than 255 characters`, `Name must be less than 255 characters`, `Description must be less than 1000 characters`, `Invalid UUID format`; 403 `Unknown error`; 409 when Configuration Transport locks the item; Core's 400/409 answers. It changes configuration: flag it.
+**`transactions_list` needs a tenant that a script can't send.** Unless the run identity has the all-access permission, it answers 400 `... is tenant-scoped and p_auth.tenant_id is missing`, and `call` doesn't help. Use `transaction_get` with the `tx_id` from each write's `meta`.
 
-## Jobs and workers (read only)
-
-### `jobs_list`
+**Transaction keys:** `id`, `tenantId`, `transactionTargetType`, `opTypeReq`, `opTypePerf`, `latency`, `domain`, `system`, `coreRecordId`, `jobSlug`, `jobId`, `createdBy`, `createdAt`, `modifiedAt`, `status`, `result`, `skipped`, `versionChanged`, `attemptCount`, `maxAttempts`, `bundleId`, `bundleSeq`, `groupId`, `parentTxId`, `input`, `response`, `changedCols`, `changes`, `log`. **`input`, `response`, `changes` and `log` are JSON text or `None`:** use `json.loads`. `status` is `complete` when Core is done, and `result` (`success`, `skipped`, `warning`, `error`) says how it ended. `opTypePerf` only repeats `opTypeReq`; what Core really did is `transaction_type_performed` in `response`.
 
 ```python
 import json
 
-result = api.jobs_list(filters={
-    "pageSize": 10,
-    "sortModel": json.dumps([{"field": "createdAt", "sort": "desc"}]),
-    "filterModel": json.dumps([
-        {"field": "itemSlug", "operator": "equals", "value": "daily-sales-sync"},
-        {"field": "result", "operator": "equals", "value": "error"},
-    ]),
-})
-for job in result.get("data") or []:
-    print(job["id"], job["status"], job["result"], job["message"])
+tx = api.transaction_get(tx_id)['data']
+if tx['status'] == 'complete' and tx['result'] != 'success':
+    answer = json.loads(tx['response'] or '{}')
+    print(tx['result'], answer.get('result', {}).get('message') or answer.get('message'))
 ```
 
-`jobs_list(filters: Optional[Dict] = None) -> Dict`, `GET /api/v3/jobs/`. Permission `job:view`. Newest first by default; with `pagination`.
+**Job keys:** `id`, `itemId`, `itemType`, `itemSlug`, `itemName`, `itemVersion`, `status`, `result`, `message`, `createdAt`, `requestedToStartAt`, `startedAt`, `endedAt`, `duration`, `createdBy`, `runAsId`, `runAsIdentityName`, `scheduleId`, `queueName`, `workerName`, `priority`, `retryCount`, `maxRetries`, `retryReason` and others.
 
-- Row keys: `id`, `tenantId`, `scheduleId`, `createdAt`, `modifiedAt`, `duration`, `createdBy`, `createdByIdentity`, `modifiedByIdentity`, `modifiedBy`, `runAsId`, `runAsIdentity`, `effectiveRunAsId`, `runAsIdentityName`, `itemId`, `itemType`, `itemSlug`, `itemName`, `itemDescription`, `itemVersion`, `priority`, `queueName`, `workerName`, `dbPid`, `osPid`, `systemSlug`, `status`, `result`, `requestedToStartAt`, `startedAt`, `endedAt`, `message`, `retryOfRunId`, `retryCount`, `maxRetries`, `retryReason`.
-- `status`: `pending`, `processing`, `cancel_requested`, `complete`. Once `complete`, `result` is `success`, `warning`, `error`, `canceled` or `skipped`; before that `not_set`.
-- No input or output in the rows: use `job_get`.
+**`status` `complete` only means that the job ended.** `result` says how: `success`, `warning`, `error`, `skipped`, `cleared` or `canceled` (a script's job never ends with `cleared`). Until then, `status` is `pending`, `processing` or `cancel_requested`, and `result` is `not_set`.
 
-### `job_get`, `jobs_by_item`
-
-| Method | Route | Notes |
-|---|---|---|
-| `job_get(id: str)` | `GET /api/v3/jobs/{id}` | `job:view`. The row plus `inputData`, `configData`, `metaData`, `resultData` (for a script job: `output`, `error`), and `stepLogs` for workflows. 400 non-UUID; 404 `Job not found`. |
-| `jobs_by_item(item_id: str)` | `GET /api/v3/jobs/item/{item_id}` | `job:view`. `item_id` is the item's **UUID**, not its slug. No paging is sent: only the first 25 jobs. For more, use `jobs_list` with a `filterModel` on `itemId` or `itemSlug`. |
-
-```python
-job = api.job_get("0b8e7f2c-3d4a-4f6b-9c1d-2e3f4a5b6c7d")["data"]
-output = (job.get("resultData") or {}).get("output")
-```
-
-### `workers_list`
-
-```python
-result = api.workers_list(filters={"includeStale": "true", "pageSize": 100})
-for worker in result.get("data") or []:
-    print(worker["workerName"], worker["workerType"], worker["lastKnownStatus"])
-print(result["meta"].get("hidden_stale_records"))
-```
-
-`workers_list(filters: Optional[Dict] = None) -> Dict`, `GET /api/v3/workers/`. Permission `worker:list`. Operators: `equals`, `contains`, `startsWith`, `endsWith`, `isEmpty`, `isNotEmpty` only. Extra keys `includeArchived` and `includeStale` must be the **strings** `"true"` / `"false"` (a Python `True` gets 400). Rows: `workerName`, `workerType`, `workerDisplayName`, `createdBy`, `createdByIdentity`, `createdAt`, `modifiedBy`, `modifiedByIdentity`, `modifiedAt`, `stopRequested`, `lastKnownStatus`, `info`; `meta.hidden_stale_records` counts hidden stale rows. Hidden by default: workers whose `workerType` is not `core_api` or `python_runner` (unless the `filterModel` names `workerType`), `archived` ones (unless `includeArchived` or a `lastKnownStatus` filter), and stale ones (`python_runner`, `stopped`, unchanged 24 h; unless `includeStale`).
-
-## Variables, settings and secrets
-
-To read one variable at run time use `get_env_variable`; to read a secret use `get_privileged_secret` (see `secrets-variables-connections.md`). These methods manage the stored rows.
-
-### `variables_list`
+The ten newest jobs of one script:
 
 ```python
 import json
 
-result = api.variables_list(filters={
-    "filterModel": json.dumps([{"field": "slug", "operator": "startsWith", "value": "erp-"}]),
-})
+latest = api.jobs_list({
+    'pageSize': 10,
+    'sortModel': json.dumps([{'field': 'createdAt', 'sort': 'desc'}]),
+    'filterModel': json.dumps([{'field': 'itemSlug', 'operator': 'equals', 'value': 'daily-sales-sync'}]),
+})['data']
 ```
 
-`GET /api/v3/variables/`, permission `variable:list`. A filter `value` cannot be a list. Rows: `id`, `createdAt`, `createdBy`, `createdByIdentity`, `modifiedAt`, `modifiedBy`, `modifiedByIdentity`, `slug`, `variableType` (`env`, `secret`), `scope` (`global`, `tenant`, `app`, `job`, `prompt`), `scopeSlug`, `value`, `vaultAlias`, `origin` (`user_defined`, `system`), `isLocked`, `isActive`, `description`, `isSystemVar`. A `secret` variable has `value` `None` and `vaultAlias` set.
+**Workers:** archived and stale workers, and worker types other than `core_api` and `python_runner`, are left out by default; `meta['hidden_stale_records']` counts the stale ones. For another type, filter on `workerType`. Only the operators `equals`, `contains`, `startsWith`, `endsWith`, `isEmpty` and `isNotEmpty` work here. Keys: `workerName`, `workerType`, `workerDisplayName`, `createdAt`, `modifiedAt`, `stopRequested`, `lastKnownStatus`, `info` and others.
 
-### [writes] `variable_save`
-
-```python
-api.variable_save(
-    data={
-        "slug": "erp-base-url",
-        "variable_type": "env",
-        "scope": "global",
-        "value": "https://erp.example.com",
-    },
-)
-```
-
-`variable_save(data: Dict, parameters: Optional[Dict] = None) -> Dict`, `POST /api/v3/variables/` with `{"parameters": parameters or {}, "data": data}`. Permission `variable:create` or `variable:edit`. `data` has snake_case keys passed to Core; the backend reads `slug`, `variable_type`, `scope`, `scope_slug`, `value` (other keys Core accepts are an open question). `parameters["id"]` (the variable's UUID) updates an existing one. Scope `global` clears `scope_slug`. For `variable_type` `secret` the backend writes `value` to the secret store and saves the row with `vault_alias` = slug and `value` `None`. A script must never hard-code a secret `value`: take it from `get_privileged_secret` or do not write secrets from a script at all.
-
-### `settings_list`, [writes] `setting_save`
-
-```python
-settings = {row["slug"]: row for row in api.settings_list(filters={"pageSize": 100}).get("data") or []}
-api.setting_save(data={"slug": "report-footer", "value_text": "Internal use only"})
-```
-
-- `settings_list(filters)`: `GET /api/v3/settings/`, permission `setting:list`. Rows: `id`, `createdAt`, `createdBy`, `createdByIdentity`, `modifiedAt`, `modifiedBy`, `modifiedByIdentity`, `slug`, `valueText`, `valueJson`, `valueType`, `description`.
-- `setting_save(data: Dict, parameters: Optional[Dict] = None)`: `POST /api/v3/settings/`, permission `setting:create` (new and existing). The backend reads `slug` and `value_text`. Extra checks: `CORS_ALLOWED_ORIGINS` must be a `|`-separated list of bare origins (scheme + host + optional non-default port, for example `https://pivotly.example.com` and `https://pivotly.example.com:8443` written as `<origin>|<origin>` with no spaces), else 400 `CORS_ALLOWED_ORIGINS must list at least one origin (pipe-separated)` or `Invalid CORS origin(s): <list>. ...`; `NOTIFICATION_MODE` and `ENVIRONMENT_TYPE` pass a database interlock check first (refusal: 400). Changing settings affects the whole platform: flag it clearly.
-
-### `get_secret` — never works in a user script
-
-The secrets route needs a signed runner or service token; the client sends only `Authorization: Bearer <JWT>`. Without `secret:view`: `RuntimeError: Failed to fetch secret '<key>': Failed to make API request: API error (403): Unknown error`; with it: `... API error (400): Secret retrieval requires a signed request token. ...`. It returns a value only when `get_privileged_secret` already cached that key. Use `get_privileged_secret`.
+A script can't learn its own job id through the SDK.
 
 ## Prompts
 
-### [writes] `prompt_invoke`
+### `prompt_invoke` (writes: each call is a new, paid AI run)
+
+```text
+api.prompt_invoke(slug, variables=None, timeout=None) -> dict
+```
+
+- `POST /api/v3/prompts/{slug}/invoke`. Permission: `prompt.execute`. A prompt with a required file variable can't run through this method: it sends no files.
+- **Always pass `timeout=60` or more.** The server waits 45 seconds for the run by default, and 55 at most. The client's default is 30: it would give up first and send the prompt again, and every attempt is another paid run.
+- **It returns the prompt's own answer, not the envelope: there is no `data` key.** Check `status` first:
+
+| `status` | Meaning | Other keys |
+|---|---|---|
+| `complete` | the run ended in time | `output` (the model's answer), `jobId`, `promptId`, `promptVersion`, `usage`, `validation` |
+| `processing` | the run goes on | `job_id`, `poll_url` |
+
+- On `processing`, ask for the run; **don't invoke the prompt again**. `GET /api/v3/prompts/runs/{job_id}` needs only `prompt.execute` and has no envelope either. Its `status` is `processing`, then `complete`. Then `result` `success` or `warning` means `response` holds the answer in the first shape, without `jobId`; `error` or `canceled` means there is no answer to use. `job_get(job_id)` works too, with `job.view`: the answer is in `data['resultData']`.
+- **Print the run's id before you wait, and end the wait yourself.** When the Runner stops the script, everything it printed is lost, the id too, and a new start pays for the prompt again.
 
 ```python
 import time
 
-result = api.prompt_invoke(
-    "sentiment-analysis",
-    variables={"input_text": "The delivery was late again."},
-    timeout=60,
-)
-if result.get("status") == "processing":
-    job_id = result["job_id"]
-    for _ in range(10):
-        time.sleep(3)
-        job = api.job_get(job_id)["data"]
-        if job["status"] == "complete":
-            result = job.get("resultData") or {}
+from pivotly import call
+
+reply = api.prompt_invoke('prm-summarize', {'text': body}, timeout=70)
+if reply['status'] == 'processing':
+    job_id = reply['job_id']
+    print('Prompt run:', job_id)
+    for _ in range(24):   # two minutes: needs a time limit of 4 minutes or more (below)
+        time.sleep(5)
+        run = call(f'/api/v3/prompts/runs/{job_id}', method='GET')
+        if run['status'] == 'complete':
             break
-print(result.get("output"))
+    else:
+        raise SystemExit(f'Prompt run {job_id} is still going. Read it later; do not invoke it again.')
+    if run['result'] not in ('success', 'warning'):
+        raise RuntimeError(f"Prompt run {job_id} ended with {run['result']}")
+    reply = run['response']
+print(reply['output'])
 ```
 
-**Signature:** `prompt_invoke(slug: str, variables: Optional[Dict] = None, timeout: Optional[int] = None) -> Dict`. `POST /api/v3/prompts/{slug}/invoke` with `{"variables": variables or {}}`. Permission `prompt:execute`. Each call queues a prompt run as a job (it uses the model provider and costs tokens): list it as a side effect.
+- A `complete` answer can still break the prompt's output rules: then `validation['outputContractResult']` is `failed` and `validation['warnings']` says why. Warnings alone don't mean that.
+- `usage` holds `provider`, `model`, `tokensInput`, `tokensOutput`, `tokensTotal`, `estimatedCost`, `latencyMs`.
+- The wait counts toward the run's time limit, 30 seconds by default. A script can't change it: tell the user an admin must raise `SCRIPT_TIMEOUT` when prompts take longer. The sample waits up to 70 seconds for the first answer and then two minutes. With a lower limit, use fewer rounds, so that the script ends by itself before the limit.
+- Errors: 404 `Prompt "<slug>" is disabled` or `"<slug>" is not a prompt (found <type>)`; 400 `Prompt "<slug>" has invalid configuration (missing template)` or `Prompt "<slug>" has incomplete model settings (need provider)`; 400 with the problems of your variables, joined with `; `, for example `Required file variable "<name>" is missing`; 400 or 422 `Unknown error` (the run itself failed; 422 = the answer broke the output rules; read the run's job); `... too many 502 error responses` (the provider failed, and the prompt was already sent four times).
 
-- `variables` are checked against the prompt's variable list. The SDK cannot send file variables, so a prompt with a required file variable always fails.
-- The backend waits for the run (45 s by default, never more than 55 s; deployment settings). Finished: the answer is the run's result. Not finished: 202 `{"status": "processing", "job_id": "<uuid>", "poll_url": "<path>"}`, returned without raising; poll `job_get(job_id)` (needs `job:view`) until `status` is `complete` and read `resultData`.
-- **Always pass `timeout=60`.** With the default 30 s the client times out while the backend still waits, and the SDK's retry queues a new run each time. Leave room in the job's time limit.
+## Reports
 
-The result is not an envelope:
+### `report_execute` (writes: starts a report run; file outputs are saved)
 
-```json
-{
-  "status": "complete",
-  "jobId": "0b8e7f2c-3d4a-4f6b-9c1d-2e3f4a5b6c7d",
-  "promptId": "7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d",
-  "promptVersion": 3,
-  "output": {"sentiment": "negative"},
-  "usage": {"provider": "<provider>", "model": "<model>", "tokensInput": 120, "tokensOutput": 8, "tokensTotal": 128, "estimatedCost": 0.0004, "latencyMs": 900},
-  "validation": {"outputContractResult": "passed", "warnings": []}
-}
+```text
+api.report_execute(slug, parameters=None, data=None, wait=False, timeout=None) -> dict
 ```
 
-`output` is the model's answer; `validation.outputContractResult` is `passed`, `failed` or `skipped`.
+- `POST /api/v3/reports/{slug}/execute` (plus `?wait=true`). Permission: `report.execute` for the run identity.
+- **Without `wait`** (preferred): 202, `data = {executionId, statusUrl}`. It only means the run was accepted; a failure shows only in `report_execution_status`. A script can't stop a report once it runs.
+- **With `wait=True`**, pass a `timeout` longer than the whole report: when the client gives up, the server stops that run and the SDK starts a new one. Add up the data sources, which run one after another (a script source may take its own `timeout`, 60 seconds by default; domain and data view sources have no limit), then the output: up to 15 s for `interactive` and `html`, 30 for `csv`, 60 for `pdf`, 180 for `xlsx`, tried once more after 5 s. 360 is enough for most reports with quick sources, but not for `xlsx`.
+- Both ways count toward the run's own time limit (30 seconds by default).
+- With `wait=True`, `data` holds `jobId`, `slug`, `outputFormat`, `sources`, sometimes `warnings`, and the output: `resolvedSections` with `resultInBlob` (`interactive`; a large result has `fileKey` and `downloadUrl` instead), `htmlContent` (`html`), or `fileKey` (for `file_get`) and `downloadUrl` (for `download_file`).
+- `warnings` lists only the data sources that returned no rows.
+- The body also accepts `filters` and `run_as_id`, which this method can't send. A `run_as_id` doesn't change whose permission is checked.
+- Errors: 404 `Report has not been published not found` (not published, or no such report); 400 `Parameter validation failed`, with the reasons in the details; 400 `Unsupported render combination: reportType="<type>" + outputFormat="<format>"` (an `interactive` report gives `interactive` or `pdf`, an `html` report `html` or `pdf`, a `dataset` report `csv` or `xlsx`: change the report's definition); with `wait`, 400/403/409/422 `Report data source "<key>" failed: <message>`. Any other failure with `wait` is a 500, so the report runs again and the text is lost; run it without `wait` to see `error`.
 
-Errors: 404 `Config item not found`, `"<slug>" is not a prompt (found <type>)`, `Prompt "<slug>" is disabled`; 400 `Prompt "<slug>" has invalid configuration (missing template)`, `Prompt "<slug>" has incomplete model settings (need provider)`, variable errors joined by `; ` (for example `Required file variable "<name>" is missing`), `Prompt run could not be queued`; 403 `Unknown error`. A run that finished with `status: "error"`: 502 when a warning starts with `AI Provider error` or the run ended with no result (retried, so the prompt runs up to 4 times; seen as `Max retries exceeded`); 422 when the output contract failed; 400 otherwise. Those answers show as `API error (422): Unknown error`; the full result is on `err.__cause__.response.json()`.
-
-## Notification gate and event log
-
-`send_email` calls both of these itself (see `messaging.md`). Call them yourself only when you send through another channel and want the same check; `apply_gate` combines them.
-
-### `notification_gate_evaluate`
+Start it, then wait for it:
 
 ```python
-assessment = api.notification_gate_evaluate("email", ["ops@example.com", "cfo@example.com"])
-if assessment.get("action", "block") == "block":
-    print("Not sent:", assessment.get("message"))
+import time
+
+execution_id = api.report_execute('rpt-sales', parameters={'region': 'emea'})['data']['executionId']
+print('Report run:', execution_id)
+for _ in range(4):   # 20 seconds: stay below the time limit of the run
+    time.sleep(5)
+    st = api.report_execution_status('rpt-sales', execution_id)['data']
+    if st['status'] not in ('pending', 'running'):
+        break
+else:
+    raise SystemExit(f'Report run {execution_id} is still going. Read its status later.')
+if st['status'] != 'complete':
+    raise RuntimeError(f"Report {st['status']}: {st['error']}")
+print(st['downloadUrl'], st['warnings'])
 ```
 
-`notification_gate_evaluate(channel: str, recipients: List[str]) -> Dict`, `POST /api/v3/notification-gate/evaluate`. Permission `setting:view`. `channel`: `email`, `phone` or `webhook`; `recipients`: at least one. Returns only the answer's `data`: `action` (`allow`, `restrict`, `block`; **missing counts as `block`**), `message`, `delivered_addresses`, `subject_prefix`, `body_prefix_text`, `body_prefix_html`, `mode`, `environment_label`, `dropped_recipients`, `rerouted_recipients` (which keys the database really sends is an open question). Errors: `ValueError: channel is required`; `ValueError: recipients must be a non-empty list`; 400 bad channel or recipient; 403 `Unknown error`. Treat any error as "do not send".
-
-### [writes] `app_event_log`
+In one call, for a report whose output isn't `xlsx`:
 
 ```python
-api.app_event_log({
-    "eventType": "export_finished",
-    "eventCategory": "integration",
-    "severity": "info",
-    "sourceService": "daily-sales-sync",
-    "message": "Exported 120 orders to the ERP",
-    "eventData": {"count": 120},
-})
+report = api.report_execute('rpt-sales', parameters={'region': 'emea'}, wait=True, timeout=360)['data']
+print(report['jobId'], report.get('downloadUrl'), report.get('warnings'))
 ```
 
-`app_event_log(event: Dict) -> None`, `POST /api/v3/app-events`. Permission admin\_log:create.
+### `report_execution_status`
 
-| Key | Req. | Notes |
-|---|---|---|
-| `eventType`, `eventCategory`, `sourceService`, `message` | yes | At least 1 character each. |
-| `severity` | yes | `info`, `warn`, `error` or `critical`. |
-| `eventData` | no | Any JSON object. |
-| `sourceItemId`, `sourceJobId` | no | UUIDs. Leave the key out rather than sending `None` (refused). |
+```text
+api.report_execution_status(slug, execution_id) -> dict
+```
 
-It **never raises**: the SDK swallows every error, so a refused event is lost silently. Check the keys yourself.
+- Permission: `report.execute`. `data` is `{executionId, slug, status, outputFormat, createdAt, startedAt, completedAt, sources, error, downloadUrl, htmlContent, resolvedSections, resultInBlob, warnings}`.
+- `status` is `pending`, `running`, `complete`, `failed` or `cancelled`. `error` is `None`, or a dict with `phase`, `code`, `message` and sometimes `sourceKey` and `detail`. An unknown id, or one from another report: 404 `Execution not found`. One that isn't a UUID: a 500, so you only see `... too many 500 error responses`.
+
+### Retired: `report_execution_result`, `report_execution_cancel`
+
+Both routes always answer 410 (`Execution result retrieval is deprecated. ...`, `Cancellation via DELETE is deprecated. ...`). Never use them; use `report_execute(..., wait=True)` or `report_execution_status`.
+
+## Variables, settings and secrets
+
+### `variables_list`, `settings_list`
+
+```text
+api.variables_list(filters=None) -> dict    # permission variable.list
+api.settings_list(filters=None) -> dict     # permission setting.list
+```
+
+- `filters`: `page`, `pageSize`, `sortModel`, `filterModel` (list rules as above). Without them you get only the 25 newest.
+- Variable rows: `id`, `slug`, `variableType` (`env` or `secret`), `scope`, `scopeSlug`, `value` (always `None` for a secret), `vaultAlias`, `origin`, `isLocked`, `isActive`, `isSystemVar`, `description`, `createdAt`, `modifiedAt` and others. Setting rows: `id`, `slug`, `valueText`, `valueJson`, `valueType`, `description`, `createdAt`, `modifiedAt` and others.
+- To read one variable's value, use `get_env_variable` (`references/secrets-variables-connections.md`). One setting's value:
+
+```python
+import json
+
+only = json.dumps([{'field': 'slug', 'operator': 'equals', 'value': 'sync-batch-size'}])
+found = api.settings_list({'filterModel': only})['data']
+batch_size = int(found[0]['valueText']) if found else 500
+```
+
+### `variable_save` (writes)
+
+```text
+api.variable_save(data, parameters=None) -> dict
+```
+
+`POST /api/v3/variables/`. Permission: `variable.create` or `variable.edit`. **`parameters` decides between create and change;** a `slug` in `data` never finds an existing variable.
+
+- **Create:** leave `parameters` out. `data` needs `slug`, `variable_type` (`env` or `secret`), `scope` (`global`, `tenant`, `app`, `job` or `prompt`) and `value`. A scope other than `global` also needs `scope_slug`.
+- **Change:** name the variable in `parameters`, by `id`, or by `slug` with its `scope_slug` (a `slug` alone finds only a global one). Only the keys in `data` change.
+- `data` keys are snake_case: `slug`, `variable_type`, `scope`, `scope_slug`, `value`, `description`, `is_active`. The returned row is snake_case too.
+- **Never use it to set up what the script itself needs.** An `env` variable or secret the script reads is created and approved by an admin; a script may save a variable only as part of the job the user asked for, such as the date of its last sync.
+- Use each slug once: `get_env_variable` takes only a slug, so a script can't say which scope it means.
+
+```python
+api.variable_save({'slug': 'last-sync', 'variable_type': 'env', 'scope': 'global',
+                   'value': '2026-12-15'})
+
+api.variable_save({'value': '2026-12-16'}, {'slug': 'last-sync'})
+```
+
+When you don't know if it exists, look first:
+
+```python
+import json
+
+only = json.dumps([{'field': 'slug', 'operator': 'equals', 'value': 'last-sync'},
+                   {'field': 'scope', 'operator': 'equals', 'value': 'global'}])
+found = api.variables_list({'filterModel': only})['data']
+if found:
+    api.variable_save({'value': '2026-12-16'}, {'id': found[0]['id']})
+else:
+    api.variable_save({'slug': 'last-sync', 'variable_type': 'env', 'scope': 'global',
+                       'value': '2026-12-16'})
+```
+
+- 409 `duplicate key value violates unique constraint "..."`: a create, but the slug exists in that scope; send `parameters`. 409 `... violates check constraint "..."`: no `scope_slug`. 400 `invalid input value for enum ...`: unknown `variable_type` or `scope`.
+- **Other refusals are 500s whose text is lost.** Usual causes: a create without `slug`, `variable_type`, `scope` or `value`; `parameters` that match no variable (check `scope_slug`); a change that sets `value` to `None`; a change of a secret's value without `variable_type` and `slug` in `data`; a new slug or scope for a system variable.
+- **Secrets:** to change one, send `variable_type`, `slug` and `value` in `data` and its `id` in `parameters`. If the save is then refused, the stored secret has already changed. The value must come from `get_privileged_secret` or the outside system, never from the source. Never store a credential as type `env`: variables aren't redacted.
+
+### `setting_save` (writes: settings apply to the whole platform)
+
+```text
+api.setting_save(data, parameters=None) -> dict
+```
+
+`POST /api/v3/settings/`. Permission: `setting.create`, for changes too.
+
+- **Create:** leave `parameters` out; `data` needs `slug`, and `value_text` or `value_json`.
+- **Change:** name the setting in `parameters`, by `id` or `slug`. Only the keys in `data` change.
+- `data` keys: `slug`, `value_text` (text), `value_json` (any JSON), `value_type` (a free label), `description`. `key` and `value` are ignored.
+- 409 `duplicate key value ...`: a create, but the slug exists. A 500 (text lost): no `slug`, no value, or `parameters` that match no setting.
+- 400 when a value breaks one of these rules: `CORS_ALLOWED_ORIGINS` is one text with at least one origin, separated with `|` (an origin is a scheme and a host, with a port if needed, and no path); `NOTIFICATION_MODE` can be `enabled` only while `ENVIRONMENT_TYPE` is `prod`, and `ENVIRONMENT_TYPE` can't become `nonprod` while the mode is `enabled`.
+
+```python
+api.setting_save({'slug': 'sync-batch-size', 'value_text': '500'})
+
+api.setting_save({'value_text': '250'}, {'slug': 'sync-batch-size'})
+```
+
+### `get_secret`: doesn't work in a script
+
+`api.get_secret(secret_key)` sends only the run identity header, but the route needs a signed runner token. A key already fetched with `get_privileged_secret` comes back from the cache; anything else raises `RuntimeError: Failed to fetch secret '<key>': Failed to make API request: API error (400): Secret retrieval requires a signed request token. ...` (403 without `secret.view`). Always use `get_privileged_secret`.

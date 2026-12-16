@@ -1,151 +1,165 @@
-# Secrets, variables and connections
+# Secrets, variables and connections (doc §4)
 
-How a script gets a secret, an `env` variable or a connection's credentials through the Runner's capability tokens, and what each call returns and raises. Read it whenever a script needs a credential, a setting or a connection, or fails with `LookupError`, `OAuth2 credentials not configured` or a 401/403 on `/connections/<slug>/resolve` (§4).
+Read this when a script needs a secret, an environment variable or a connection's credentials, or when it fails with `Secret '<key>' not found`, `Variable '<slug>' not found`, a 401 or 403 from a resolve, or a `Secret` formatting error. It covers capability tokens and their timing, `get_privileged_secret`, `get_env_variable`, `resolve_connection`, the `Secret` object, the cache helpers, and what an admin must set up first.
 
-## How access is granted
+## Capability tokens: why the literal names and the timing matter
 
-| The script calls (literally) | The Runner sets | Token purpose | The SDK calls |
-|---|---|---|---|
-| `get_privileged_secret(...)` | `RUNNER_SECRET_TOKEN` | `secret_access` | `GET /api/v3/secrets/{key}` |
-| `get_env_variable(...)` | `RUNNER_VARIABLE_TOKEN` | `variable_access` | `GET /api/v3/variables/{slug}` |
-| `resolve_connection(...)` or `<Connector>.from_connection(...)` | `RUNNER_CONNECTION_TOKEN` | `connection_resolve` | `POST /api/v3/connections/{slug}/resolve` |
+`get_privileged_secret`, `get_env_variable` and `resolve_connection` (with every connector's `from_connection`) need a short-lived token that the Runner mints only when the script asks for it.
 
-**Call them by these names.** The Runner mints a token only when it finds a call whose function name is literally one of these, bare (`get_privileged_secret("k")`) or as an attribute (`pivotly.get_privileged_secret("k")`, `PostgresConnector.from_connection("con-orders-db")`). An alias (`from pivotly import get_privileged_secret as fetch`), a variable holding the function, or a wrapper function hides the call: the script then runs with no token and the call fails.
-
-**Call them early.** Each token is a signed JWT that expires **60 seconds after it is minted** (the backend allows 5 seconds of clock tolerance). It is minted before the script starts, so the clock is already running. Put every secret, variable and connection call at the top of the script, before slow work (queries, HTTP calls, loops). The SDK sends the token in the `x-python-runner-signed-token` header; the script never handles it.
-
-**What the backend checks as well:**
-
-- The job exists and is running (status `processing`). Otherwise secrets get 400 `Secret access is only permitted for active jobs`, variables 400 `Variable access is only permitted for active jobs`, connections 403 `Job not active`.
-- Secrets: the job has an item type and slug; the secret is approved for this script (an approved allowed-secret entry for this key, with this script as the consumer); the run's identity (its Run As account, else its creator) has `secret:view`, otherwise 403 `The run's identity does not have secret:view`.
-- Variables: the run's identity has `variable:view`; the variable has type `env` and is active.
-- Connections: the run's identity has `connection:view`.
-- Too many calls get `429 Too Many Requests`.
-
-**What a script sees when a token is missing or expired:**
-
-| Call | Token missing | Token expired, or a backend check fails |
+| Capability | Literal call names the Runner looks for | Token |
 |---|---|---|
-| `get_privileged_secret` | warning `PrivilegedSecretClient: RUNNER_SECRET_TOKEN not set — secret requests will fail with 401`, then `LookupError: Secret '<key>' not found or API error occurred` | `LookupError: Secret '<key>' not found or API error occurred`; the real status is in a log line on stderr |
-| `get_env_variable` | warning `VariableClient: RUNNER_VARIABLE_TOKEN not set — variable requests will fail with 401`, then `LookupError: Variable '<slug>' not found or API error occurred` | `LookupError: Variable '<slug>' not found or API error occurred` |
-| `resolve_connection`, `from_connection` | `RuntimeError: OAuth2 credentials not configured. Set CLIENT_ID and CLIENT_SECRET environment variables.` (the SDK falls back to `get_api()`) | `requests.exceptions.HTTPError`, e.g. `401 Client Error: Unauthorized for url: <BASE_URL>/api/v3/connections/<slug>/resolve` (expired), `403 Client Error: Forbidden for url: ...` (job not running, or no `connection:view`) |
+| secret access | `get_privileged_secret` | `RUNNER_SECRET_TOKEN` |
+| connection resolve | `resolve_connection`, `from_connection` | `RUNNER_CONNECTION_TOKEN` |
+| variable access | `get_env_variable` | `RUNNER_VARIABLE_TOKEN` |
 
-Stderr reaches the job result only when the script fails. Let the exception propagate.
+- **Detection is static.** Before the run, the Runner scans the source (and imported scripts) for calls with those names, as `f(...)` or `x.f(...)`. A call in a branch that never runs still counts.
+- **A call through another name is not detected**, for example `f = resolve_connection; f('x')` or a `getattr` lookup. The token is then missing. Always write the call with the function's own name.
+- **Lifetime: 60 seconds** from when the Runner builds the environment, just before the process starts. The backend allows 5 seconds of clock skew.
+- The backend serves these calls only while the job is `processing`.
 
-## `get_privileged_secret`
+**So:** call these functions at the top of the script, before any slow work (big reads, loops, vendor calls). A secret is cached after its first fetch; a variable isn't, so keep its value in a Python variable. Connectors that resolve their connection again later (`references/connectors.md`) fail once the 60 seconds are over.
 
-```python
-from pivotly import get_privileged_secret
+What a script sees when the token is missing or expired:
 
-api_key = get_privileged_secret("weather-api-key")
-headers = {"X-Api-Key": api_key.get_raw()}
-```
-
-**Signature:** `get_privileged_secret(secret_key: str) -> Secret`. Timeout 30 s; retried 3 times on 429 and 5xx.
-
-| Arg | Type | Req. | Notes |
+| Function | Token missing | Token expired or refused (401) | 429/5xx after 3 retries |
 |---|---|---|---|
-| `secret_key` | `str` | yes | The secret's key. Not empty, not only spaces. |
+| `get_privileged_secret` | a WARNING on stderr when the client is built, then `LookupError: Secret '<key>' not found or API error occurred` | the same `LookupError`, after the ERROR line `Secret API HTTP error for '<key>': status=401 body={'error': 'Unauthorized'}` | the same `LookupError`, after `Request failed for secret '<key>': <text>` |
+| `get_env_variable` | WARNING, then `LookupError: Variable '<slug>' not found or API error occurred` | the same, after `Variable API HTTP error for '<slug>': status=401 ...` | the same, after `Request failed for variable '<slug>': <text>` |
+| `resolve_connection` / `from_connection` | falls back to the run identity, which then needs `connection.view` | `requests.exceptions.HTTPError: 401 Client Error: Unauthorized for url: ...` | `requests.exceptions.RetryError`, unchanged |
 
-**Returns** a `Secret`. Cached for the rest of the run (a second call with the same key makes no request); the value joins redaction.
+The warnings are `PrivilegedSecretClient: RUNNER_SECRET_TOKEN not set — secret requests will fail with 401` and `VariableClient: RUNNER_VARIABLE_TOKEN not set — variable requests will fail with 401`. stderr is dropped when the run succeeds, so these lines show only in failed runs.
 
-**Raises:**
-
-| Error | Cause |
-|---|---|
-| `ValueError: secret_key must be a non-empty string` | Empty or non-string key |
-| `ValueError: secret_key cannot be whitespace only` | Only spaces |
-| `LookupError: Secret '<key>' not found or API error occurred` | Any failed request: no token, expired token, not approved, no permission, not found, timeout, network |
-| `RuntimeError: Secret '<key>' API returned unexpected payload type: <type>` | Response data is not an object |
-| `LookupError: Secret '<key>' has no 'value' in response` | No `value` |
-| `RuntimeError: Secret '<key>' value is not a string: got <type>` | `value` is not a string |
-| `ValueError: Secret '<key>' is empty. Secrets must have a non-empty value.` | `value` is `''` |
-
-**Finding the real cause of the `LookupError`:** the SDK logs one of these on stderr first, so it is in `resultData.error` when the exception fails the run: `Secret API HTTP error for '<key>': status=<status> body=<body>`, `Secret API envelope error for '<key>': <message>`, `Timeout fetching secret '<key>' after 30s`, `Request failed for secret '<key>': <detail>`.
-
-## `Secret`
+## `get_privileged_secret(secret_key: str) -> Secret`
 
 ```python
 from pivotly import get_privileged_secret
 
-password = get_privileged_secret("smtp-password")
-print(repr(password))          # <Secret:smtp-password [REDACTED]>
-raw = password.get_raw()       # pass this where a string is needed; never print it
+api_key = get_privileged_secret('vendor-api-key')
+headers = {'X-Api-Key': api_key.get_raw()}
 ```
 
-| Member | Behaviour |
+- `secret_key` is the secret's slug; surrounding spaces are stripped.
+- It sends `GET /api/v3/secrets/{secret_key}` with the runner token (3 retries on 429/500/502/503/504, 30-second timeout).
+- The backend checks, in order:
+  1. the token is valid for secret access (else 401, or 429 when rate-limited);
+  2. the job is `processing` (else 400 `Secret access is only permitted for active jobs`);
+  3. an **approved** allowed-secret row exists for this script's slug (else 400 `Secret is not allowed to be used`). The secret must be approved for the script in the Portal before the script can read it; the script can't do that itself (What an admin must set up, below). The same approval covers a `test_run` of that script;
+  4. the run identity has `secret.view` (else 403 `The run's identity does not have secret:view`).
+- Returns a `Secret`. It is cached under its key for the rest of the run, and its value is redacted from stdout and stderr from then on.
+- Every backend failure, timeout or network error becomes the same `LookupError`; the real reason is only in the ERROR line on stderr.
+
+| Exception | Message |
 |---|---|
-| `get_raw()` | The raw `str`. Use it only where the value is really needed: a header, a password argument, `PivotlyAPI(client_secret=...)`. |
-| `name` | The label (the secret key). |
-| `token` | A random UUID made for this object. Not the secret. |
-| `str(secret)` | Raises `RuntimeError: Direct stringification of Secret '<name>' is not allowed. Use .get_raw() for intentional access.` |
-| `f"{secret}"`, `format(secret)` | Raises `RuntimeError: Formatting Secret '<name>' is not allowed. Use .get_raw() for intentional access.` |
-| `repr(secret)` | `<Secret:<name> [REDACTED]>` |
-| `secret == other` | Compares the raw value with another `Secret` or a `str`. |
-| `hash(secret)` | Based on the random `token`; never use secrets as dict keys or in sets. |
-| `len(secret)` | The raw value's length. |
-| `bool(secret)` | Always `True`. |
+| `ValueError` | `secret_key must be a non-empty string` / `secret_key cannot be whitespace only` |
+| `LookupError` | `Secret '<key>' not found or API error occurred` |
+| `RuntimeError` | `Secret '<key>' API returned unexpected payload type: <type>` |
+| `LookupError` | `Secret '<key>' has no 'value' in response` |
+| `RuntimeError` | `Secret '<key>' value is not a string: got <type>` |
+| `ValueError` | `Secret '<key>' is empty. Secrets must have a non-empty value.` |
 
-Scripts get a `Secret` from `get_privileged_secret`; the constructor `Secret(raw: str, name: str)` refuses `None` (`ValueError: Secret '<name>' has None value`), a non-string (`TypeError: Secret '<name>' must be a string, got <type>`) and `''` (`ValueError: Secret '<name>' is empty string`).
+ERROR lines before the `LookupError`: `Secret API HTTP error for '<key>': status=<status> body=<body>`, `Secret API envelope error for '<key>': <message>`, `Timeout fetching secret '<key>' after 30s`, `Request failed for secret '<key>': <error>`.
 
-## `get_env_variable`
+Don't use `PivotlyAPI.get_secret`: it works only for a key already cached by `get_privileged_secret` (`references/pivotly-api-platform.md`).
+
+## `get_env_variable(slug: str) -> str`
 
 ```python
 from pivotly import get_env_variable
 
-region = get_env_variable("default-region")
+region = get_env_variable('default-region')
 ```
 
-**Signature:** `get_env_variable(slug: str) -> str`. Timeout 30 s; retried 3 times on 429 and 5xx.
+- Sends `GET /api/v3/variables/{slug}` with the runner token; retries and timeout as above.
+- The backend needs the job `processing` (else 400 `Variable access is only permitted for active jobs`) and `variable.view` on the run identity (else 403 `The run's identity does not have variable:view`). It returns only an **active** variable of type **`env`**; anything else is 404 `Variable with slug '<slug>' not found`.
+- Returns the value as a `str`. It is **not cached and not redacted**, so never put a credential in a variable. Keep settings there, such as host names, ids and scopes; a credential belongs in a secret.
 
-- The variable must have type `env` and be active; otherwise the backend answers 404 `Variable with slug '<slug>' not found`, which the script sees as the `LookupError` below.
-- The value is a `str`, **not cached and not redacted**. Use variables for settings (ids, URLs, scopes, host names), never for secrets.
+| Exception | Message |
+|---|---|
+| `ValueError` | `slug must be a non-empty string` / `slug cannot be whitespace only` |
+| `LookupError` | `Variable '<slug>' not found or API error occurred` (any HTTP error, 404 included, envelope error, timeout or network failure) |
+| `RuntimeError` | `Variable '<slug>' API returned unexpected payload type: <type>` |
+| `LookupError` | `Variable '<slug>' has no 'value' in response` (also when the stored value is `null`) |
+| `RuntimeError` | `Variable '<slug>' value is not a string: got <type>` |
 
-**Raises:** `ValueError: slug must be a non-empty string`; `ValueError: slug cannot be whitespace only`; `LookupError: Variable '<slug>' not found or API error occurred` (cause logged as `Variable API HTTP error for '<slug>': status=<status> body=<body>` and similar); `RuntimeError: Variable '<slug>' API returned unexpected payload type: <type>`; `LookupError: Variable '<slug>' has no 'value' in response`; `RuntimeError: Variable '<slug>' value is not a string: got <type>`.
-
-## `resolve_connection`
+## `resolve_connection(slug: str, force_refresh: bool = False) -> dict`
 
 ```python
 from pivotly import resolve_connection
 
-creds = resolve_connection("con-crm-api")
-token = creds["access_token"]          # never print creds or token
+creds = resolve_connection('crm-prod')
+base_url = creds.get('base_url')
 ```
 
-**Signature:** `resolve_connection(slug: str, force_refresh: bool = False) -> dict`. Sends `{"force_refresh": <bool>}`. Timeout 30 s; retried 3 times on 429 and 5xx (POST included).
+- Prefer a connector's `X.from_connection(slug)`, which calls this for you (`references/connectors.md`). Call `resolve_connection` directly only when no connector class fits.
+- `force_refresh=True` asks the backend to refresh the credentials, for example an OAuth access token.
+- **The connection must exist and be finished,** else 404:
+  - `Connection '<slug>' not found`: check the slug;
+  - `Connection '<slug>' has no connectorName in cfg_data not found`, `Connection '<slug>' has no secret_key — credentials not stored in Vault not found` (the texts really end that way) or `Vault secret '<key>' is empty or not found`: nobody finished connecting it. The user does that in the Portal.
+- **An OAuth token that can't be renewed** answers 500, so you see `RetryError` without the reason. Some connection types answer 400 instead, with a text such as `... Sign in to Mailchimp again.` In both cases, the user connects it again in the Portal.
+- **With the connection token:** `POST /api/v3/connections/{slug}/resolve` with body `{"force_refresh": <bool>}` (POST retried on 429/5xx, 30-second timeout). The backend needs the job `processing` (else 403 `Job not active`) and `connection.view` on the run identity (else 403 `The run's identity does not have connection:view`).
+- **Without the token:** the same POST through `get_api()` as the run identity, which needs `connection.view` (else 403 `You do not have the connection.view permission.`). If the run identity token is also missing, this raises `RuntimeError: OAuth2 credentials not configured. ...` (`references/pivotly-api-auth.md`).
+- **Returns** `data.credentials` (or `data` when there is no `credentials` key) as a dict of **raw strings**, not `Secret` objects. Which keys come back depends on the connection's connector type, and isn't documented per type (gap). Never guess a key: print only the **names** once in a test run, `print(sorted(creds))`, and read them with `.get(...)`.
+- As a side effect, the values of the keys `password`, `secret`, `access_token`, `token`, `api_key`, `client_secret` and `security_token` (4+ characters), and any private-key material, are cached so they're redacted from output. **Every other key prints in clear text,** for example `apiKey`, `refresh_token` or a connection string. Never print or log the dict.
 
-| Arg | Type | Req. | Default | Notes |
-|---|---|---|---|---|
-| `slug` | `str` | yes | | The connection's slug. |
-| `force_refresh` | `bool` | no | `False` | Ask the backend for fresh credentials. |
-
-**Returns** the connection's credentials as a plain `dict` (the backend's `credentials`; its keys depend on the connection type). The values of `password`, `secret`, `access_token`, `token`, `api_key`, `client_secret` and `security_token` join redaction; other keys do not. Never print the dict.
-
-Prefer `<Connector>.from_connection(slug)` (see `connectors.md`) when a connector class fits; use `resolve_connection` when you call the vendor yourself, for example with `HttpConnector`.
-
-**Raises:**
-
-| Error | Cause |
+| Exception | When |
 |---|---|
-| `requests.exceptions.HTTPError: <status> Client Error: ... for url: ...` | Non-2xx answer (not wrapped). Backend causes: `Connection '<slug>' not found`, `Connection '<slug>' has no connectorName in cfg_data`, `Connection '<slug>' has no secret_key — credentials not stored in Vault`, `Job not active` (403), missing `connection:view`. |
-| `requests.exceptions.HTTPError: resolve_connection envelope error: <message>` | A 2xx answer whose envelope says `error: true`. |
-| `RuntimeError: API base URL not configured. Set PIVOTLY_API_URL or API_BASE_URL environment variable.` | Neither variable set (the Runner sets both: report it). |
-| `RuntimeError: OAuth2 credentials not configured. ...` | No connection token: the call was not written by its literal name. |
+| `RuntimeError: API base URL not configured. Set PIVOTLY_API_URL or API_BASE_URL environment variable.` | token path, and the Runner has no API base URL |
+| `requests.exceptions.HTTPError`, requests' own text (`403 Client Error: Forbidden for url: <BASE_URL>/api/v3/connections/<slug>/resolve`) | token path, HTTP 400 or higher |
+| `requests.exceptions.HTTPError: resolve_connection envelope error: <message>` (plus ` (details: ...)`) | token path, error envelope |
+| `requests.exceptions.HTTPError: Failed to make API request: API error (<status>): <message>` | run-identity path |
+| `ConnectionError`, `Timeout`, `RetryError` from `requests`, unwrapped | token path |
 
-## Functions a script should not use
+On the token path the status is `err.response.status_code`, and the backend's message is only in `err.response.json()['message']`:
 
-| Name | Why |
+```python
+import requests
+from pivotly import resolve_connection
+
+try:
+    creds = resolve_connection('crm-prod')
+except requests.exceptions.HTTPError as err:
+    answer = err.response.json() if err.response is not None else {}
+    raise SystemExit(f"Could not resolve crm-prod: {answer.get('message') or err}")
+```
+
+`set_connection_token_provider` is a hook for the connector lane. A script has no other source of a valid connection token, so don't use it.
+
+## The `Secret` object
+
+`get_privileged_secret` returns a `Secret`, which keeps the value from being printed by accident.
+
+| Member | Behaviour |
 |---|---|
-| `set_connection_token_provider` | A hook for the worker process. A script cannot make a valid runner token. Call `resolve_connection` / `from_connection` by name instead. |
-| `clear_cache()` | Empties the secret cache (returns the count). Afterwards cached secrets are **no longer redacted**, and a new `get_privileged_secret` needs a token still inside its 60 s. Don't use it. |
-| `SecretCache`, `RedactingStream` | Internals of caching and redaction. The SDK installs redaction itself; values put in your own `SecretCache` are not redacted. |
-| `PivotlyAPI.get_secret` | Fails in every user script (see `pivotly-api-platform.md`). Use `get_privileged_secret`. |
+| `get_raw()` | the raw string. Use it only where the value is sent: a header, a driver's password argument, a connector constructor. Never print it |
+| `name` | the key it was fetched with |
+| `token` | a random UUID made at construction; not the secret and not an auth token |
+| `str(s)`, `print(s)`, `'%s' % s` | `RuntimeError: Direct stringification of Secret '<name>' is not allowed. Use .get_raw() for intentional access.` |
+| `f'{s}'`, `format(s)`, `'{}'.format(s)` | `RuntimeError: Formatting Secret '<name>' is not allowed. Use .get_raw() for intentional access.` |
+| `repr(s)` | `<Secret:<name> [REDACTED]>` |
+| `bool(s)` | always `True` |
+| `s == other` | compares raw values with another `Secret` or a `str` |
+| `hash(s)` | hashes `token`, so equal secrets hash differently: never use a secret as a dict key or set member |
+| `len(s)` | length of the raw value |
+
+Building `Secret(raw, name)` yourself neither caches nor redacts it (`None` raises `ValueError: Secret '<name>' has None value`, a non-string `TypeError: Secret '<name>' must be a string, got <type>`, `''` `ValueError: Secret '<name>' is empty string`).
+
+Fix for the formatting errors: pass `s.get_raw()` where the value is needed, and never print it. In an f-string the call goes inside the braces: `f'Bearer {s.get_raw()}'`.
+
+## The cache and redaction helpers
+
+A script rarely needs these:
+
+- `clear_cache() -> int` empties the SDK's secret cache and returns the count. Cleared values are **no longer redacted**, and fetching them again needs a token that's still valid. Don't call it.
+- `SecretCache` (`get`, `set`, `clear`, `size`, `get_all_raw_values`) is a name-to-`Secret` map. Redaction reads only the SDK's own cache, so values in your own instance aren't redacted.
+- `RedactingStream(stream, get_secrets_fn)` is what wraps stdout and stderr, from the first cached secret on. What it misses, an earlier log handler above all, is listed under Redaction in `references/runtime-and-sandbox.md`.
+- `key_material_secrets(credentials) -> list` returns the private-key strings in a credentials dict; it caches nothing.
 
 ## What an admin must set up
 
-Say so to the user when a script needs it; a script cannot create these for itself.
+A script can't create any of this for itself, and must never try, not even with `variable_save` or `config_item_save`. When the code needs one of these, say so to the user in the hand-over, and name who sets it up:
 
-- Each secret the script reads: stored, and approved for this script (allowed-secret entry with this script as consumer).
-- Each variable: type `env`, active.
-- The run's identity: `secret:view`, `variable:view`, `connection:view` as needed.
-- For `PivotlyAPI`: an app registration that is a Pivotly service account, with its client id, token endpoint and scope stored as `env` variables and its client secret as an approved secret (see `pivotly-api-auth.md`).
+- **each secret** the script reads: stored, and approved for this script;
+- **each variable:** type `env`, active;
+- **each connection:** created and finished connecting;
+- **each package** outside the default list: approved, or added to the Runner's list;
+- **the permissions of the run identity** (the script's Run As account, or whoever starts the run): `secret.view`, `variable.view` and `connection.view` as needed, plus those of the Pivotly calls the script makes (`references/pivotly-api-auth.md`).
