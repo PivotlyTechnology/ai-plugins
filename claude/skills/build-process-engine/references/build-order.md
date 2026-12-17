@@ -1,120 +1,125 @@
-# Build order, readiness check and amends
+# Build order: save, publish, amend
 
-Read this before Phase 1, before each stage's mode question (F7) and at each phase boundary (F4). `§` numbers cite the Process Engine record runtime reference, not shipped with this skill. Item contracts belong to the item docs (`domain.md`, `picklist.md`, `data-extension.md`, `template.md`, `form.md`, `action.md`, `process.md`, `rule-set.md`) and their skills; nothing here restates them (P2).
+How the Save stage and the Publish stage run, how "all" and "one at a time" differ, what is checked before the process goes live, and which change needs which publish. `§` cites the internal process engine reference (not shipped), `F` and `P` are the skill's own rules.
 
-## Intake and inventory (F2)
+## 1. The two stages (F4)
 
-- **Ask once,** as constrained choices where possible, only what the spec leaves open: the domain; stages, their order and which are terminal; which buttons each stage offers and where each goes; who may run each button (claims); what blocks or only warns before a button runs; fields required, read-only or bound to a list per stage; forms and when each is used; data extensions, templates and related records.
-- **Read what exists** (reads only, through the owning skills): the domain and whether it is published; the domain's process; the rule sets whose `cfg_data.domain` is the domain; the actions, forms, picklists, data extensions and templates they name; each form's publication.
-- **Mark each item** `new`, `reuse` or `change`. A `change` row shows before → after for every value that changes. Never recreate an existing item under a new slug unless the user asks.
+Saves never depend on another item being published: each save checks only that item's own content, and no save checks that an item it names exists (§6.3). So every save comes first, every publish after. Functional-area codes must already be published; they are outside the build.
 
-## The plan file (F3)
+**Save stage**
 
-Write `<domain_slug>-process-plan.md` from `references/plan-template.md`, keeping its sections and tables, and deliver it with the host's file delivery. It is the single source of truth: its status column is updated after each call, and it is re-delivered at the end of each phase and of the run. The user approves it before Phase 1; that approval covers no write (P2), and the save mode question (F7) follows it. How each template section is filled:
+| Phase | Items | Owning skill | Why here |
+| --- | --- | --- | --- |
+| 1 | Domains | `manage-domain` | Forms, rules and actions name its attributes |
+| 2 | Picklists | `manage-picklist` | Forms and rules bind them |
+| 3 | Data extensions and templates | `manage-data-extension`, `manage-template` | Forms and rules name them |
+| 4 | Forms | `manage-form` | Rules choose them |
+| 5 | Actions | `manage-action` | Rules offer them |
+| 6 | Process | `manage-process` | Declares the stage attributes the rule sets point to |
+| 7 | Rule sets | `manage-rule-set` | Name all of the above |
 
-| Template section | Filled from |
-|---|---|
-| 1. Use case | the intake answers: stages, order, terminal flag, buttons, what changes on screen (F2) |
-| 2. Starting point | the inventory reads: each item's slug, state today and plan `reuse` / `change` / `new` (F2) |
-| 3. Components | what each phase configures; every `change` row as before → after (F2); transition rules on `stage_transitions` (P5) |
-| 4. Build order and status | one row per call of the phases below, status updated after each call (F3, F4) |
-| 5. You do in the Portal | role grants and data access steps drafted by `admin-roles-permissions` / `admin-data-access-control` (P9), and the Portal tests below (P12); all unticked, never reported done |
-| 6. Check script | the Check phase's steps and every test record created (P7) |
-| 7. Open points | only gaps the docs and owning skills do not settle, never guessed (P10); a check the skill can't make is a Portal test, not an open point (P12) |
+**Publish stage**
 
-`references/worked-example.md` shows these filled in for one domain. Plan text uses plain words: no tool, operation or header names, no "app scope" or "platform context" (P13).
+| Phase | What | Owning skill | Why here (§6.1, §6.3) |
+| --- | --- | --- | --- |
+| 8 | Readiness check (P4) | this skill | A refused process publish can also remove the live one |
+| 9a | Publish the domains | `manage-domain` | The process publish refuses an unpublished domain |
+| 9b | Publish the picklists | `manage-picklist` | Options come from the picklist's own publication |
+| 9c | Publish the forms | `manage-form` | The process publish refuses a rule that names an unpublished form |
+| 9d | Publish the rule sets | `manage-rule-set` | The engine reads their current publications at every call |
+| 9e | Publish the process | `manage-process` | Last: it copies the actions, data extensions, templates, picklists and forms that the **saved** rules name |
 
-### Portal tests (P12)
+**After:** 10. Portal steps for the user (section 5). 11. Check (`check.md`).
 
-This skill's record calls run as the connected user and without an app (§3.1, §3.2), so they can't show what another user, or the same user inside an app, gets: an action's `authorized` flag and claims, a permission refusal, or data access on a write. Every such check in the plan (e.g. "only managers can Close") becomes an unticked test under "You do in the Portal", in plain words:
+- Skip a phase whose items are all `reuse`.
+- Never start a phase before the previous one is done, and never start the Publish stage before every save has succeeded.
+- Actions, data extensions and templates have no publish of their own. Say so in the plan instead of leaving their publish row open.
+- A saved data extension or template is used at once when the process publication holds no copy of it. And an action's required-field check always reads the **saved** data extension, copy or not (§6.1). Say both before saving a change to one that is in use.
 
-- who signs in;
-- the Process Engine Simulator's **App Slug** to set (the app the users work in);
-- which record or stage to open;
-- what they should see (the button available or not; **Simulate** passing, or refused).
+## 2. The two mode questions (F7)
 
-Example: "☐ Confirm only managers can Close: in the Process Engine Simulator (App Slug = your app), open a resolved request as a manager (Close available) and as a non-manager (Close not available)."
+| Question | When | Choices |
+| --- | --- | --- |
+| Save mode | Once, after the plan is approved, before phase 1 | "Save all (one confirmation)" · "One at a time" |
+| Publish mode | Once, after every save succeeded and the readiness check is shown | "Publish all (one confirmation)" · "One at a time" |
 
-The skill's own `authorized` result is never reported as what users will see, and these tests are never reported as done. A real run can fail with `persist_failed` for a user whose data access comes only from an app-scoped role (§10.2, §14 #16), so a claim test uses the button and **Simulate**, not a real run.
+Each is its own constrained-choice question: never combined, never preselected, never answered by the plan approval or by the other mode. A save-all confirmation never covers a publish. A stage with a single write skips the question and uses that write's own card.
 
-## Two stages, phases in order (F4)
+**One at a time:** each write gets its owning skill's own card (P2).
 
-Saves never depend on another item being published: each item's save checks only its own `cfg_data` (§6.4), and functional-area codes, which must already be published, are outside the build. So **every save comes before every publish**. Report each save as a draft and say which publish makes it take effect (P3). Skip a phase whose items are all `reuse`; never start a phase before the previous one is done, and never start the Publish stage before every save has succeeded.
+**Save all**
 
-**Save stage** (confirmation per F7's save mode)
+1. For every save of the stage, build the payload with the owning skill's rules and run its pre-save checks: `validate_schema` where the live tool lists it, and whatever else that skill requires before its card. Today the tools of all eight item types list `validate_schema`; if one doesn't on this server, its row says "no pre-save check".
+2. Fix mechanical issues yourself. Ask before any fix that changes a value the user gave. Resolve every gap: no placeholder reaches the card.
+3. ⚠️ Show the **Save all** card → Review card (render, then wait). A requested change rebuilds and re-checks, then shows a new card.
+4. On yes: run the saves in phase order. The owning skills' own cards are not shown, because this card is the confirmation. Read each result as the owning skill says, and update the plan after each call.
+5. STOP: report every item as a saved draft, then section 3.
 
-| # | Items | Owning skill | Why it matters later |
-|---|---|---|---|
-| 1 | Domain and related domains | `manage-domain` | Process publish refuses an unpublished target domain; records are read from the domain's live storage; related-record rules read published domains (§1, §6.4) |
-| 2 | Picklists | `manage-picklist` | The process publication copies the definition of a picklist a `field_rules` output names; static values follow the picklist's own publish, dynamic sources are queried live (§1.3, §6.1, §6.4) |
-| 3 | Data extensions, templates | `manage-data-extension`, `manage-template` | No publish of their own: the process publication keeps a copy, with a live fallback (§1, §6.1) |
-| 4 | Forms | `manage-form` | Process publish refuses a rule set naming a form with no publication; resolve reads the live form publication (§1, §6.1, §6.4) |
-| 5 | Actions | `manage-action` | No publish of their own: the process publication keeps a copy; an action missing from it is skipped silently (§1, §6.1) |
-| 6 | Process | `manage-process` | Stage attributes, stages, related domains, settings, record source (`process.md`) |
-| 7 | Rule sets | `manage-rule-set` | Process publish checks the **saved** rule sets' references; the runtime reads the **published** ones (§6.4, §6.1). Transition rules use `stage_transitions` (P5) |
+**Publish all**
 
-**Publish stage** (starts only once every save has succeeded; confirmation per F7's publish mode)
+1. Run the readiness check (section 3). The domain, forms and rule sets that this stage publishes earlier count as **scheduled**, not as published.
+2. ⚠️ Show the **Publish all** card → Review card (render, then wait). It shows the saved versions.
+3. On yes: publish in order. After each publish, verify it the way its owning skill says (a publication record, a publication read, `data.failed` for the process) before the next one.
+4. Right before the process publish, run points 1, 2 and 6 of the readiness check again. Never publish the process when an earlier publish failed or a point still fails.
+5. Report what is live.
 
-| # | Step | Owning skill | Notes |
-|---|---|---|---|
-| 8 | Readiness check | this skill | P4 below; shown before the publish mode question |
-| 9 | Publishes, in this order: domains → picklists → forms → rule sets → the process | `manage-domain`, `manage-picklist`, `manage-form`, `manage-rule-set`, `manage-process` | Verify each publish as its owning skill says before the next (a publication record or read; `data.failed` for the process). The process publish copies actions, picklist settings, data extensions, templates and attribute types (§6.1, §6.4, `process.md` §9.1). Never publish the process when an earlier publish failed or P4 still fails |
+A process publish that is refused answers HTTP 200 with `data.failed: true` (§6.3). It is not a success.
 
-**After**
+**A write that needs `confirm_irreversible`** (for example a domain publish that would drop data, sent with `confirm_data_loss: true`) is never part of a batch. If one turns up, the batch stops there and that write goes to its owning skill's own card (MCP-02).
 
-| # | Step | Owning skill | Notes |
-|---|---|---|---|
-| 10 | Portal steps | `admin-roles-permissions`, `admin-data-access-control` | Claims and data access are Portal-only; drafted, never reported done (P9) |
-| 11 | Check | this skill | `references/check.md` (P7) |
+**An error in an "all" run:** stop at once; nothing after the failed call runs. Follow the owning skill's error handling, record the failure in the plan, show the error, every item already saved or published, and the proposed fix, and wait (F6). Once it is fixed, ask: "Continue all" (a new card for the remaining writes) or "One at a time". Never retry unasked.
 
-No `save` with `operation_process-engine` before the process publish has succeeded (the end of Phase 9): without a process publication it writes the values, then fails (P6, §1, §10.3).
+**Resume (F5).** After an interruption, a compaction or a stop: re-read each plan item's live state through its owning skill's reads, mark what is saved or published, show what remains, and ask the mode again for the rest. An earlier "all" never carries over. Never run a finished call again.
 
-A process publish replaces the domain's previous publication and increments `version` (§6.4). A publish that reports only warnings still publishes (§6.4): show the warnings.
+**Amends and resumes** offer the same choice when there are two or more writes of the kind.
 
-## Save all, publish all, or one at a time (F7)
+## 3. Readiness check before the process publish (P4)
 
-- **Two separate decisions.** Ask the **save mode** once, after the plan is approved and before Phase 1: "Save all (one confirmation)" or "One at a time". Ask the **publish mode** once, after every save has succeeded and the readiness check is shown: "Publish all (one confirmation)" or "One at a time". Each is its own constrained-choice question: never combined with the other, never preselected, never answered by the plan approval. A save-all confirmation never covers a publish. A stage with a single write skips the question and uses that write's own card.
-- **One at a time:** each write gets its owning skill's own card (P2).
-- **Save all:**
-  1. For every save of the stage, build the payload with the owning skill's rules and run its pre-save check (`validate_schema` where its tool has one). Fix mechanical issues; ask about anything that changes a value the user gave, before the card. Resolve every gap first: no placeholder reaches the card.
-  2. ⚠️ Show one **Save all** card (layout in `SKILL.md`, "Review card") → render, then wait. A requested change rebuilds and re-checks the payloads and shows a new card.
-  3. On yes: run the saves in phase order. The owning skills' payload rules and pre-save checks apply; their own cards are not shown, because this card is the confirmation. Read each result as the owning skill says and update the plan after each call.
-- **Publish all:**
-  1. Run P4 first. An item the Publish stage itself will publish earlier (the domain, the forms, the rule sets) counts as scheduled, not as published.
-  2. ⚠️ Show one **Publish all** card, summarizing what was saved (slug and version), not the earlier payloads → render, then wait.
-  3. On yes: publish in Phase 9's order, verifying each before the next. Never publish the process when an earlier publish failed or P4 still fails. Report what is live at the end.
-- **On an error in an "all" run:** stop at once; nothing after the failed call runs. Show the error, every item already saved or published, and the proposed fix (F6). Once it is fixed, ask "Continue all" (a new card for the remaining writes) or "One at a time". Never retry unasked.
-- **Amends and resumes** (P8, F5) offer the same choice for their saves and their publishes when there are two or more of the kind.
+| # | Check | How to see it |
+| --- | --- | --- |
+| 1 | The domain is published | `config-item_domain` `get_published_info` |
+| 2 | Every form a `form_selection` rule names has a publication | `config-item_form` `get_publication` |
+| 3 | Every action, picklist, data extension and template a saved rule set names exists | Their `get_by_slug` |
+| 4 | `action_key` is unique across the actions the rule sets name | The saved actions |
+| 5 | Every stage-specific rule set's `stage_attribute` equals the `attribute` (the column) of a stage attribute the process declares (§6.7) | The saved rule sets and process. A mismatch gives no error at run time: the rule set is left out of every write |
+| 6 | Every rule set of the domain is published | The evidence below |
+| 7 | No other process holds the domain: the publish is refused when another process is published for it (§6.3) | The domain's process, read during intake |
 
-## Readiness check before the process publish (P4)
+Show every failing point, and publish only after the user's choice.
 
-Run every point at the start of the Publish stage (Phase 8), and again for points 1, 2 and 6 right before the process publish; show each failing item; publish only after the user's choice (§6.4, `process.md` §9.1).
+**Evidence for point 6.** Never say a rule set is published without one of these:
 
-1. The domain is published.
-2. Every form a `form_selection` rule names has a publication.
-3. Every action, picklist, data extension and template a **saved** rule set names exists.
-4. `action_key` is unique across the actions the rule sets name.
-5. Every stage-specific rule set's `stage_attribute` equals the `attribute` (the column) of a stage attribute the process declares (§6.5).
-6. Every rule set of the domain is published. Before the process is published the tools cannot tell: count it published only when its publish succeeded in this run; otherwise ask. Once the process is published (a diagnosis, a resume, an amend), a resolve gives evidence: a rule set listed in `transaction_policy.policy_trace.rule_sets`, or one whose rule slug appears in a `_matched_rule`, is published (§6.6). Without one of these, ask; never claim a rule set is published.
-7. No other process holds the domain: process publish refuses a domain that already has a published process under another slug (§6.4); the intake's read of the domain's process (F2) shows it.
+- its publish succeeded in this run;
+- the process is already published, and a resolve lists the rule set in `transaction_policy.policy_trace.rule_sets` (§6.13), or shows one of its rule slugs in a `_matched_rule`.
 
-## Resume (F5) and errors (F6)
+No evidence → ask the user. A rule-set read also returns `published_area`, `null` when there is no current publication: then it isn't published. Any other value is worth showing when you ask, but it doesn't replace the evidence. A published rule set whose `stage_attribute` the process doesn't declare is missing from the list too: check point 5 first.
 
-- **Resume.** After an interruption, a compaction or a stop on an error, re-read each plan item's live state through its owning skill's reads, mark what is saved or published, show what remains and continue. Never run a finished call again. Ask the mode (F7) again for what remains: an earlier "all" confirmation never carries over to a resumed run. A rule set counts as published only with P4 #6's evidence (once the process is published, `policy_trace.rule_sets` or a `_matched_rule`); otherwise ask.
-- **Errors.** Follow the owning skill's error handling, record the failure in the plan, show every item already saved or published and the proposed fix, and wait. Never retry unasked.
+**What no save and no publish catches (§6.3):** a rule whose criteria or fields name an attribute the domain doesn't have, unless it is a plain topic rule without `outputs`, `operations` and `enforced_on`, which the process publish does check; a record source whose data view isn't published; a modal or custom action that also has a target stage, derived writes or tasks, which are ignored at run time. Compare the plan with the domain yourself.
 
-## Amending after a build (P8, §6.2)
+## 4. Which change needs which publish (P8, §6.2)
 
-| You change | Publish that makes it take effect | Until then |
-|---|---|---|
-| A rule set's rules | the rule set (`manage-rule-set`) | the previous publication's rules |
-| Rules that name a new action | the rule set **and** a process republish | the action is silently absent; running it is refused with `action_no_longer_valid` (§14 #13) |
-| Rules that name a new picklist, data extension or template | the rule set only | the item is used from its latest saved version once the rule set is published, until a process publish copies it (§6.2) |
-| An action | a process republish (saving or publishing the action alone does not refresh the copy) | the action as last published with the process |
-| A form | the form (`manage-form`) | the previous form; the Simulator bundle keeps the old copy until a process republish |
-| A picklist's options | the picklist's own save or publish | — |
-| A picklist's source settings, or a referenced data extension or template | a process republish | the copy from the last process publish |
-| A domain | the domain publish, then a process republish | new columns appear in `record` at once; `attribute_types` stays old |
-| The process | a process republish (`process.md` §9.1) | the previous publication |
+| Changed | Publish | Until then |
+| --- | --- | --- |
+| A rule set's rules | The rule set | The previous rules apply |
+| A rule set that starts naming a **new action** | The rule set **and** the process | The button is silently absent |
+| A rule set that starts naming a new **data extension or template** | The rule set | The saved item is read until a process publish copies it |
+| A rule set that starts naming a new **picklist** | The rule set, and the picklist when it isn't published | A picklist that is only saved isn't used |
+| A rule set that starts naming a new **form** | The rule set, and the form when it isn't published. No process publish | `form_slug` is set and `form` is `null` while the form is unpublished |
+| An action | The process | The old button: target stage, claims, preconditions, derived writes, tasks |
+| A form | The form only | The previous layout. Only `rendering.form` of `render`, which has no layout, keeps the process's copy until the process is published again (§10.5) |
+| A static picklist's options | The picklist | The previous options |
+| A picklist's source type or attributes | The picklist, **and** the process when it holds a copy; the order doesn't matter | With a copy, one publish alone gives a mix of old and new |
+| A data extension or template | The process when it holds a copy; nothing when it doesn't | The copied version |
+| The domain | The domain, then the process | A new attribute is in the record after the first, its type after the second |
+| The process: stages, stage attributes, settings, record source | The process | The previous process |
+| A data view | The data view; also the process when it is the record source | The previous query |
 
-With two or more saves or publishes, offer F7's choice for each kind; otherwise each write is its own card in its owning skill (P2). After the publishes, re-run the relevant check (P7).
+**Does the process hold a copy?** Only of what a **saved** rule named at the last process publish; `component_manifest` of any resolve lists the slugs (§6.1, §6.6). A picklist is copied only when the rule names it with the flat key `picklist_slug`; one named as `picklist.slug` is not, and the engine reads its own publication.
+
+## 5. What goes where in the plan
+
+- **"You do in the Portal"** holds two things, as unticked boxes, never reported as done:
+  - role grants (a claim for a role) and data access changes, drafted with `admin-roles-permissions` and `admin-data-access-control` (P9);
+  - the tests only other users can do, in plain words (P12, `check.md` section 8).
+- **"Open points"** holds only gaps that neither this skill nor the owning skill settles (P10). Ask about them; never invent a value or a shape. A check you can't make yourself is a Portal test, not an open point.
+- **The plan is written for the user** (P13): in "Check call", say what is tried ("tried Submit without saving"), not a tool or operation name.

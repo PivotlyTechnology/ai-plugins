@@ -1,80 +1,132 @@
-# Check: records against the built process
+# Check: simulate and diagnose a record
 
-Read this for the Check phase (Phase 11) and for any simulation or diagnosis of a record (P7, P1). `§` numbers cite the Process Engine record runtime reference, not shipped with this skill.
+Read-only checks with `operation_process-engine` (P7). `§` cites the internal process engine reference (not shipped), `F` and `P` are the skill's own rules. This skill never calls `save` and never sets `persist`.
 
-## Order of work (P7)
+## 1. Which call answers which question
 
-1. **Find the record (P11).** Users name records by a business key (`SR-001`); every record call takes the record's id (a UUID, §10). Look it up with `transact-core-data` (`operation_core-data` `read`, filtered on the key the user gave; a read, no card). One match: use its id, stage and `version_token`. Several: ask which. None: say so and offer a test record.
-2. **Read-only first.** `resolve_new`, `resolve`, `resolve_with_state`, `validate` with `stage`, `render`, `resolve_log` (§10.1, §10.4–§10.8), and action dry runs with `simulate_action` (§10.2). A dry run writes nothing and needs no card.
-3. **Real things only on approval, one card each.** A test record inserted through `transact-core-data`, a real action run through `manage-action`, a `save` (§10.3) through this skill's Review card. List every test record in the plan's check script with its id.
-4. **At the end,** offer to delete each test record through `transact-core-data`, one card per delete.
+| Question | Operation | Notes |
+| --- | --- | --- |
+| What would a new record look like? | `resolve_new` | `caller_state` is the whole record; `{}` is allowed. The engine adds no defaults and no first stage: send the stage value, or stage rules don't match (§6.15, §10.7) |
+| What does this record show now? | `resolve` | Stored record. `resolve_labels` adds the labels of list values (§10.1) |
+| What would it show with these values? | `resolve_with_state` | Each key replaces the stored value, for this answer only. Another stage value shows the record as at that stage (§10.6) |
+| What is missing at a stage? | `validate` with `stage` | Stored record only; unsaved values can't be sent (§10.4) |
+| What would this button do? | `simulate_action` | Section 5 |
+| All options of a `domain_query` or `data_view` list | `render` | In `rendering.picklist_values`. `rendering.form` has no layout: read `specification.form` (§10.5) |
+| What did it show earlier? | `resolve_log` | Section 7 |
 
-## Which operation answers which question
+Is the process live at all? `resolve_new` with `caller_state: {}` answers with `process_slug` and `version` when it is.
 
-| Question | Call | § |
-|---|---|---|
-| What does a new record look like at stage X? | `resolve_new` with `caller_state` holding the stage in the primary stage attribute | §10.7 |
-| How does this stored record behave now? | `resolve` (`resolve_labels: "true"` for option labels) | §10.1 |
-| What if the user changed these values? | `resolve_with_state` with `caller_state` (not written) | §10.6 |
-| What is missing before it can move to stage X? | `validate` with `stage: "X"` | §10.4 |
-| What will the Simulator draw? | `render` | §10.5 |
-| Who resolved it, and what did they get? | `resolve_log` (`page`, `limit`) | §10.8 |
-| Would this button run, and what would it change? | `simulate_action` with `domain`, `recordId`, `action_slug`, `dry_run: true` (and optional `caller_state` with the record's attribute values only, never `_expands` or `_parameters` (P14), `override_notes`, `context`; never `version_token`), then `validate` with the target stage | §10.2 |
-| Run the button for real | ⚠️ `manage-action` real run, its own card, `version_token` from the latest resolve on a first-write-wins domain | §10.2, §6.11 |
-| Write field values | ⚠️ `save` with `caller_state` and `version_token` → Review card (render, then wait) | §10.3 |
+## 2. Read the specification
 
-A new record must be inserted before `resolve`, `validate` or a dry run can use it: insert through `transact-core-data` with every not-null column, the stage included (P6, §6.9), then resolve it by its new id.
+The answer is in `data` (`data.specification` for `render`).
 
-## Reading the specification (§6.6, §6.7)
+| Part | Read | § |
+| --- | --- | --- |
+| `stage`, `stages` | The record's stage. `null` when the attribute is empty | §6.6 |
+| `field_state` | Only fields with a matching rule. `visible`, `required`, `enabled`, `picklist`. **A property no rule sets is `false`** | §6.8 |
+| `form_slug`, `form` | The chosen form and its layout. Slug set and `form` `null`: the form isn't published | §6.6 |
+| `actions[]` | One entry per offered button. `eligible`: preconditions, required data extensions and related records at the target stage. `authorized`: the claims, **for this connection only** (section 8). `preconditions[].met` with its `message` says what is missing | §6.9 |
+| `data_extensions[]` | `resolution_status` other than `resolved` (`unresolved`, `invalid`): read `resolution_message` | §6.10 |
+| `templates` | `resolved_content` per template name | §6.10 |
+| `derived_values[]` | `status` `set` when the record already has a value, an empty text included. `deferred: true` (`workflow`, `script`): the engine doesn't compute it | §6.10 |
+| `related_records[]` | `status` `fulfilled` or `unfulfilled`, and `fulfillment`, below | §6.10 |
+| `validity` | `valid` is `true` when nothing with mode `block` is listed | §6.11 |
+| `transaction_policy` | A preview of the write-time **field** rules with `all_transactions` only. It doesn't show rules for stage changes, `enabled: false` rules, a refusal by a related-record step, or `outputs.derived_values` | §6.13 |
+| `component_manifest` | What the process publication holds a copy of | §6.6 |
 
-Every resolve returns the specification in `data` (`render` in `data.specification`); every key is always present.
+**`fulfillment`:** `manual` (default), `check`, `auto`, `assisted`. Only `auto` creates the missing record, and only in a real action run; every other value just looks it up (§6.10). Saving a record never creates it (§6.14).
 
-| Key | What it tells you |
-|---|---|
-| `stage`, `stage_ordinal`, `stages`, `stage_attributes`, `is_headless` | where the record is; headless → no actions (§6.5) |
-| `field_state.<attribute>` | `visible`, `required`, `enabled`, `picklist`, and `_matched_rule` (`slug`, `topic`, `priority`, `mode`). Only attributes some `field_rules` rule touched are listed; unset properties are `false` (§14 #8) |
-| `form_slug`, `form` | the form chosen by `form_selection`; `form: null` when it is not published (§6.1) |
-| `actions[]` | per action: `authorized` (claims), `eligible` (block preconditions, related-record and data-extension gates), `preconditions`, `related_records_gate`, `dex_gates`, `_matched_rule` |
-| `data_extensions[]` | `resolution_status` `resolved`, `unresolved` or `invalid`, with `resolution_message`; `matched_rule` |
-| `templates.<slot>[]` | `template_slug`, `resolved_content`, `_matched_rule` |
-| `derived_values[]` | `attribute`, `value`, `resolved`, `deferred` (`workflow`/`script` are never evaluated here), `status` |
-| `related_records[]` | `domain`, `fulfillment`, `status` `fulfilled`/`unfulfilled`, `mode`, `record_id` |
-| `validity` | `valid`, `violation_count`, `violations` (`required`, `picklist_invalid`, `related_record_missing`, plus policy-preview entries without `type`) |
-| `transaction_policy` | the policy preview for an update of `record`; `policy_trace.rule_sets` lists the rule-set publications it used |
-| `record`, `record_source` | the working record; a `data_view` record source replaces it and drops `caller_state` (§14 #14) |
-| `stage_readiness` | keyed by the current stage value of each stage attribute: `{ "<stage>": { "forward_actions": [ … ] } }`, one entry per selected `standard` action moving to a stage with a higher authored `ordinal`: `action_slug`, `target_stage`, `ready`, `checklist` (`required_field`, `data_extension`, `precondition`, `related_record`, each with `met`). Correct only when the authored ordinals follow the order of `stages[]`; `{}` when headless, with no stage set, or on a readiness failure: use `actions[].eligible` then (§6.6, §14 #10) |
+**`stage_readiness` is no use for buttons.** It is keyed by the current stage value of each listed stage attribute, `{ "<stage>": { "forward_actions": [] } }`, and `{}` when none has a value, so always when the process is headless. `forward_actions` is **always empty**: read `actions[].eligible` (§6.6).
 
-**Explain from `_matched_rule`.** Say which rule produced each result by the `_matched_rule` slug (or `matched_rule` on data extensions). Rules are applied by `priority` descending, then condition count, then rule-set slug, then position; `replace` ends a topic (§6.3). `debug` changes nothing and returns no trace of skipped rules: never promise one (P7, §6.8, §14 #15). When nothing matches a topic, it is empty (§6.3).
+## 3. Which rule produced what (§10.1)
 
-## Dry runs (§10.2, `simulate_action`)
+| Part | Field that names the rule |
+| --- | --- |
+| `field_state`, `actions`, `templates`, `dex_gates` | `_matched_rule` |
+| `data_extensions` | `matched_rule` (no underscore) |
+| `derived_values`, `related_records` | `rule_slug` |
 
-- A dry run checks the action's selection, type, claims, preconditions, data-extension and related-record gates, then returns the **simulated record** (stage change, derived writes, derived values applied). It skips the validity check, the write, tasks and the cleanup, so a dry run that passes can still fail for real with `validity_gate_blocked`: run `validate` with the target stage too (§14 #12).
-- Call: `simulate_action` with `domain`, `recordId`, `action_slug` and `dry_run: true`; optional `caller_state` (overlaid, not written; it holds the record's attribute values only, never `_expands` or `_parameters`, P14), `override_notes` (acknowledges `warn` checks) and `context`. The tool refuses a missing or non-`true` `dry_run` and any `version_token` before calling (tool supplement T1).
-- Dry-run refusals are **500** with the reason as `message` and in `meta.reason` (`action_no_longer_valid`, `action_type_not_executable`, `unauthorized`, `preconditions_not_met`, `dex_gates_not_met`, `related_records_not_met`); read `message` and `meta`, not the status (§14 #2). The action's own text is in `meta.preconditions[].message`. `validity_gate_blocked` comes only from a real run.
-- **Real runs are never made with this tool:** they go through `manage-action` (`config-item_action` `run`) with its own card, after the user's approval (P7). A real run returns `data: {}`: re-resolve to read the new stage (§14 #1). A real run writes without the app scope, so app-scoped data access can refuse it with `persist_failed` where a save succeeds (§14 #16).
+A rule saved without a slug shows as `rule-<position>`, counted from 0. Only the highest matching rule is named; a lower one can still have filled a missing property (§6.5). Rules that didn't match are never reported, and `debug` adds nothing: never promise a trace.
 
-## Validate (§10.4)
+## 4. Find the record (P11)
 
-Pass `stage` for the stage you mean; without it every stage of the primary stage attribute is checked and `violations` include stages the record is not in (§14 #11). Validate reads the stored row only, does not check picklist values and has no policy preview. Its violation types: `required`, `data_extension_required`, `data_extension_field_required`, `derived_value_missing`, `related_record_missing`. `persist` `"true"` is a write (needs a tenant, else 409 `23502`, §14 #20): only when the user asks, with its own card.
+`transact-core-data` → `operation_core-data` `read`, filtered on the key the user gave. It is a read: no card. One match: take its `id`, stage and `version_token`. Several: ask which. None: say so and offer a test record (section 9).
 
-## Checks only the user can make (P12)
+## 5. Dry-run an action
 
-`actions[].authorized`, a permission refusal (403 `{ error }`) and data access on a write are all evaluated for the connected user without an app (§3.1, §3.2), so they don't show what another user, or the same user inside an app, gets. Don't report them as what users will see: turn each such check into a Portal test in the plan (`references/build-order.md`, "Portal tests"). When telling the user why, use plain words (P13).
+1. `resolve` the record and find the button in `actions[]`. Not there: the rules don't offer it now (the checklist in section 6 says why, points 1, 2 and 6). `type` `modal` or `custom`: it can't be run or simulated here (§6.9).
+2. `validate` with the record's **current** stage. A violation there means a real run is refused with `validity_gate_blocked`, which a dry run never tests (§10.2). Three refinements:
+   - the button has `override_field_state: true`: `required` and `related_record_missing` don't block, the other kinds do;
+   - the run would send values for the missing fields: `validate` can't see them, so judge those lines yourself;
+   - the stage attribute is empty, or the process is headless: send no `stage`.
+3. `simulate_action` with `domain`, `recordId`, `action_slug`, `dry_run: true`, and only if needed:
+   - `caller_state`: the record's own attribute values. **Never `_expands`, never `_parameters`, at any depth (P14)**;
+   - `override_notes`: a note per warning that needs one, keyed by the precondition's `attribute` (or its `id`; `precondition_expression` for an expression). Any object passes a related-record warning that needs a note;
+   - `context`: extra values the rules read. Send `stage` and `process_settings` here if the action's derived writes use them (§6.12).
 
-## Resolve log (§10.8)
+   No card: nothing is written. The tool refuses `version_token` and any `dry_run` other than `true`.
+4. Read the answer. `data` is the record as it would be: new stage, derived writes and derived values applied. The message says "executed successfully" on a dry run too; tell the user nothing was saved. The slug in the message is the action that ran, which can be another one with the same `action_key`.
 
-Newest first; `page` (≥ 1) and `limit` (≥ 0); `from`/`to` are ignored. Each entry holds the full `spec_output` and the `caller_state` sent. The log is not scoped to the caller or tenant and is kept indefinitely (§14 #18): don't paste other users' entries unasked. `resolve_new` and dry runs are not logged here.
+**Refused** (HTTP 500, except the first row). Read `meta.reason`:
 
-## Rule didn't fire: checklist
+| `meta.reason` | Say |
+| --- | --- |
+| `access_denied` (403 `ACCESS_DENIED`) | They may view the process, not run its buttons |
+| `action_no_longer_valid` | The button isn't offered at this stage, or isn't in the live process |
+| `action_type_not_executable` | A modal or custom button |
+| `unauthorized` | A claim is missing: `meta.failed_claim`. From this connection only (section 8) |
+| `preconditions_not_met` | Show the `message` of the unmet `meta.preconditions`. `requires_override: true`: a note would let it pass |
+| `dex_gates_not_met` | Required form-fragment fields are empty: `meta.dex_gates` |
+| `related_records_not_met` | A related record is missing at the target stage: `meta.related_records_gate` |
 
-Work through it in order and report the first failing point.
+No `meta.reason`: read `message` (no published process, or record not found).
 
-1. **Rule set published?** Selection and policy rules come only from current publications (§6.1). Evidence (P4 #6): a rule set listed in `transaction_policy.policy_trace.rule_sets`, or one whose rule slug appears in a `_matched_rule`, is published (§6.6); its publish succeeding in this run counts too. Without evidence, ask.
-2. **Stage attribute matched by column?** A stage-specific rule set's `stage_attribute` must equal a declared stage attribute's `attribute` column, or it is left out of the transaction policy (§6.5). `policy_trace.rule_sets` shows which ones were used.
-3. **`enforced_on` one that fires?** `forward_stage_transitions` / `backward_stage_transitions` never apply; `stage_transitions` needs a write that changes a stage value; the resolve preview shows only `all_transactions` (P5, §6.5, §6.7).
-4. **Criteria hold for `record` + `caller_state`?** Check the working `record` in the answer, including what a record source replaced (§6.6, §6.8). A `replace` rule earlier in the topic, or a higher-priority winner, can hide it (§6.3).
-5. **Action in the process publication's copy?** An action selected by a rule but missing from `component_manifest.actions` is skipped silently: republish the process (§6.1, §6.2).
-6. **Form published?** `form: null` with a `form_slug` means the form has no publication (§6.1).
-7. **Headless?** `is_headless: true` → `actions` is always `[]` (§6.5).
+**What a passing dry run doesn't prove (§10.2).** Not tested: the validity check, the write itself (`version_token`, data access, write-time rules, constraints), and the cleanup when the stage goes back. Not reported: related records that would be created, and tasks. What finally runs an action's tasks isn't documented: they can stay pending, so test one before relying on it (§14.3).
 
-Fixes go through the owning skill and P8's publish rule; record each in the plan (F6).
+## 6. Validate
+
+- Current stage → would a button be refused now? Target stage → what will be missing after the move? No `stage` → every stage in turn, which doesn't say whether the record is fine now (§10.4).
+- A stage name the process doesn't have is not refused and usually answers `valid: true`: check the spelling.
+- `valid` is `false` for any violation, warnings included. `stage_attribute` has no effect.
+- It is stricter than `resolve` (data-extension fields, missing derived values) and doesn't use the write-time rules, so the two can disagree (§6.11).
+
+### Checklist: "my rule didn't fire"
+
+First settle the kind. A **topic rule** shows in the answers above. A **write-time rule** (`outputs`) acts only when a record is written.
+
+1. **Is the rule set published?** A saved rule changes nothing until then (§6.1). Evidence: `build-order.md` section 3, point 6; otherwise ask.
+2. **Do the criteria hold** for the record plus `caller_state`? Compare them with `record` in the answer, which is what the rules read (§6.4). With a `data_view` record source the view's row replaces the record, and `caller_state` has no effect. `context` values you didn't send are empty, so conditions on them compare with nothing (§6.5).
+3. **Did a higher rule win?** Order: `priority`, highest first; then most conditions; then rule-set slug; then position. A `replace` rule applies only if nothing higher matched, and then blocks everything lower (§6.5).
+4. **Write-time rule: is `stage_attribute` the column?** It must equal the `attribute` of a declared stage attribute, not its display name (§6.7).
+5. **Write-time rule: does `enforced_on` ever fire?** `all_transactions` always; `stage_transitions` when a stage value changes, a new record included; `forward_stage_transitions` and `backward_stage_transitions` **never** (P5, §6.7). For topic rules `enforced_on` is ignored.
+6. **A missing button: is the action in `component_manifest.actions`?** If not, the process needs a publish (§6.2). Also: the process is headless, so it shows no buttons at all (§6.6).
+7. **A missing layout: is the form published?** `form_slug` set with `form` `null` means no (§6.1).
+8. **Did the write change anything?** A write that changes nothing succeeds without running write-time rules (§6.13).
+9. **Does `validate` disagree with `resolve`?** `validate` doesn't use the record source, process settings, stage name or your `context` (§6.4, §6.5).
+
+### `NO_PUBLISHED_PROCESS`
+
+Three causes look the same: the process isn't published, the domain slug is wrong, or **the user may not view the process** (§3.3). `validate` doesn't check the view right: if it answers and `resolve` doesn't, the process is live and the user can't view it. That is a Portal step (P9).
+
+## 7. Resolve log (§10.8)
+
+`resolve_log` with `page` and a small `limit`: each entry holds a whole specification in `spec_output`, newest first, `data.total` in all. `from` and `to` have no effect. Previews of new records, `validate`, dry runs and refused calls are never in it. An unknown record gives an empty list, not an error. How long entries are kept is not documented.
+
+## 8. What these checks can't show (P12)
+
+They run as the connected user and outside any app: no `X-App-Slug` is sent, so roles given inside an app don't count (§3.1). They can't show another user's buttons, claims, refusals or data access, nor the same user's inside an app. Never report your own `authorized` as what users will see.
+
+Turn each such check into an unticked test under "You do in the Portal": who signs in, the **App Slug** to set in the Process Engine Simulator (the app the users work in), which record or stage to open, and what they should see. Example:
+
+> ☐ Confirm only managers can Close: in the Process Engine Simulator (App Slug = your app), open a request at the **Resolved** stage as a manager (Close available) and as a non-manager (Close not available).
+
+Use the Simulator's own **Simulate** button. The buttons on its **Form** tab ignore the App Slug field (§3.1). Don't use a real run for a claim test: it can fail with `persist_failed` for a user whose data access comes only from an app's role, because the write carries no app (§10.2).
+
+## 9. Test records and real runs (P6, P7)
+
+Only on the user's approval, each on its own card in the owning skill.
+
+- **Create** through `transact-core-data`, with every not-null column and always the stage. The platform needs the stage only when its attribute can't be empty and has no default (§6.15); this skill always sends it, because the engine adds no first stage. Never plan an insert without it.
+- **Run for real** through `manage-action`. On a domain with first-write-wins attributes it needs the record's current `version_token` (§6.12). A success returns no outcome: `resolve` again and compare the stage. A 200 with an unchanged stage means the user may not write the stage attribute (§6.14).
+- **Never repeat a real run after a timeout** before reading the record: it isn't safe to run twice (§10.2).
+- List every test record in the plan. At the end, offer to delete them through `transact-core-data`.
