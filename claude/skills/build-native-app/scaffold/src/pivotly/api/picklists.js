@@ -1,8 +1,9 @@
 // Picklists.
-//  - getPicklistValues: published static values (native-apps reference §10.26). Claim: picklist.view.
-//    Only static picklists store values; a picklist whose values come from a domain or a data view
-//    returns [].
-//  - resolvePicklist: live resolution, documented with the picklist reference (native-apps §13 row 15).
+//  - resolvePicklist: the options of every picklist, documented with the picklist reference (native-apps §13
+//    row 15). Claim: picklist.resolve.
+//  - getPicklistValues: published static values (native-apps reference §10.26). Claim: picklist.view. Called only
+//    by options.js in an app that kept this read (surface.json "picklist_values": true, D-304); a picklist
+//    whose values come from a domain or a data view returns [].
 // Both return [] when the call fails, so callers can fall back to an fk / optionsSource, and log the
 // failure with console.warn (slug, status, code), so a 401 or 403 is not mistaken for an empty list.
 // With { throwOnError: true } they throw the PivotlyError instead (status, code and body kept) and log
@@ -35,13 +36,14 @@ function resolvedRows(res) {
 }
 
 // Preview: the sample options searched and paged as resolve does (a match at the start of the label or
-// description; '*' matches any run of characters, a trailing '*' implied; limit / offset page a search and a browse alike).
+// description; '*' matches any run of characters, a trailing '*' implied; a search pages, 50 by default).
 function previewResolve(options, search, limit, offset) {
   const text = (search || '').trim().toLowerCase();
   const from = offset || 0;
   const size = limit || 50;
-  // A browse without a search pages too, as resolve pages a data_view source (picklist reference §10.1, F36).
-  if (!text) return options.slice(from, from + size);
+  // A browse without a search pages only when given a limit, as resolve pages a data_view source (picklist
+  // reference §10.1, F36); without one it returns every option, as resolve does for a static picklist.
+  if (!text) return limit ? options.slice(from, from + size) : options.slice(from);
   const parts = text.split('*');
   const matches = (s) => {
     let at = 0;

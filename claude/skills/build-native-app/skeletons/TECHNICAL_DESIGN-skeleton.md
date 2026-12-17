@@ -70,15 +70,21 @@ fonts, primary colour, default radius and menu width, read by `verify`, D-61).
 download-only view, F43 point 11), their images (`assets[].fileId`, uploaded per environment, F30), their
 parameters and where each value
 comes from (never a `{{userId}}`, `{{tenantId}}` or `{{now}}` default), their data sources (a data-view source
-runs without the user's identity; a record source on a multi-tenant domain with its `app_slug` parameter, `enum` and
+reads with the access of the data group the view was published for, and is returned only when whoever the run runs as has Read on the view; a record source on a multi-tenant domain with its `app_slug` parameter, `enum` and
 mapping, P3), who needs `report.execute`, and for the PDF `folder.download` and the `read`
 grant on "Report Outputs" (an administrator's decision, recorded); for a report the design gate gave Run As
 (F30, D-248): the service account made for it (one per environment), the Pivotly variable `<app_slug>-run-as-<name>`
-holding its id in each environment (LLD-2), its `platform` role (`report.execute` and the report's access grant), its
-data group (Read on exactly the report's sources; in a multi-tenant app, the row rule on the run's tenant or the
+holding its id in each environment (LLD-2), its `platform` role (`report.execute`, the access grants on the report and on each script its script sources run, and what those scripts need, F40), its
+data group (Read on exactly the report's sources, and the rights a script source needs on each domain it reads or writes; in a multi-tenant app, the row rule on the run's tenant or the
 recorded exposure) and the delegations of the user groups whose `app` role opens a page that runs it (the tester's
 user group's, as F30 defines it, closed by the acceptance run; each other one given and verified by the
 administrator).
+
+**Scripts and workflows that use a connection or a secret** (F7, D-347): each one, the way it runs (after a save through an
+event rule, started by the page as a service account, or on a schedule) and its account; for one a page starts, the same
+facts as for a report given Run As, with `script_job.create` or `workflow.execute` in place of `report.execute`, the rights the item
+needs on each domain it reads or writes in its data group, and the delegations only of the user groups whose `app` role may
+use the action.
 
 **Dynamic picklists** (F36): each dynamic picklist a page uses, with its source type; a `data_view` one's saved
 value shows as stored outside the loaded pages; a `domain_query` one's label is read from its domain (that read
@@ -135,7 +141,7 @@ implements it — do not weaken it.
 ## 7. Security & claims model
 Claim grammar (`object.action`, exactly two dot-segments); per-page self-gate (`<page_slug>.view`); action
 claims (`workflow.execute`, `file.write`, …); the app `security.claims[]` as a superset of every page-view and
-action claim (F17; resolve returns a `claims` entry only for a listed claim, `app.md` §6.4.1). Form gating
+action claim (F17; resolve returns a `claims` entry only for a listed claim, `app.md` §10.2). Form gating
 (D-100): a form page opens for those who hold its `<page_slug>.view`; a gated modal or inline form needs
 `<page_slug>-<form>-form.create` / `.edit`, a `route` action on its page; Save needs the record action's claim
 and the domain's create or update access, Delete its claim and delete access (on a multi-tenant domain only the
@@ -158,9 +164,21 @@ Every place a need is satisfied **inline/hardcoded** instead of via a config ite
 reason (e.g. a two-option active/inactive toggle). This is the ONLY sanctioned waiver path; an undocumented
 inline choice is not permitted. If there are none, state "None."
 
-<only when the design gate chose reading a user group's members in the app (D-130, D-241):> one row: the `app` role
-<role> holds `group.list` and `user_group.list`, so everyone with it can list every user group and its members,
+<only when the design gate chose reading a user group's members in the app (D-130, D-241):> one row: the services
+role `app_<app>_services` holds `group.list` and `user_group.list`, so everyone with it can list every user group and its members,
 emails included, inside or outside <App>; accepted by <who> on <date> (OI-<n>).
+
+<only when a prompt the pages run stays without required access grants (D-303):> one row each:
+`app_<app>_services` holds `prompt.execute`, so everyone with it can run <item>, and every other prompt on the platform
+that they may also view and that doesn't require access grants; accepted by <who> on <date> (OI-<n>).
+
+<only when the pages run reports (D-309):> one row: `app_<app>_services` holds `report.execute`, so everyone with it can
+run every report on the platform, access grants or not, each showing what that person's data access allows; accepted by
+<who> on <date> (OI-<n>).
+
+<only when the pages use attachments (D-308):> one row: `app_<app>_services` holds `<attachment codes>`, so everyone
+with it can <add, list, download, remove> attachments on any record on the platform whose ids they know; accepted by
+<who> on <date> (OI-<n>).
 
 <only when the design gate kept a data view over a multi-tenant domain (D-246):> one row per view: `<view>` reads a
 multi-tenant domain with no tenant, so every app user of every tenant sees every tenant's rows it returns, and a
@@ -173,6 +191,9 @@ its data views, process-engine saves and actions and reports read no data for it
 <only when a report runs as a service account (D-248):> one row per report: everyone who runs <report> sees what
 <service account> sees, and anyone delegated to it can run whatever it may run; accepted by <who> on <date>
 (OI-<n>).
+
+<only when a page starts a script or workflow as a service account (D-348):> one row per item: whoever starts <item> acts with
+<service account>'s rights, and anyone delegated to it can run whatever it may run; accepted by <who> on <date> (OI-<n>).
 
 ## 11. Open questions to close the design
 The explicit list of decisions/confirmations still needed before building — tag each **Decision** (a real

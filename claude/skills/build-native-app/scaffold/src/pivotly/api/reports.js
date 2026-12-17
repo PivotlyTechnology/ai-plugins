@@ -12,11 +12,12 @@
 // (§10.21, §10.14, F40). A run is recorded only when its identity may view and execute the report itself, decided
 // with no app (§10.21, §3.3, F40).
 // The run, its status reads and the file download all carry the baked
-// tenant as X-Tenant-Id (the run's tenant, P3), so report.execute and folder.download are checked in that tenant's
-// context on every call and the tenant role holds them; X-App-Slug only scopes the permission. Defaults
+// tenant as X-Tenant-Id (the run's tenant, P3), while report.execute and folder.download count only from
+// platform roles, whatever the tenant: the app's services role holds them (F40, D-303). Defaults
 // and macros such as {{today}} and {{userId}} are filled in by the platform; pages send every parameter whose
 // default depends on the caller or the time (§10.21, F30). In wait mode a failing
-// source, context or storage step answers 500 Internal server error and a failed rendering answers 500 with a
+// source can keep its own 4xx status and code, its message starting `Report data source "<key>" failed` (report.md
+// §10.1); another failing step answers 500, a failed rendering with a
 // message naming the rendering service's status and message; a run started without wait records the run's error, read through
 // §10.22 (§10.21, §11).
 // A run is a start: never inside useQuery, never repeated automatically.
@@ -129,6 +130,8 @@ export async function downloadReportFile(downloadUrl, { title = 'Report' } = {})
 export function reportProblem(error) {
   const body = error?.body;
   if (error?.kind === 'not-recorded') return { kind: 'not-recorded', message: error.message };
+  // A data source's own refusal (report.md §10.1), never the person's report.execute: shown as it came (D-311).
+  if (/^Report data source "/.test(error?.message || '')) return { kind: 'failed', message: error.message };
   // Run As refusals are checked before report.execute (§10.21); the account's per-item refusal (22023, ACCESS_DENIED: only
   // with run_as_id on a report run) comes after it, when the run is recorded (§10.21, D-248).
   if (/^(RUN_AS_|ACCESS_DENIED$|22023$)/.test(error?.code || '')) return { kind: 'run-as', code: error.code, message: error.message };

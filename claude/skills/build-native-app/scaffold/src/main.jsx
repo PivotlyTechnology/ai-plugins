@@ -30,6 +30,7 @@ const queryClient = new QueryClient({
       refetchOnWindowFocus: false,
       retry: (failureCount, error) => (error?.status >= 400 && error?.status < 500 ? false : failureCount < 1), // K-09: don't retry 4xx (validation/permission); retry once on 5xx/network
     },
+    mutations: { networkMode: 'always' }, // offline: a write fails now, and is never sent later (D-331)
   },
 });
 

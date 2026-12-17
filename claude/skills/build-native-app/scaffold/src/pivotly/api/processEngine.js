@@ -2,9 +2,10 @@
 // X-App-Slug and X-Tenant-Id set the context of the per-item process decision, of each resolved action's
 // `authorized` flag (§10.23) and of the action's own claims (§10.24). On a domain in surface.json
 // multi_tenant_domains both the resolve and the action carry the baked tenant as X-Tenant-Id, so `authorized`
-// is evaluated in the same context the action is checked in, and the tenant role holds the permissions (P3).
-// The caller must be allowed to view the domain's published process (an access grant, or process.view) and,
-// for an action, to execute it (or process.execute); a restricted process needs a grant (§3.3). Without view,
+// is evaluated in the same context the action is checked in, and the tenant role holds the action's own
+// permissions (P3). The caller must be allowed to view the domain's published process and, for an action, to
+// execute it: an access grant on the app role (F40, D-303; process.view and process.execute count only from
+// platform roles). Without view,
 // resolve answers 500 NO_PUBLISHED_PROCESS and the action 500 `No published process found for domain "<domain>".`;
 // without execute, the action answers 403 ACCESS_DENIED with meta.reason access_denied.
 import { get, post, seg, isPreview, PivotlyError } from '../bridge';
@@ -36,7 +37,7 @@ function actionError(error) {
 
 /**
  * GET /v3/process-engine/{domain}/resolve/{recordId}?stage_attribute&debug&resolve_labels. Permission:
- * process.view (or an access grant on the process). Carries the baked tenant on a multi-tenant domain, as the action does.
+ * an access grant on the process, view, on the app role (F40, D-303). Carries the baked tenant on a multi-tenant domain, as the action does.
  */
 export async function resolveProcessSpec(domain, recordId, { stageAttribute, debug, resolveLabels } = {}) {
   if (isPreview()) return { actions: [], stage: null };
@@ -50,8 +51,8 @@ export async function resolveProcessSpec(domain, recordId, { stageAttribute, deb
 
 /**
  * POST /v3/process-engine/{domain}/action/{recordId}, body { action_slug!, caller_state?, override_notes?,
- * context?, dry_run?, version_token? }. Permission: process.view and process.execute (or an access grant on the
- * process), then the action's own claims. Updates the record unless
+ * context?, dry_run?, version_token? }. Permission: an access grant on the process, view and
+ * execute, on the app role (F40, D-303), then the action's own claims. Updates the record unless
  * dryRun is true; data is {} then (re-resolve to read the new state). Never retried automatically. A refusal
  * throws a PivotlyError whose `reason` is the §10.24 reason (and `detail` the save's text for persist_failed).
  */

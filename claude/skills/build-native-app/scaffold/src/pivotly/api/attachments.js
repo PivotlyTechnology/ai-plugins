@@ -106,20 +106,41 @@ export function isDuplicateName(error) {
  * a path, split on "/", at most 10 levels; build a name from data with folderName(). It is stored as
  * storedName() (D-127): a name must be unique among the live files of its folder, and the record id keeps
  * records apart, so only the same name twice on one record fails (the 500 isDuplicateName() matches, §10.10):
- * check attachmentNames() first and offer nextFreeName().
+ * check attachmentNames() first and offer nextFreeName(). A failed upload can still have stored the file
+ * (afterFailedUpload below): one found on the record is returned as its list row, and `recordGone: true` on the error
+ * means that the record no longer exists.
  */
 export async function uploadAttachment(coreRecordId, domain, file, { tags, parentFolder, subFolder, parentFileId, sequenceNo, derivationType } = {}) {
   if (isPreview()) return { preview: true, name: file?.name };
   const form = new FormData();
-  form.append('file', file, storedName(file.name, coreRecordId));
-  if (tags) form.append('tags', JSON.stringify(tags));
+  // Every text part before the file (core-data.md §10.5); a folder sent after it is checked only once the content is stored (§10.10).
   if (parentFolder) form.append('parent_folder', parentFolder);
   if (subFolder) form.append('sub_folder', subFolder);
+  if (tags) form.append('tags', JSON.stringify(tags));
   if (parentFileId) form.append('parent_file_id', parentFileId);
   if (sequenceNo != null) form.append('sequence_no', String(sequenceNo));
   if (derivationType) form.append('derivation_type', derivationType);
-  const body = await post(`/v3/attachments/${seg(coreRecordId)}/${seg(domain)}/save`, form);
-  return body?.data ?? null;
+  form.append('file', file, storedName(file.name, coreRecordId));
+  try {
+    const body = await post(`/v3/attachments/${seg(coreRecordId)}/${seg(domain)}/save`, form);
+    return body?.data ?? null;
+  } catch (error) { return afterFailedUpload(error, coreRecordId, domain, file.name, file.size); }
+}
+
+// The file is stored before the record is checked, and an answer can be lost after it (core-data.md §10.5, D-328).
+// "Create attachment error:": the record is missing or deleted, and the file stays stored. No answer or a server
+// failure: the name was free before the upload (attachmentNames()), so a file with it on the record now is this one.
+async function afterFailedUpload(error, coreRecordId, domain, fileName, size) {
+  if (/^Create attachment error/i.test(String(error?.message ?? ''))) {
+    error.recordGone = true;
+    throw error;
+  }
+  if ((!error?.status || error.status >= 500) && !isDuplicateName(error)) {
+    const names = await attachmentNames(domain, coreRecordId).catch(() => null);
+    const row = names?.get(uploadName(displayName(fileName)).name);
+    if (row && (size == null || row.size === size)) return row;
+  }
+  throw error;
 }
 
 /**
@@ -132,8 +153,10 @@ export async function uploadAttachmentBase64(coreRecordId, domain, { filename, c
   if (contentType) json.content_type = contentType;
   if (parentFolder) json.parent_folder = parentFolder;
   if (subFolder) json.sub_folder = subFolder;
-  const body = await post(`/v3/attachments/${seg(coreRecordId)}/${seg(domain)}/save`, json);
-  return body?.data ?? null;
+  try {
+    const body = await post(`/v3/attachments/${seg(coreRecordId)}/${seg(domain)}/save`, json);
+    return body?.data ?? null;
+  } catch (error) { return afterFailedUpload(error, coreRecordId, domain, filename); }
 }
 
 /**
@@ -167,7 +190,8 @@ export async function downloadAttachment(fileId) {
  * no longer counts for the unique name. Pass the list row's own `fileId` and `domain` exactly: another domain
  * (letter case included) answers 200 and removes nothing. A repeat answers 404 Attachment not found: show it
  * as already removed. A 404 also follows a removal whose file delete failed (500 Database error:): the file
- * then stays and its name still blocks an upload of that name to the folder (§10.13). The check is the claim alone, so attachment.delete stays on the app's app role (D-129).
+ * then stays and its name still blocks an upload of that name to the folder (§10.13). The check is the claim alone, so attachment.delete stays on the app's
+ * services role, and only when a page removes or replaces attachments (D-129, D-308).
  */
 export async function removeAttachment(fileId, domain, coreRecordId) {
   if (isPreview()) return { preview: true };

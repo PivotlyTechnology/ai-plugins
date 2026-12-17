@@ -30,8 +30,11 @@ function optionsKey(f) {
 // right: the record action is not enabled, or the domain's data access refuses the write, canWrite in
 // access.js); disabled={true} disables the whole form, its fields and Save, with the same message on both (an
 // inline form whose form gate the user lacks, formGate in access.js).
-// busy={true} (a save running) disables Save, so a second click cannot write twice.
-export function RecordForm({ fields = [], initial = {}, onSubmit, onCancel, submitLabel = 'Save', submitAllowed = true, disabled = false, busy = false }) {
+// canEdit(name) false (canWriteField in access.js): that field is disabled with the same message and not validated,
+// since the platform would drop its value without an error (D-325).
+// busy={true} (a save running) disables Save, so a second click cannot write twice, and Cancel, since the answer
+// would close the form opened next (D-333).
+export function RecordForm({ fields = [], initial = {}, onSubmit, onCancel, submitLabel = 'Save', submitAllowed = true, disabled = false, busy = false, canEdit = () => true }) {
   const [values, setValues] = useState(initial);
   const [errors, setErrors] = useState({});
 
@@ -43,9 +46,10 @@ export function RecordForm({ fields = [], initial = {}, onSubmit, onCancel, subm
   const opts = {};
   optFields.forEach((f, i) => { opts[f.name] = queries[i].data || []; });
 
-  const set = (k, v) => setValues((s) => ({ ...s, [k]: v }));
+  // A number field's arrows still react to the mouse inside a disabled fieldset.
+  const set = (k, v) => { if (!disabled && canEdit(k)) setValues((s) => ({ ...s, [k]: v })); };
   const submit = () => {
-    const e = validateRecord(fields, values);
+    const e = validateRecord(fields.filter((f) => canEdit(f.name)), values);
     setErrors(e);
     if (Object.keys(e).length === 0) onSubmit?.(values);
   };
@@ -55,14 +59,18 @@ export function RecordForm({ fields = [], initial = {}, onSubmit, onCancel, subm
       {/* A disabled fieldset disables every input inside it, the stock and the lazy selects alike. */}
       <fieldset disabled={disabled} style={FIELDSET_STYLE} title={disabled ? NO_PERMISSION : undefined}>
         <Stack>
-          {fields.map((f) => (lazySource(f)
-            ? <LazySelect key={f.name} field={f} required={f.required} value={values[f.name]} error={errors[f.name]} onChange={(v) => set(f.name, v)} />
-            : <Field key={f.name} f={f} value={values[f.name]} error={errors[f.name]} options={opts[f.name]} onChange={(v) => set(f.name, v)} />))}
+          {fields.map((f) => (
+            <fieldset key={f.name} disabled={!canEdit(f.name)} style={FIELDSET_STYLE} title={canEdit(f.name) ? undefined : NO_PERMISSION}>
+              {lazySource(f)
+                ? <LazySelect field={f} required={f.required} value={values[f.name]} error={errors[f.name]} onChange={(v) => set(f.name, v)} />
+                : <Field f={f} value={values[f.name]} error={errors[f.name]} options={opts[f.name]} onChange={(v) => set(f.name, v)} />}
+            </fieldset>
+          ))}
         </Stack>
       </fieldset>
       <Group>
         <GatedButton allowed={submitAllowed && !disabled} disabled={busy} loading={busy} leftSection={buttonIcon('save')} onClick={submit}>{submitLabel}</GatedButton>
-        {onCancel && <Button variant="default" leftSection={buttonIcon('cancel')} onClick={onCancel}>Cancel</Button>}
+        {onCancel && <Button variant="default" disabled={busy} leftSection={buttonIcon('cancel')} onClick={onCancel}>Cancel</Button>}
       </Group>
     </Stack>
   );

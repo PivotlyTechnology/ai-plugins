@@ -60,7 +60,7 @@ and each failure is fixed or is a known **Needs manual fix** item in §7.
 
 ## 2. Storage and folders
 - **Storage location:** its slug. When it is not `fsl-local`: the warning given (an external provider keeps the
-  bytes, and whether the entry page can read them depends on the storage, so the app will likely not open) and the user's
+  bytes, and the entry file's content must also open, so the app will likely not open) and the user's
   yes, with the date and the user's wording.
 - **Base folder:** breadcrumb and id; whether the skill created it (tagged `info.native_app`) or the user chose
   an existing one.
@@ -81,7 +81,8 @@ and each failure is fixed or is a known **Needs manual fix** item in §7.
 Nothing is baked in this mode. What the file sends, as read from it: `X-Tenant-Id` (which UUID), `tenant_id`
 on Core Data calls (which UUID, which domains), or none. An `X-Tenant-Id` the file sends narrows which roles
 count on those calls: record P3's consequence, that on them the app's roles stop counting, so its users need a
-tenant role holding those calls' permissions (F40). List each domain the file uses whose schema has `multi_tenant: true`, or
+tenant role holding the app's own permissions those calls check; the platform codes stay on the services role (F40,
+D-303). List each domain the file uses whose schema has `multi_tenant: true`, or
 whose FK targets one, and whether the file sends `tenant_id` on its calls to it (Core Data never reads
 `X-Tenant-Id`). The file is never edited: a multi-tenant domain the file calls without `tenant_id` is flagged,
 and the user supplies a corrected file or accepts that those calls fail; record which, in the user's words.
@@ -91,9 +92,9 @@ One line per domain, data view, picklist, script, workflow, prompt, process and 
 type · slug · status at gap analysis · what was done. Mark items no skill owns (workflows, prompts, processes,
 file sets) `[existing]` once the user confirms them, `[to-confirm]` until then. Also list slugs the file calls
 that were not declared, slugs declared but never called, and what the user decided for each.
-For a script, also what it reads, on its line: each setting (its name and what it holds), secret (its name,
+For a script, also what it and the scripts it imports read, on its line: each setting (its name and what it holds), secret (its name,
 why, and its allowed-secret entry for the script) and connection (its slug, and whether it exists and is
-active); never a value.
+active); never a value. For a workflow, the same for what its steps read.
 
 ## 5. Phase 0
 The plan as shown before the first call: position · type · slug · action (create, update, publish, or the

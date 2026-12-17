@@ -21,9 +21,10 @@ F44 point 1, in full:
    pages of that earlier visit, while the Portal still hands it a token. The bridge then reports `offline`, a
    snapshot taken at each reply (§3.6), and the layout shows the Offline indicator (P5); in
    `src/pivotly/bridge.js`, `status()` is `offline` only while a token is held.
-3. **Nothing else is kept.** Every data read, write, upload and action fails offline (the app sees a network
-   error, not an HTTP status, §3.7), and data a page loaded stays on screen only until a reload: the query cache
-   is in memory (F44).
+3. **Nothing else is kept.** Every write, upload and action fails offline (the app sees a network error, not an
+   HTTP status, §3.7). A read waits until the connection is back (the query library holds it, so its page keeps
+   showing that it loads) or fails (D-367). Data a page loaded stays on screen only until a reload: the query
+   cache is in memory (F44).
 4. **The sign-in.** The token is the Portal's stored one while it has more than 60 s left, then `undefined`, and
    the app shows "Not signed in" (§3.6, §6.4, P5): offline use ends when the sign-in expires. The identity
    provider sets how long it lasts; the docs don't state it (§3.6). With no stored sign-in the Portal shows
@@ -107,6 +108,7 @@ F44 point 4 (D-86, D-94):
 |---|---|
 | Where | IndexedDB, in a database named with `appDbName(name)` from `src/pivotly/storage.js` (`pivotly.app.<app_slug>.<name>`); never `localStorage` for records, never the Cache API (P12). The scaffold ships `appDbName()` and no other offline helper: the rest is page code written to these rules. |
 | What | only data a page already reads, through the same calls and access, within F20's bounded reads; rows of a domain in `multi_tenant_domains` keep their tenant |
+| How it is read | with `{ networkMode: 'always' }` (the third argument of `useDomainList`), since offline the query library otherwise never calls the read function, and that function gives the kept copy when the call fails for lack of a connection (D-381) |
 | When saved | each kept set records when it was saved, and a page showing kept data says "Saved <time>" |
 | The owner | the user id from `/v3/me` (§10.19, `useMe()`), recorded while online (`/v3/me` is not kept offline, §3.7); opening the app online as another user deletes this app's kept data first |
 | Never | the token |
@@ -116,15 +118,33 @@ F44 point 4 (D-86, D-94):
 F44 point 5, in full:
 
 1. **The queue.** In an `appDbName` database; each entry holds its owner, its time, the call, and for an update or
-   delete the record's `version_token` as the user saw it.
+   delete the record's `version_token` and `subversion` as the user saw them.
 2. **What is queued.** Core Data has no idempotency key, and outside first-write-wins attributes a stale write
-   overwrites without warning (`core-data.md` §10.1, "Runtime behaviour", its "Concurrency and idempotency"
-   paragraph), so only inserts, and updates or deletes on domains with `track_versions`.
+   overwrites without warning (`core-data.md` §3.5, and §10.1, "Runtime behaviour", its "Concurrency:
+   first-write-wins" and "Idempotency" paragraphs), so only inserts, and updates or deletes on domains with `track_versions`.
 3. **Inserts.** An insert carries a `core_record_id` the app made and is sent with `latency: synchronous` (only a
-   synchronous write answers 409); a replay answered 409 reads that record and marks the entry sent when it is
-   there.
-4. **Updates and deletes.** Before one is sent, the record is read and its `version_token` compared; a different
-   one is a conflict the user settles (keep mine, keep theirs, edit), never sent unasked.
+   synchronous write answers 409); a replay answered 409, or 400 `BUNDLE_FAILED` for an insert with child records
+   (F20, D-318), reads that record and marks the entry sent when it is there.
+4. **Updates and deletes.** Before one is sent, the record is read and its `version_token` and `subversion` compared
+   (an update of an attribute that doesn't count for versioning changes only `subversion`, `core-data.md` §6.1); a
+   different one is a conflict the user settles (keep mine, keep theirs, edit), never sent unasked. It is then sent
+   with the token just read (F20, D-315).
+
+   An update with child records (`_expands`) is queued only when each child's domain meets the same conditions.
+   Its entry also keeps each existing child's `version_token` and `subversion`, compared and settled the same way
+   and then sent with that child's own token just read, and a new child's own `core_record_id` (F20). Before any
+   comparison its new children are read by that id: one that is there means the whole entry was saved, since it is
+   saved whole or not at all, so the entry is marked sent (D-318, D-321).
+
+   An earlier try may have been saved although its answer was lost, so after the record is read and before any
+   comparison, an update whose values the record (and each child it names) already holds, and a delete whose
+   record is gone, are marked sent. Values are compared as stored: an empty text equals `null`, and dates and
+   numbers are compared by value.
+
+   Entries for one record are settled in order: while an earlier one is unsent, the later ones wait, and after it
+   is sent the next one is compared with the versions the record has then. A record whose own insert is still
+   queued is edited by changing that insert's values, also after a refusal; only when a try got no answer is the
+   insert sent again first, and the edit made once it is marked sent (D-339).
 5. **Sending.** Entries are sent only online, with a fresh token (§6.4), after a live check of the permission
    (`checkMyPermission`, §10.20), one at a time in order; a failure stays queued with its message.
 6. **What the user sees.** The layout shows the count of unsent edits; an entry of another owner is never sent or

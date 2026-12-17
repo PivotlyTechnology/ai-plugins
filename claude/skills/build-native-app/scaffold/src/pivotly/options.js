@@ -3,6 +3,7 @@
 import { coreDataRead } from './api/records';
 import { executeView } from './api/views';
 import { getPicklistValues, resolvePicklist, warnPicklistFailure } from './api/picklists';
+import surface from './surface.json';
 
 const toOpt = (o) => (typeof o === 'string' ? { value: o, label: o } : { value: o.value, label: String(o.label ?? o.value) });
 const RID = (r) => r.id ?? r.core_record_id;                 // record id is `id` (core_record_id === id)
@@ -12,13 +13,15 @@ const defined = (opts) => opts.filter((o) => o.value != null); // never hand a S
 // fkTargetDomain(fk) reads the target domain under any of the three names.
 export const fkTargetDomain = (fk) => fk.targetDomain || fk.target_domain || fk.domain;
 
-// A picklist is loaded through resolve only when it is marked dynamic (`dynamic` / `searchable`) or carries
-// parameters or a search: /values ignores both and answers an empty array for a picklist whose
-// values come from a domain or a data view (native-apps reference §10.26). Empty parameters ({} or []) count as none.
+// Every picklist is loaded through resolve (D-304). Only an app that kept the published-values read (surface.json
+// "picklist_values": true) reads /values first, and only for a plain static picklist: /values ignores parameters
+// and a search, and answers an empty array for a picklist whose values come from a domain or a data view
+// (native-apps reference §10.26). Empty parameters ({} or []) count as none.
+const VALUES_FIRST = surface.picklist_values === true;
 const hasParameters = (pk) => pk.parameters != null && Object.keys(pk.parameters).length > 0;
-const resolveOnly = (pk) => Boolean(pk.dynamic || pk.searchable || hasParameters(pk) || (pk.search != null && pk.search !== ''));
+const resolveOnly = (pk) => !VALUES_FIRST || Boolean(pk.dynamic || pk.searchable || hasParameters(pk) || (pk.search != null && pk.search !== ''));
 
-// Picklist options: 1) published static values (/values), 2) resolve when /values has none or failed.
+// Picklist options: resolve; in an app that kept /values, that first, then resolve when it has none or failed.
 // Returns { options, error }; error is the resolve failure (null when resolve answered). Failures are logged.
 async function loadPicklistOptions(pk) {
   if (!resolveOnly(pk)) {
@@ -60,7 +63,7 @@ async function loadSourceOptions(src) {
 }
 
 // Query key for a picklist load, the one usePicklist uses too: ['pklOptions', slug] for a plain static load
-// (/values, then resolve), with 'resolve' added for a dynamic one, and [parameters, search] instead once either
+// (resolve, or /values first in an app that kept it), with 'resolve' added for a dynamic one, and [parameters, search] instead once either
 // is set (always resolved). Two calls share an entry only when they load the same way.
 export function picklistKey(pk) {
   const search = pk.search != null && pk.search !== '' ? pk.search : null;

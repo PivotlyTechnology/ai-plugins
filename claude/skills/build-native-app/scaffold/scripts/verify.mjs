@@ -907,6 +907,18 @@ function lazyFieldProblems(slug, entry) {
     if (/\bresolvePicklist\s*\(/.test(code)) P(`${relPath(f)}: calls resolvePicklist directly — a picklist with a domain or data-view source pages: use LazySelect or useLazyOptions (src/pivotly/lazyOptions.js), and usePicklist for a static one (D-63).`);
     if (/\busePicklist\s*\([^)]*\bdynamic\s*:\s*true/.test(code)) console.warn(`verify: ⚠ options (warn) ${relPath(f)} — usePicklist with dynamic: true loads the whole list; page it with useLazyOptions or LazySelect (D-63). Not blocking.`);
   }
+  // Static picklists load through resolve too; /values only in an app that kept it (surface.json, D-304).
+  const keptValues = readJson(path.join(SRC, 'pivotly', 'surface.json'))?.picklist_values;
+  if (keptValues !== undefined && typeof keptValues !== 'boolean') P('src/pivotly/surface.json: "picklist_values" must be true or false, not a string or another value (D-304).');
+  if (keptValues === true) {
+    console.warn('verify: ⚠ options (warn) surface.json has "picklist_values": true — static picklists read /values first, and the app\'s users need picklist.view too; only an app whose owner kept that read sets it (D-304). Not blocking.');
+  } else {
+    for (const f of walkSourceFiles(SRC)) {
+      if (/^pivotly[\\/]/.test(path.relative(SRC, f))) continue;
+      const code = stripComments(fs.readFileSync(f, 'utf8'));
+      if (/\bgetPicklistValues\b|\/v3\/picklists\b/.test(code)) P(`${relPath(f)}: reads a picklist's /values — load its options with usePicklist, which resolves them (D-304).`);
+    }
+  }
   const pageFields = readJson(path.join(SRC, 'pivotly', 'pageFields.json'));
   for (const [slug, entry] of Object.entries(isPlainObject(pageFields) ? pageFields : {})) {
     for (const found of lazyFieldProblems(slug, entry)) console.warn(`verify: ⚠ options (warn) src/pivotly/pageFields.json ${found}. Not blocking.`);

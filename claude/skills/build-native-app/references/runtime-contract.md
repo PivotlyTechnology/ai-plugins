@@ -92,7 +92,7 @@ URL = the baked absolute base (`VITE_PIVOTLY_API_BASE`, no version, no trailing 
 | Header | Set by | What it does |
 |---|---|---|
 | `Authorization: Bearer <token>` | the bridge, every request | required on every endpoint; no endpoint is public and no cookie is read (§3.1) |
-| `X-App-Slug` | the bridge, every request, the baked slug (P2) | the permission check's app context: an app's roles count only on requests that send its slug; without it a request is judged on platform permissions alone (§3.3) |
+| `X-App-Slug` | the bridge, every request, the baked slug (P2) | the permission check's app context: an app's roles count only on requests that send its slug; without it a request is judged on platform permissions alone (§3.3). The codes of the app's services role count only from platform roles, with it or without (F40, D-303) |
 | `X-Tenant-Id` | `tenantHeaders()` in `src/pivotly/config.js`, only when a tenant is baked | sent only on process-engine calls on a multi-tenant domain, on report calls (run, status, download) and on a `withTenant` permission check (P3). With it, an app role assigned without a tenant (the usual case) and any app or tenant role received through a user group stop counting (platform roles count however they are received), while that app's app roles and tenant roles assigned for that tenant count (a person holds permissions only through the claims of their roles) (§3.3). A value that is not a UUID fails the permission check with 500 (§3.3, §3.4). When it is baked: `baked-values.md`, "The tenant". |
 | `Content-Type`, `Accept` | the bridge (below) | body type and answer type |
 
@@ -116,7 +116,7 @@ Envelopes (§4): most answers are `{data, meta, status, error, message?}` (succe
 - §10.14 answers HTTP 202 with envelope `status` 200.
 - §10.17 answers HTTP 200 for queued, timed-out, finished and schedule-armed runs (envelope `status` 202, or the status a declared response names) and for its refusals, which carry `error: true` with envelope `status` 422 or 429 (the bridge throws them as `http` errors with the envelope's `status`, 422 or 429); its other failures keep their HTTP status.
 - Prompt replies (§10.1, §10.2), the route 404 (§2.2, A-22) and the other non-envelope bodies (§3.5, §10.9, §10.12) are not envelopes.
-- App and page resolve answer in the platform's own envelope `{result, message, error_code, error_message, error_detail, meta, data}`, with no `status` or `error` (`app.md` §10.2, `app-page.md` §10.1), except a page resolve's authentication failures and its 500 `Internal server error`, which come in the standard envelope (`app-page.md` §4.2, §10.1).
+- App and page resolve answer in the platform's own envelope `{result, message, error_code, error_message, error_detail, meta, data}`, with no `status` or `error` (`app.md` §10.2, `app-page.md` §10.1), except each resolve's authentication failures and its 500 `Internal server error`, which come in the standard envelope (`app.md` §10.2; `app-page.md` §4.2, §10.1).
 
 401s (§3.1, §3.4), all in the standard envelope:
 

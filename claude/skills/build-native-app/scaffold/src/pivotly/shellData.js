@@ -1,7 +1,7 @@
 // Shell data (D-54): what the layout around the pages (src/shell/) may read. A shell read is declared in
 // src/pivotly/surface.json "shell.reads" and in the app manifest's runtime_services.data (check_surface.py
 // diffs the two). The app resolve answers, for the signed-in user, one data_access entry per shell source
-// and every claim in the app's security.claims (app.md §6.4, §10.1); usePivotly() holds both. A shell read
+// and every claim in the app's security.claims (app.md §10.2); usePivotly() holds both. A shell read
 // runs only when its source is declared, its data_access entry allows reading, and the claim it declares,
 // if any, is held. A view's entry always reads true, so a view declares a claim. A domain in surface.json
 // multi_tenant_domains skips the data_access test: resolve counts no tenant role (P3, F40), so the read itself

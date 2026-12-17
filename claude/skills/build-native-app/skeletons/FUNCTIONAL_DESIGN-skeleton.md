@@ -47,7 +47,7 @@ follow it.
 ## 8. Trust, safety & governance
 Who can see and do what, in plain terms, tied to the claim model (a user sees a page only with its
 permission; an action or form they may not use stays on screen, disabled). Reference the claim vocabulary in the TD / LLD-0, don't restate it.
-A button or form the user may not use stays on screen, disabled, with "You don't have permission to perform
+A button, form or field the user may not use stays on screen, disabled, with "You don't have permission to perform
 this action." Opening a form and saving it are separate rights: someone may open a form and find Save disabled
 (D-100).
 
@@ -59,9 +59,9 @@ LLD-1 §9 (F40). Settled with the user at the design gate.
 |---|---|---|
 | <for example "Delivery team"> | <the pages they open, each detail page beside the page that opens it ("Orders, and from it Order detail"), the forms they open (new, edit or both) and the actions they use, in plain words> | <role name> |
 
-<only when the app's pages start runs:> *The app roles also hold access grants on the app's scripts, workflows,
-prompts and reports and the script sources of its reports, so the people in
-them can start those runs: a run is checked again when it is queued, where a grant counts from any of their
+<only when the app's pages start runs or use a process:> *The app roles also hold access grants on the app's scripts,
+workflows, prompts and reports, the script sources of its reports (an item that runs as a service account, and such a report's source scripts, apart), and the processes its pages show or act on, so the
+people in them can start those runs and actions: a run is checked again when it is queued, where a grant counts from any of their
 roles (F40).*
 
 ## 9. Boundaries & assumptions

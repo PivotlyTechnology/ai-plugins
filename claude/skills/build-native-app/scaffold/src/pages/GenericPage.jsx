@@ -7,6 +7,7 @@ import PAGE_FIELDS from '../pivotly/pageFields.json';
 import { DataTable } from '../components/DataTable';
 import { RecordCrud } from '../components/RecordCrud';
 import { buttonIcon } from '../components/ButtonIcon';
+import { actionLabel } from '../pivotly/format';
 import { canRead, isFormGate, NO_PERMISSION, writeErrorText } from '../pivotly/access';
 
 // Default page. Domain source + record_* actions → full RecordCrud (paged list, search, typed
@@ -39,7 +40,7 @@ function pageSpec(pageSlug, src) {
   const named = canRead(src) ? src?.read_attributes : src?.write_attributes;
   const fields = listed ? entry.fields : (named || []).map((n) => ({ name: n, type: 'text' }));
   const searchField = entry?.searchField || fields.find((f) => (f.type || 'text').toLowerCase() === 'text')?.name;
-  return { fields, searchField, detailPage: entry?.detailPage || null, formPage: entry?.formPage || null, form: entry?.form || null };
+  return { fields, searchField, detailPage: entry?.detailPage || null, formPage: entry?.formPage || null, form: entry?.form || null, actionLabels: entry?.actions || null };
 }
 
 export function GenericPage({ pageSlug, navigate }) {
@@ -73,7 +74,7 @@ export function GenericPage({ pageSlug, navigate }) {
   const shownActions = (s.actions || []).filter((a) => !isFormGate(a));
   const useCrud = Boolean(domainDecl) && recordActions.length > 0;
   // The stock table's fallback fields come from its own domain (write_attributes when unreadable), never a view.
-  const { fields, searchField, detailPage, formPage, form } = pageSpec(pageSlug, useCrud ? domainDecl : (domainSrc || viewSrc));
+  const { fields, searchField, detailPage, formPage, form, actionLabels } = pageSpec(pageSlug, useCrud ? domainDecl : (domainSrc || viewSrc));
 
   useEffect(() => {
     if (s.loading || s.error || useCrud) return;
@@ -106,14 +107,14 @@ export function GenericPage({ pageSlug, navigate }) {
       <Title order={3}>{s.page?.identity?.name || pageSlug}</Title>
       {s.page?.identity?.description && <Text c="dimmed">{s.page.identity.description}</Text>}
       {useCrud ? (
-        <RecordCrud domain={domainDecl.domain} system={domainDecl.system} fields={fields} actions={s.actions} searchField={searchField} navigate={navigate} detailPage={detailPage} formPage={formPage} access={domainDecl} pageSlug={pageSlug} form={form} />
+        <RecordCrud domain={domainDecl.domain} system={domainDecl.system} fields={fields} actions={s.actions} searchField={searchField} navigate={navigate} detailPage={detailPage} formPage={formPage} access={domainDecl} pageSlug={pageSlug} form={form} actionLabels={actionLabels} />
       ) : (
         <>
           {/* As RecordCrud shows a non-record action: disabled, since nothing here can run it. */}
           {shownActions.length > 0 && (
             <Group>
               {shownActions.map((a) => (
-                <Button key={a.action_key} disabled variant="default" leftSection={buttonIcon(a.action_key)} title={isRecordAction(a) ? NO_DOMAIN_TITLE : NON_RECORD_TITLE}>{a.action_key}</Button>
+                <Button key={a.action_key} disabled variant="default" leftSection={buttonIcon(a.action_key)} title={isRecordAction(a) ? NO_DOMAIN_TITLE : NON_RECORD_TITLE}>{actionLabel(a, actionLabels)}</Button>
               ))}
             </Group>
           )}

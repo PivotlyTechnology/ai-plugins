@@ -20,8 +20,8 @@ For a new app only (F5, D-02):
    F45) are made then (F39, `publish.md`, D-144), and the listing is read again once the user says it is done (none again: stop again).
 4. Recommend `fsl-local` and require an explicit choice; never assume, and defer only while no storage location is
    enabled (point 3). When `fsl-local` is not offered, say so (an administrator can enable it).
-5. Any other location gets a warning and its own yes: an external provider keeps the bytes (`files.md` §10.3) and
-   whether the entry page can read them depends on the storage (§2.2 step 8), so the app will likely not open. The
+5. Any other location gets a warning and its own yes: an external provider keeps the bytes (`files.md` §10.3), and
+   the entry file's content must also open (§2.2 step 8), so the app will likely not open. The
    yes is recorded with the chosen slug in LLD-4 (in index.html mode, the intake record, F26). When `fsl-local` is
    not offered, every location offered gets that warning and its own yes.
 6. A no to the warning returns to the list. When every location offered has been declined, it is a blocker: a

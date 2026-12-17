@@ -97,3 +97,13 @@ export function formatValue(value, col = {}) {
     return String(value);  // a formatter that throws (e.g. a bad Intl option) never breaks the table
   }
 }
+
+// A button's text (D-290): the design's label for the action (its pageFields.json entry's "actions", keyed by
+// action_key), else the key made readable (edit_item → "Edit item"). A raw key or slug is never shown.
+export function actionLabel(action, labels) {
+  const key = action?.action_key || '';
+  const given = labels && Object.hasOwn(labels, key) ? labels[key] : '';
+  if (typeof given === 'string' && given.trim()) return given.trim();
+  const words = key.replaceAll(/[\s_.-]+/g, ' ').trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : 'Action';
+}

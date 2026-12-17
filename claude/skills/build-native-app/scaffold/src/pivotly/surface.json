@@ -21,5 +21,7 @@
   "_shell_note": "shell.reads: the data the layout around the pages (src/shell/) reads, read only through useShellDomainList / useShellView from src/pivotly/shellData.js. One entry per source: { kind: \"domain\" | \"view\", slug, claim? }. The same sources go in the app manifest's runtime_services.data ({ source_type: \"domain\", domain } or { source_type: \"view\", source_slug }); check_surface.py diffs the two. A view read declares a claim (<app_slug>.<name>, listed in the app's security.claims): the app resolve answers read: true for every view, so the claim decides who sees it. A domain read may declare one. Every domain listed is published before the app: an unpublished one fails the app resolve for everyone (500 DATA_SOURCE_UNRESOLVED). Empty when the layout shows no data.",
   "shell": { "reads": [] },
   "_multi_tenant_note": "multi_tenant_domains: every domain the app reads or writes whose schema has multi_tenant: true, or whose FK targets such a domain. The Core Data helpers add parameters.tenant_id (VITE_PIVOTLY_DATA_TENANT_ID) for these domains only, and a process-engine resolve or action on one of them carries it as X-Tenant-Id; the build and verify fail when one is listed and no tenant is baked.",
-  "multi_tenant_domains": []
+  "multi_tenant_domains": [],
+  "_picklist_note": "picklist_values: false in every new app, whose picklists all load through resolve. true only in an app built before D-304 whose owner chose to keep reading a static picklist's published values (GET /v3/picklists/{slug}/values, claim picklist.view) first.",
+  "picklist_values": false
 }

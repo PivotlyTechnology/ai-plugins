@@ -56,15 +56,15 @@ tracker's open `decision` / `confirm` items: `issues.py phase0`), PLUS these man
 - [ ] **Every row in the TD's §5 Data & capability mapping is mapped** (no unmapped row).
 - [ ] `runtime_package` resolved as far as the design can: `package_type`, `file_storage_location_slug`, the base folder's **id**, `entry_file`. The `v<N>/` folder whose id becomes `path` is created at upload (§8).
 - [ ] Every open **Decision** in the TD is resolved (or explicitly deferred with a note); every **Confirm** is checked, except the `[to-author]` slugs' published Confirm, checked in §5.2.
-- [ ] **Who uses the app** is settled (FD §8, LLD-4 §7): each group, its pages and actions, and its `app` role (and, when the app uses a multi-tenant domain, its `tenant` role beside it) with scope, app or tenant, and assignment; no `*.*` or other wildcard claim (F40).
-- [ ] **Data access per role** is derived (LLD-1 §9): every data set the role's pages read or write has its grant, at Data Set level only (never Global); identical roles share one data group (F40).
-- [ ] Every script's **settings, secrets and connections** are recorded in LLD-1 §5 (each secret allowed for its script; designed setting names prefixed with the app); a missing or inactive connection is decided (F7).
+- [ ] **Who uses the app** is settled (FD §8, LLD-4 §7): each group, its pages and actions, and its `app` role (and, when the app uses a multi-tenant domain, its `tenant` role beside it) with scope, app or tenant, and assignment, plus, when a call of the pages needs one, the services role `app_<app>_services` with the platform codes the pages' calls need (D-303); no `*.*` or other wildcard claim (F40).
+- [ ] **Data access per role** is derived (LLD-1 §9): every data set the role's pages read or write has its grant, at Data Set level only (never Global); roles with identical grants, row rules and exceptions share one data group, and each row rule is written there (F40).
+- [ ] Every script's and workflow's **settings, secrets and connections** are recorded in LLD-1 §5 and §6.1 (each secret allowed for its script or workflow; a setting a workflow reads has scope `global`; designed setting names prefixed with the app); a missing, inactive or unfinished connection is decided (F7). No script or workflow that uses a connection or a secret runs as the person using the app: each has its way and its service account (F7, D-347).
 - [ ] Handoff mode: `python3 <skill>/scripts/check_handoff.py <docset>/01_<…>.md --handoff <handoff folder>` passes, run without `--pending` (that flag is only for the first delivery): every handoff file listed and read, every screenshot matched to a page, each fidelity-map substitute or element not built accepted with its reason (D-59, D-60).
 
 ### 5.2 Before the build (after Phase 0 has authored and published the §3 items)
 - [ ] All referenced view/picklist/domain slugs are **confirmed published** (NOT assumed) — validators are `within_config` only and won't catch a missing reference.
-- [ ] Every dynamic picklist resolves (no error, no null values).
-- [ ] Every schedule (LLD-1 §5, "runs on its own") is set up and every event rule (LLD-1 §10) is published, or declined and listed for the closing summary (F14, F39).
+- [ ] Every picklist the app uses resolves, static ones too (no error, no null values; a static one isn't resolved in an app that kept the published values, D-304).
+- [ ] Every schedule (LLD-1 §5, "runs on its own") is set up and every event rule (LLD-1 §10) is published, or is listed for the closing summary because it was declined, failed, or waits for its service account or that account's id (F14, F39, D-375).
 
 ## 6. Per-page build items
 One block per page (from TD §4): the component(s) to use (`DataTable` / `RecordForm` / `RecordCrud`); data
@@ -86,7 +86,7 @@ object, never a bare slug), `options`, `fk` or `input` / `format` (`frontend.md`
 ## 8. Upload / save / publish gates  *(each confirmation-gated; save and publish are separate decisions)*
 - [ ] Check the target folder for an existing `index.html`; on conflict, STOP and ask (version it, or resolve in the platform first) — never auto-overwrite.
 - [ ] Upload **only** `dist/index.html` into a new `v<N>/` folder through `manage-files`' transfer upload, or the manual step (**Action required**, with the Portal folder link to `v<N>/`) when the transfer is refused or not possible (F16); then the landing check (exactly one `index.html`, size matches the build) before `runtime_package.path` is set to that folder's id and recorded in LLD-4.
-- [ ] The manifests carry every mapped claim and action (LLD-0 C7, LLD-4 §1–§2): each page's `<page_slug>.view` and every action's claim in `security.claims`; each action (`action_key`, `action_type`, target `slug`, `required_claim`) on its page; every code in `security.permission_codes` (D-109).
+- [ ] The manifests carry every mapped claim and action (LLD-0 C7, LLD-4 §1–§2): each page's `<page_slug>.view` and every action's claim in `security.claims`; each action (`action_key`, `action_type`, target `slug`, `required_claim`) on its page; every code the app itself checks, and none of the services role's, in `security.permission_codes` (D-109, D-303).
 - [ ] Author + validate the `app` + `app_page` manifests; approve the **SAVE** (saving does NOT publish).
 - [ ] **PUBLISH** as a separate yes per item: pages THEN app.
 - [ ] Then, last (D-81), pack the app kit: `python3 <skill>/scripts/kit.py pack <docset> --src <app folder> --slug <app_slug> --folder-id <the saved runtime_package.path>` writes `<app_slug>-kit.zip`.

@@ -77,14 +77,15 @@ that differs per environment (a plain value, D-116: what it is for, never a secr
 or tenant for a multi-tenant app, is not yet known is marked **incomplete**, names what it lacks, and is not built until
 it is given (Still to do); an app value not yet known is left empty there and listed in Still to do (P17 point 8). It is sent as `parameters.tenant_id` on Core Data calls to the domains
 in `surface.json` `multi_tenant_domains`, and as `X-Tenant-Id` only on process-engine resolves and actions on those domains,
-on report runs, their status reads and PDF downloads, and on a `withTenant` permission check (P3); those calls' permissions are on the tenant role (LLD-4 §7). Never
+on report runs, their status reads and PDF downloads, and on a `withTenant` permission check (P3); a process-engine action's own permissions are on the tenant role too, the report codes only on the services role (LLD-4 §7, D-303). Never
 `VITE_PIVOTLY_TENANT_ID` (retired). List
 `multi_tenant_domains` (each domain with `multi_tenant: true`, or whose FK targets one) and cite LLD-1.
 
 **Values the app reads (D-116).** One row per Pivotly `env` variable the app reads with `getVariable`: its slug
-(`<app_slug>-<name>`), internal or plain, what it holds (never a secret) and the page that reads it. Each
+(`<app_slug>-<name>`), internal or plain, what it holds (never a secret; for a report, script or workflow a page runs as a
+service account, that account's id, D-248, D-348) and the page that reads it. Each
 environment's administrator sets it there under the same slug (Still to do, sections 5 and 9 of the administrator
-file); the app's roles carry `variable.view`. A secret the app needs is listed with the script that uses it (LLD-1 §5),
+file); the app's services role carries `variable.view` (D-303). A secret the app needs is listed with the script that uses it (LLD-1 §5),
 never here.
 
 ## 7. State & rendering rules
@@ -118,6 +119,6 @@ sign-in expires ("Not signed in"). For offline reading or edits, also: the answe
 use this app in the same browser?" and the risk it leaves; each `appDbName` database and what it keeps (its
 sources, its owner from `/v3/me`, its saved time; deleted when another user opens the app online); for edits,
 the domains queued (each with `track_versions`, LLD-1), the `core_record_id` made for an insert, the
-`version_token` check and the conflict choices, the permission check before sending (LLD-4), and what is never
+`version_token` and `subversion` check and the conflict choices, the permission check before sending (LLD-4), and what is never
 queued. The app manifest's `offline` (LLD-4) follows the level: `true` for offline reading or offline edits, `false`
 for online-only (D-95).

@@ -99,7 +99,7 @@ export function useFkLabels(fkField, ids = [], opts = {}) {
 // parameters carries operation/core_record_id/etc; system+latency are guaranteed by coreDataWrite.
 // coreDataWrite answers { ok: false, … } instead of throwing; the mutation turns that into a PivotlyError
 // (status, code and body kept), so onError and the mutation's error state see a failed write and the
-// record lists are refreshed only after a write that succeeded.
+// record lists are refreshed after every write, a failed one included (D-322, D-334).
 async function writeOrThrow(domain, system, { parameters = {}, data }) {
   const res = await coreDataWrite({ domain, system, ...parameters }, data);
   if (!res.ok) {
@@ -108,13 +108,18 @@ async function writeOrThrow(domain, system, { parameters = {}, data }) {
   return res;
 }
 
-export function useRecordWrite(domain, { system = 'core', onSuccess, ...opts } = {}) {
+export function useRecordWrite(domain, { system = 'core', onSuccess, onError, ...opts } = {}) {
   const qc = useQueryClient();
+  const refresh = () => qc.invalidateQueries({ queryKey: ['records', domain, system] }); // K-09: targeted family, not a blanket refetch
   return useMutation({
     mutationFn: (vars) => writeOrThrow(domain, system, vars),
     onSuccess: (res, vars, ctx) => {
-      qc.invalidateQueries({ queryKey: ['records', domain, system] }); // K-09: targeted family, not a blanket refetch
+      refresh();
       if (onSuccess) onSuccess(res, vars, ctx);
+    },
+    onError: (error, vars, ctx) => {
+      refresh(); // the write may be done although its answer was lost, or the rows read are out of date
+      return onError?.(error, vars, ctx); // returned, so the mutation stays pending while an async onError checks (wasSaved, D-329)
     },
     ...opts,
   });

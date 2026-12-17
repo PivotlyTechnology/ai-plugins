@@ -35,7 +35,9 @@ Reproduce the **Scenario Walkthrough** against the **published** app, asserting 
 - server-side search on a dynamic picklist / list,
 - a data_view report or aggregation renders, when the app has one (one it lacks is named as not applicable, D-109),
 - a persistent dialog keeps an in-progress edit,
-- on-demand loading (a page/options load only when opened).
+- on-demand loading (a page/options load only when opened),
+- each automatic reaction fired once and its result read (a script's in its job; a direct write's in the record),
+- each script or workflow a page starts as a service account, run once by <the person who checks it>, who is in a user group whose `app` role may use the action (F30, F45).
 Post-publish only (a preview shows sample data). A divergence from the documented run is a defect.
 
 ## 5. Coverage matrix
@@ -58,8 +60,8 @@ failure is kept by the user's decision.
 
 ## 9. Offline (F44)
 Run on the deployed Portal only, after each page is opened online once on that browser; the preview and the dev
-server cannot run these. Online-only: one row, opened offline, the Offline indicator shows and a read fails with
-its message. Offline reading or edits, as LLD-2 §9 names: opening offline and the Offline indicator; kept data
+server cannot run these. Online-only: one row, opened offline, the Offline indicator shows, a save fails at once with its message, and a read keeps
+loading until the connection is back, or fails with its message. Offline reading or edits, as LLD-2 §9 names: opening offline and the Offline indicator; kept data
 with its "Saved <time>"; an edit queued, then sent when back online; a conflict (the record changed elsewhere);
 another user opening the app online (kept data deleted, the first user's edits neither sent nor shown); sign-in
 expiry ("Not signed in", the queue kept and sent after signing in again); an older build served when the network

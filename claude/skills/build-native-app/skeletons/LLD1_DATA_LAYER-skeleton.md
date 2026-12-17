@@ -46,7 +46,7 @@ config item this app creates, updates or publishes:
 - **Depends on:** every item it references (attribute picklist bindings, relationship targets, a view's
   builder sources and `usdf.<name>` in its `direct_sql`, a dynamic picklist's source domain, view, script or
   workflow, a workflow's steps: the scripts, domains, data views and prompts they call; a report's data sources; an
-  event rule's watched domain and the script or workflow it runs). A published item that
+  event rule's watched domain and the script it runs or the domain it writes to). A published item that
   fits satisfies a dependency and gets no row.
 - **Order:** an item comes after everything it depends on; among ready items, script → prompt → picklist →
   domain → data view → workflow → report, then by slug. A prompt is live as soon as it is created (no
@@ -65,6 +65,12 @@ Per domain a subsection (a prose summary does NOT satisfy this section):
   `input` a typed value stored as `text` needs (`date`, `time`, `timestamp`, `integer`, `decimal`, `money`,
   `percent`), settled at the design gate; the `format` the design shows (`currency: <ISO code>`,
   `percent: true`, `decimals: <n>`).
+- **Reference-key defaults** (D-297; only when an attribute's `default_value` has `source` `refkey` and the app
+  inserts into this domain): per attribute, the generator its `value` names and the tenant it must be published
+  for: none on a domain without tenants (page code sends no tenant), the baked tenant of each environment on a
+  multi-tenant one, which the Portal cannot publish: the design gate's gap and the way chosen (a domain change
+  through `manage-domain`, or a platform administrator outside the Portal API, D-302); each becomes a `confirm`
+  checklist row for the administrator.
 - **Domain-level flags:** `default_conflict_resolution`, `archive`/`archive_policy`, `track_versions`,
   `xref_enabled`, `multi_tenant` (state each that applies).
 - **Relationships:** xrefs / foreign keys or soft business-key references to other domains (name the
@@ -75,7 +81,7 @@ Per domain a subsection (a prose summary does NOT satisfy this section):
   values its name is built from through `folderName()`), a name already on the record: `rename` (the
   default; the page offers `nextFreeName()`) or `rename or replace` (D-129: replace removes the old file
   first, then uploads), and whether its pages remove attachments; replace or removal puts `attachment.delete`
-  on the app's `app` role only.
+  on the app's services role only (D-308).
 
 ## 3. Picklists
 Document every picklist in a **source-aware table** (mandatory). A `values` list is shown **only** for
@@ -116,37 +122,42 @@ Per view a subsection carrying the **full derivation** (LLD-0 owns the output-co
 One row per script the app runs from an action or uses as a dynamic picklist's source (authored through
 `manage-script`; the Python itself through `write-script`). A script is usable only when it is published,
 enabled and not blank: the run executes only the published script. A run a page starts and the script source
-of a report a page runs both run as the person using the app, so the script names no default Run As account: when the published one names one, the design gate's
+of a report a page runs both run as the person using the app (a report that runs as a service account runs its script sources as that account, F30), except a script that uses a connection or a secret, which always runs as a service account (F7, D-347), so the script names no default Run As account: when the published one names one, the design gate's
 `decision` (F7, F40) either clears it or gives the page (or the report's source) a separate
 script with none, and the table records which; a run on its own names its service account, set as its schedule's
 `run_as_id` (F14 step 4a).
 
 | slug | used by (page action / picklist) | status | inputs the app sends | result the app reads | runs on its own | runs as |
 |---|---|---|---|---|---|---|
-| `<slug>` | `<page_slug>` · action `<action_key>` / source of report `<report_slug>` | `[existing]` / `[to-author]` | `param_inputs` names · types | the fields of `result_data` it shows | `<when, in plain words and as cron>` / — | the person using the app (no default Run As / default cleared, OI-<n> / separate script for `<original slug>`, OI-<n>) / service account `<name>` |
+| `<slug>` | `<page_slug>` · action `<action_key>` / source of report `<report_slug>` | `[existing]` / `[to-author]` | `param_inputs` names · types | the fields of the JSON the script prints that it shows | `<when, in plain words and as cron>` / — | the person using the app (no default Run As / default cleared, OI-<n> / separate script for `<original slug>`, OI-<n>) / service account `<name>`, from the page through `<app_slug>-run-as-<name>` / through event rule `<slug>` (§10) / on its schedule |
 
-Per script, what its code reads (F7: the literal `get_env_variable`, `get_privileged_secret` and
+Per script, what its code and the scripts it imports read, recorded for the script that is run (F7: the literal `get_env_variable`, `get_privileged_secret` and
 `resolve_connection` calls, and connection slugs given to connectors); none of it is created by this skill:
 
 | script | kind | name | what it holds or does | example / state |
 |---|---|---|---|---|
-| `<slug>` | setting (`env` variable, scope `app` as a label) | `<app-name>-<name>` | <what it holds> | <example value> |
+| `<slug>` | setting (`env` variable, scope `app` as a label; `global` when a workflow reads it too) | `<app-name>-<name>` | <what it holds> | <example value> |
 | `<slug>` | secret, allowed for this script (consumer type `script`) | `<name>` | <why the script needs it> | value never recorded |
-| `<slug>` | connection | `<connection slug>` | <system (connector)> | exists and active / missing / inactive (read through `manage-connection`) |
+| `<slug>` | connection | `<connection slug>` | <system (connector)> | exists and active / missing (or not visible to you) / inactive / not finished (read through `manage-connection`) |
+
+<only for a script an event rule runs after a save (F7, D-349):> Its requests: domain `<domain>` (`track_versions`), what a
+request holds, `status` (`conflict_resolution` `fww`, `triggers_version_change` `true`: `requested`, `in progress`, `done`,
+`failed`), the result fields, what happens to a request left `in progress`, who may add one and who may read which (§9),
+<only in a multi-tenant app:> the setting that holds the tenant, and <the schedule that picks up missed requests / none>.
 
 Role members and public outside data, one row per feature (F7, the design gate's `decision`, D-130, D-131, D-241):
 
 | feature | page | source | option (OI-<n>) | how |
 |---|---|---|---|---|
 | <people picker / team directory> | `<page_slug>` | role `<role_code>`, user group `<group_code>` | read in the app / dropped | `listUserGroupMembers('<group_code>')` / — |
-| <public reference data> | `<page_slug>` | <outside system> | on demand / scheduled | script `<slug>` returning `result_data` / script `<slug>` into `<domain>`, <schedule> |
+| <public reference data> | `<page_slug>` | <outside system> | on demand / scheduled | script `<slug>` printing the data as JSON / script `<slug>` into `<domain>`, <schedule> |
 
 ## 6. Workflows, prompts and user-confirmed items
 
 ### 6.1 Workflows
 One row per workflow the app runs from an action or uses as a dynamic picklist's source (through
 `manage-workflow`, D-77). A workflow is usable only when published (the run uses the published version). A run a page starts
-runs as the person using the app, so the workflow it runs names no default Run As account: when the published one
+runs as the person using the app, except a workflow with a step that uses a connection or a secret, which the page starts as a service account (F7, D-347, D-348), so the workflow it runs names no default Run As account: when the published one
 names one (read from the item while its publication is current, F7), the design gate's `decision` (F7, F40) either
 clears it or gives the page a separate workflow with none, and the table records which. A process action's task that runs a
 workflow is never relied on (D-250): a page that needs the run after the action starts it itself, on its row here,
@@ -158,17 +169,26 @@ it is never run by this skill (the acceptance run exercises it through the app).
 
 | slug | used by (page action / picklist) | status | triggers | what the app sends | what the app reads | runs as |
 |---|---|---|---|---|---|---|
-| `<slug>` | `<page_slug>` · action `<action_key>` | `[existing]` / `[to-author]` / unpublished | manual / schedule `<cron>` / webhook | `<input names · types>` | `<result fields>` | the person using the app (no default Run As / default cleared, OI-<n> / separate workflow for `<original slug>`, OI-<n>) / service account `<name>` |
+| `<slug>` | `<page_slug>` · action `<action_key>` | `[existing]` / `[to-author]` / unpublished | manual / schedule `<cron>` / webhook | `<input names · types>` | `<result fields>` | the person using the app (no default Run As / default cleared, OI-<n> / separate workflow for `<original slug>`, OI-<n>) / service account `<name>`, from the page through `<app_slug>-run-as-<name>` / on its schedule |
 
 Per new workflow, its steps in order (built as `manage-workflow` defines them, never restated here):
 
 | workflow | step | connector · operation | connection | what it does |
 |---|---|---|---|---|
-| `<slug>` | `<step id>` | `<connector>` · `<operation>` | `<connection slug>`: exists and active / missing / inactive (read through `manage-connection`) / — | <in plain words> |
+| `<slug>` | `<step id>` | `<connector>` · `<operation>` | `<connection slug>`: exists and active / missing (or not visible to you) / inactive / not finished (read through `manage-connection`) / — | <in plain words> |
+
+<only when a step reads a setting or a secret (F7, D-387, D-388):> What the workflows' steps read:
+
+| workflow | kind | name | what it holds or does | example / state |
+|---|---|---|---|---|
+| `<slug>` | setting (`env` variable, scope `global`), read as `${env:<name>}` | `<app-name>-<name>` | <what it holds> | <example value> |
+| `<slug>` | secret, allowed for this workflow (consumer type `workflow`), read as `${secret:<name>}` | `<name>` | <why the step needs it> | value never recorded |
 
 ### 6.2 Prompts
-One row per prompt the app runs from an action (through `manage-prompt`, D-77). A prompt has no publication
-step: it is live, and its slug taken for good, as soon as it is created. A missing one is designed here and
+One row per prompt the app runs from an action (through `manage-prompt`, D-77). A prompt is live as soon as
+it is created: invoke runs the saved definition, published or not (`prompt.md` §14.4). Its slug is taken while
+the prompt exists, disabled or not, and only a permanent delete frees it (`prompt.md` §6.1, §8.7). A missing
+one is designed here and
 created in Phase 0; it is never invoked by this skill.
 
 | slug | used by | status | template (with its variables) | variables (name · type) | output (text / JSON contract) | model |
@@ -193,7 +213,8 @@ names, a refused one is skipped without a trace, and whether anything runs it is
 ## 7. Read/write rule  *(the native-app data rule)*
 A page list may read from a **domain** (`coreDataRead`) OR a **data_view** (`executeView`); **writes always
 target a domain** via `parameters.core_record_id`. An editable view-backed list therefore binds **both** a
-read view and a write domain — state both. Aggregations are read-only by nature.
+read view and a write domain — state both. Its edit form reads the record from the domain by id first, since a
+view's row normally has no `version_token` (D-338). Aggregations are read-only by nature.
 
 ## 8. Verification
 The owning `manage-*` skill's checks per authored item; confirm every referenced field/column/param resolves in the
@@ -210,11 +231,12 @@ Derived from the pages each role uses (F40): read a domain → Read on it; run a
 Read on the view, granted for no tenant, on the user group's `app` role (no permission code is checked, D-249); a
 report's data-view source → Read on the view on the user group's `app` role; a data view feeding a
 form, a `data_view` picklist or a process-engine source → Read on the view; a view's source domains get nothing for the view's sake (D-249); add
-records → Insert + Direct Write; edit → Update + Direct Write; delete → Delete; a `domain_query` picklist's label lookup → Read
+records → Insert + Direct Write; edit → Update + Direct Write; delete → Delete; a script that reads or writes a domain, or an event rule that writes to one → the same
+rights on it for the account it runs as, in a data group of that account's role (F40, D-350); a `domain_query` picklist's label lookup → Read
 on its domain; a report's record source → Read on its domain in the `app` role's data group (it reads with no app, where
 only direct platform roles and roles held through a user group count, unless the source maps an `app_slug`); on a
 multi-tenant domain the source maps `app_slug` from the report's guarded `app_slug` parameter and the Read stays on the `tenant` role (P3, F30, F40); a process-engine action's write → a `decision` (F40). Purge, Override and Suppress Events only when the design names them (a `decision` naming them as
-elevated rights, granted on as few data sets and roles as possible, F40). Grants at Data Set level only: never Global. Roles whose grants and exceptions are
+elevated rights, granted on as few data sets and roles as possible, F40). Grants at Data Set level only: never Global. Roles whose grants, row rules and exceptions are
 identical share one data group; otherwise one data group per role. This skill creates none of them: an
 administrator does.
 
@@ -222,11 +244,17 @@ administrator does.
 
 | Data set | Via | Read | Insert | Update | Delete | Purge | Direct Write | Attribute default | Elevated |
 |---|---|---|---|---|---|---|---|---|---|
-| `<domain or data view slug>` | page reads / a data view the app or a report runs / a form, `data_view` picklist or process-engine source | ✓ | ✓ / — | ✓ / — | ✓ / — | — | ✓ / — | Include | — |
+| `<domain or data view slug>` | page reads / a data view the app or a report runs / a form, `data_view` picklist or process-engine source / script `<slug>` / event rule `<slug>` | ✓ | ✓ / — | ✓ / — | ✓ / — | — | ✓ / — | Include | — |
 
 | Hidden attribute | Data set | Read | Write | Unmask |
 |---|---|---|---|---|
 | `<attribute>` | `<domain slug>` | — | — | — |
+
+<only when a grant has a row rule (`data-access-control.md` §6.4):>
+
+| Row rule on | Operation | Rule, in plain words | Why |
+|---|---|---|---|
+| `<domain or data view slug>` | Read | `created_by` is the person reading | each person sees only their own requests (F7, D-349) |
 
 Each data view the app runs is its own design-gate `decision` (F40): anyone with Read on this view gets the rows it
 returns, read with the access of the data group it was published for rather than their own; only the output
@@ -235,8 +263,16 @@ the view exclude.
 
 ## 10. Automatic reactions (event rules)
 One row per reaction the design relies on (F14): created and published through `manage-event-rule` in Phase 0,
-after the domain it watches and the script or workflow it runs.
+after the domain it watches and the script it runs or the domain it writes to. A reaction runs a script, never a workflow
+(an event rule's job for one stays `pending`), or writes one record directly (F14 step 4c).
 
-| event rule | when this happens | this happens | watches | runs | status |
-|---|---|---|---|---|---|
-| `<slug>` | <in plain words> | <in plain words> | `<domain>` | `<script or workflow slug>` | `[to-author]` / `[existing]` |
+| event rule | when this happens | this happens | watches (domain · operation · conditions) | does | runs as | status |
+|---|---|---|---|---|---|---|
+| `<slug>` | <in plain words> | <in plain words> | `<domain>` · insert / update / … · <conditions / —> | runs script `<slug>` / writes: insert, update, upsert or delete in `<domain>` | service account `<name>` | `[to-author]` / `[existing]` |
+
+Per direct write, what it writes (every attribute read from the target domain; for an update, an upsert or a delete, the
+unique attribute that finds the record):
+
+| event rule | target attribute | value |
+|---|---|---|
+| `<slug>` | `<attribute>` | the changed record's `<attribute>` / its value before or after the change / fixed: `<value>` / the time of the write |

@@ -42,7 +42,7 @@ Read every file of the source, dependencies' code excepted. Secret files (`.env*
 | 4 | every browser storage key, database and store, with its purpose (offline features too) |
 | 5 | the screens, how each is reached, its layout and look |
 | 6 | the logic inventory: validation, calculations, defaults, formats, time zones, sorting, empty and error states, retries, idempotency |
-| 7 | every deviation from P1–P16 and the `verify` rules, classed **replace** (plumbing the scaffold provides), **keep word for word** (the file kept, the rule it is excused from named) or **feature choice** (behaviour the user decides) |
+| 7 | every deviation from P1–P17 and the `verify` rules, classed **replace** (plumbing the scaffold provides), **keep word for word** (the file kept, the rule it is excused from named) or **feature choice** (behaviour the user decides) |
 | 8 | the feature-choice blocks (below) |
 | 9 | what the user prepared and every answer (below) |
 | 10 | the port plan: every file classed **plumbing** (replaced by the scaffold), **edge** (rewritten onto the scaffold's helpers, keeping its exported names and signatures where it can) or **pure** (kept word for word), in the order of work, with the `ported.json` rows |
@@ -73,7 +73,8 @@ Then only what the code cannot answer, one block per item (F37, F43 point 4):
 2. the behaviours users rely on most;
 3. known bugs: kept or fixed, each a `decision`;
 4. browser data that must survive the switch (unsent work, settings);
-5. who uses the app and with which roles (F40).
+5. who uses the app and with which roles (F40);
+6. for an app already saved whose source reads `/values` for its picklists, F19's picklist `decision`, its text and its two answers as `amend.md`, "Apps built before the permission rules", gives them (the calls go through the helpers either way; a new app's port uses resolve and is not asked, D-304).
 
 Each answer is recorded in the analysis (D-88): a question as its own row of the analysis's §9 table (the question, the answer, its effect, the date); a feature choice on its block's **Answer:** line in the analysis's §8; what the user prepared on the analysis's §9 **Received:** line. A part with nothing to record says "none", never the skeleton's placeholder; angle brackets an answer quotes go in a code span. `check_docset.py <docset> --port` and `kit.py pack` (which uses its checks) fail while the analysis's §8 or §9 still holds a skeleton placeholder, a `<…>` outside a code span, naming each one; the other sections are not checked, since the analysis's §11 "After the port" column is filled at Steps 7–10 (D-88).
 
@@ -196,7 +197,7 @@ The study lists every call and storage write the runtime does not allow (a route
 | A file-details read used only for logging (`GET /v3/files/{id}`, §13) | replaced: log the `fileId` and `downloadUrl` the app already has |
 | A Portal storage key written or removed (§3.7: `persist:root`, a key starting `oidc.`, `login-trigger`, `logout-trigger`, `portal:signed-out`, `oauth-result`, or a Portal page's display-setting key), or another app's key | removed; a write of `logout-trigger` becomes a Sign out control only as the design gate's `decision`, through `signOutOfPortal()`, which clears the Portal's sign-in in every tab of this browser but does not end the identity-provider session (P12) |
 | A call to a host other than the API base | moved server-side as F7 "Outside systems" says (D-117); data from a public outside system on demand or scheduled, the design gate's `decision` per feature (F7 "Public reference data", D-131) |
-| Reading roles, the users of a role or a user group's members | the design gate's `decision` (F7 "People pickers and team directories", D-130, D-241): the members of the user group that holds the role, read in the app through `listUserGroupMembers` (the default), or dropping the feature; the source's own reads replaced; the administrator puts the `app` role on that user group with the people who held it directly, and swaps `role.list` / `user_role.list` on the `app` role for `group.list` / `user_group.list` (ADMIN_SETUP and the Still-to-do list, closed as a `confirm` row of the completion checklist) |
+| Reading roles, the users of a role or a user group's members | the design gate's `decision` (F7 "People pickers and team directories", D-130, D-241): the members of the user group that holds the role, read in the app through `listUserGroupMembers` (the default), or dropping the feature; the source's own reads replaced; the administrator puts the `app` role on that user group with the people who held it directly, takes `role.list` / `user_role.list` off the `app` role and puts `group.list` / `user_group.list` on the services role (D-303) (ADMIN_SETUP and the Still-to-do list, closed as a `confirm` row of the completion checklist) |
 | Removing a record attachment | `removeAttachment` (F20, D-129) |
 
 A `fetch` waiver's `why` names a call to the Pivotly API; a kept file that calls another host is rewritten. A key outside the app's prefix is never waived (P12, D-128).
@@ -204,6 +205,6 @@ A `fetch` waiver's `why` names a call to the Pivotly API; a kept file that calls
 Port notes (F43 point 11, D-128):
 
 - A report the source only downloads as a PDF stays a download-only view (a feature choice, default keep; F30).
-- Report parameters the source computes in the browser stay in a kept pure file, recorded in the Technical Design's Exceptions, and the check list runs each report on the largest real record (a too-large run fails with `EXE.CONTEXT_SIZE_EXCEEDED`; the limit is 50 MB by default, a deployment setting, `report.md` §6.10).
+- Report parameters the source computes in the browser stay in a kept pure file, recorded in the Technical Design's Exceptions, and the check list runs each report on the largest real record (a too-large run fails with `EXE.CONTEXT_SIZE_EXCEEDED`; the limit is 50 MB by default, a deployment setting, `report.md` §6.9, §7).
 - A read of a whole domain is judged per read in the analysis (rows now and expected growth): small reference data is kept with `// pivotly-datalayer-exception:` naming each domain the file reads whole and its size (the pragma excuses every whole-domain read in its file, so a read that isn't small reference data sits in another file); anything else is paged or moved to a data view.
 - An API base the source picks from the hostname is plumbing, replaced by the env files and `src/pivotly/environments.json` (P17, D-114, D-115).

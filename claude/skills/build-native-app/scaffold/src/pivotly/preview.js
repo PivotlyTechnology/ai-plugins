@@ -12,7 +12,8 @@
 //                                 action_key }) }; a page without an entry shows a stock sample page. A
 //                                 domain's data_access entry carries create / update / delete, and a gated
 //                                 form its route actions (D-100): set one false, or an action's enabled
-//                                 false, to preview a disabled button and its permission message
+//                                 false, to preview a disabled button and its permission message; a field
+//                                 left out of a non-empty write_attributes previews as disabled (D-325)
 //   rows[<domain or view slug>]   sample rows for every domain the pages read and every data view they run;
 //                                 rows.default is the fallback for a slug without its own rows. Build a
 //                                 domain's rows from its page's specs, rowsFor('<page_slug>'), so they
@@ -27,6 +28,8 @@
 //                                 validFrom, validTo }] (listUserGroupMembers in api/roles.js returns it)
 //   variables[<slug>]             for every Pivotly environment variable a page reads, its sample value, a
 //                                 string (getVariable in api/variables.js returns it)
+//   scripts[<script slug>]        for every script whose result a page shows: that result, as the script prints it
+//                                 (scriptOutput in api/scripts.js returns it)
 //   reports[<report slug>]        for every report a page runs: { htmlContent } for an html-output report
 //                                 (an HTML fragment: never <html>, <head> or <!doctype>, which verify refuses in
 //                                 src/), { pdf: true } for a pdf-output report (the download is a sample PDF)
@@ -109,6 +112,7 @@ export const PREVIEW = {
   userGroupMembers: {},
   // Sample values of the environment variables the pages read, e.g. { 'var-support-phone': '555-0100' }.
   variables: {},
+  scripts: {},
   picklists: PICKLISTS,
   columns: { default: SAMPLE_COLUMNS },
   rows: { default: withIds(makeSampleRows(SAMPLE_COLUMNS, 30)), sample_domain: rowsFor('preview-home') },

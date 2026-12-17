@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Alert, Group, Stack, Text } from '@mantine/core';
 import { useMutation } from '@tanstack/react-query';
 import { runReport, downloadReportFile, reportProblem } from '../pivotly/api/reports';
-import { getVariable } from '../pivotly/api/variables';
+import { getRunAsId } from '../pivotly/api/variables';
 import { isPreview } from '../pivotly/bridge';
 import { saveBlob } from '../pivotly/api/attachments';
 import { GatedButton } from './GatedButton';
@@ -15,22 +15,21 @@ import { buttonIcon } from './ButtonIcon';
 //                stores a new file in "Report Outputs", then downloads that file
 //   parameters   the report parameters, sent as they are; pass {{userId}}-style values explicitly
 //   runAsVariable  only for a report the design gate gave Run As (F30, D-248): the slug of the Pivotly variable
-//                (<app_slug>-run-as-<name>) holding the service account's id, read at each run with getVariable
+//                (<app_slug>-run-as-<name>) holding the service account's id, read at each run with getRunAsId
 //                and sent as run_as_id, so everyone who runs it sees what the account sees. Unreadable, or not a
 //                UUID: the run fails, never falls back to the user.
 //   allowed      false when checkMyPermission('report.execute') returns false: both buttons are shown
 //                disabled with the permission message, never hidden (GatedButton, D-100); default true
 // Each button is one run (a start: never repeated automatically). Either slug may be omitted.
 const today = () => new Date().toISOString().slice(0, 10);
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function problemText(error, action) {
   const p = reportProblem(error);
   switch (p.kind) {
     case 'no-permission':
       return action === 'download'
-        ? 'You do not have permission to run this report or to download report files. Ask a Pivotly administrator for report.execute and folder.download.'
-        : 'You do not have permission to run this report. Ask a Pivotly administrator for report.execute.';
+        ? 'You do not have permission to run this report or to download report files. Ask a Pivotly administrator for report.execute and folder.download on the app\'s services role.'
+        : 'You do not have permission to run this report. Ask a Pivotly administrator for report.execute on the app\'s services role.';
     case 'no-folder-access':
       return 'The PDF was created, but you cannot open the shared Report Outputs folder. Ask a Pivotly administrator to give you read access to it.';
     case 'parameters':
@@ -49,9 +48,7 @@ export function ReportView({ title = 'Report', previewSlug, pdfSlug, parameters 
   // With runAsVariable the run is made as that account or not at all, never as the user (D-248).
   const body = async () => {
     if (runAsVariable === undefined || isPreview()) return { parameters };
-    const id = String(await getVariable(runAsVariable).catch((e) => { if (e?.status === 403 || e?.status === 404) return ''; throw e; })).trim();
-    if (!UUID.test(id)) throw new Error(`This report runs as a service account, but its id could not be read from the Pivotly variable ${runAsVariable} (missing, inactive or not an id, or you lack variable.view). Ask a Pivotly administrator to check it.`);
-    return { parameters, run_as_id: id };
+    return { parameters, run_as_id: await getRunAsId(runAsVariable, 'This report') };
   };
   const [warnings, setWarnings] = useState([]);
 

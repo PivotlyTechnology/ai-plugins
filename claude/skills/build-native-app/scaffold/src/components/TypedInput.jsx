@@ -77,11 +77,11 @@ export function TypedInput({ field = {}, label, value, onChange, required, error
       return <TagsInput {...p} value={toTags(value)} onChange={onChange} clearable />;
     case 'jsonb':
       return (
-        <div>
+        <fieldset disabled={rest.disabled} title={rest.title} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
           <Text size="sm" fw={500} mb={2}>{p.label}{p.required ? ' *' : ''}</Text>
           <JsonPreview value={value} label={p.label} editable onChange={onChange} />
           {error && <Text c="red" size="xs" mt={2}>{error}</Text>}
-        </div>
+        </fieldset>
       );
     default:
       return <TextInput {...p} value={value ?? ''} onChange={(e) => onChange(e.currentTarget.value)} />;

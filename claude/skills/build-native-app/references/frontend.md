@@ -20,6 +20,8 @@ skill built: it has `src/pivotly/bridge.js`, `src/pivotly/preview.js`, `src/pivo
 `scripts/verify.mjs` and `scripts/check_surface.py`; lacking any of the five, it is ported (F43). The same refresh
 is used by `amend.md` for a source restored in an amend (F19 step 0).
 
+First, for a saved app whose `src/pivotly/options.js` calls `getPicklistValues` and never reads `picklist_values`, F19's picklist `decision` (`amend.md`, "Apps built before the permission rules", D-304). Then:
+
 1. Unpack it into `<app folder>`.
 2. Replace each file that stays as shipped with the current scaffold's, and name each one replaced (see "Copying the scaffold: customized vs as shipped" below). Keep its layout (`src/shell/`, `src/pivotly/shell.json`); one with no `src/shell/` follows F29 (see "The layout (`src/shell/Shell.jsx`)" below). Its `src/pivotly/theme.js` is customized, so it is kept; one built before D-102 is brought up to date before the palette or a `lightText` entry is set in it (see "A `theme.js` kept from before D-102" below; F21, F35, D-102).
 3. A file that should stay as shipped but differs from the current scaffold may hold a hand change that would be lost: name it and ask before replacing it (such a change belongs in a component under `src/pages/`).
@@ -275,6 +277,8 @@ and in preview `App.jsx` compares it with the resolved pages; the navigation com
 
 The app-level `shell.reads` holds the layout's own data (see "The layout (`src/shell/Shell.jsx`)" above). The
 helpers send the tenant for the `multi_tenant_domains`; page code never does (`baked-values.md`, "The tenant").
+`picklist_values` stays `false` in a new app, whose picklists all load through resolve (`data-layer.md`,
+"Picklists: static and dynamic", D-304).
 The example the rest of this file uses, the `apg-orders` page with the gated modal form `order-intake`:
 
 ```json
@@ -318,11 +322,12 @@ mode alike, so the preview shows the live form. Entry shape, keyed by `page_slug
 
 | Key | Holds |
 |---|---|
-| `fields` | each `{ name, label, type, required }`, its type named as in `domain.md` §7.3, plus `picklist` (`{ slug }`; a dynamic one `"dynamic": true` with its `source` from Phase 0, as F36 says: `{ "type" }`, and for `domain_query` also `domain`, `value_attribute` and `label_attribute`), `options` (a static list) or `fk` (`{ targetDomain, labelField }`) when it has one, and `input` / `format` for a typed field (see "Typed fields" below); each field one of the page's domain attributes |
+| `fields` | each `{ name, label, type, required }`, its type named as in `domain.md` §7.3, plus `picklist` (`{ slug }`; a dynamic one `"dynamic": true` with its `source` from Phase 0, as F36 says: `{ "type" }`, and for `domain_query` also `domain`, `value_attribute` and `label_attribute`), `options` (a static list) or `fk` (`{ targetDomain, labelField }`) when it has one, `"default": true` on a required `boolean` whose `default_value` is the literal `true` (D-336), and `input` / `format` for a typed field (see "Typed fields" below); each field one of the page's domain attributes |
 | `searchField` | the search field (else the first text field, F20) |
 | `detailPage` | the detail page a row click opens with `{ id }` (F31) |
 | `formPage` | the page's form page, opened by New and Edit (F20, F31, D-100) |
 | `form` | the page's gated modal form (F20, D-100) |
+| `actions` | each page action's button label in the user's words, keyed by `action_key`, from LLD-4 §2; never the key itself as button text (F20, D-290) |
 
 A page `GenericPage` renders names its gated modal form in `"form"` and its form page in `"formPage"`; a page with
 two gated modal forms, or a gated inline form, gets its own component (F20). A page the file does not list shows
@@ -357,10 +362,10 @@ preview mode makes no API calls (P11). Fill every part of `preview.js` for the a
 | `app.identity.name` | the app name in the header (as shipped it reads "Pivotly App (preview)") |
 | `app.pages` | the navigation, one entry per page as in `surface.json`; a detail page with `show_in_menu: false` |
 | `params[<page_slug>]` | sample params for each detail page (F31) |
-| `pages[<page_slug>]` | each page's resolve, as the line below the table says; a `data_access` entry's `create`, `update` or `delete`, or an action's `enabled`, set false previews a disabled button and its permission message (D-100) |
+| `pages[<page_slug>]` | each page's resolve, as the line below the table says; a `data_access` entry's `create`, `update` or `delete`, or an action's `enabled`, set false previews a disabled button and its permission message (D-100); a field left out of a non-empty `write_attributes` previews as disabled (D-325, D-346) |
 | `rows` | sample rows for every domain and data view the pages read; `rows.default` is the fallback; a domain's rows built from its page's field specs, `rowsFor('<page_slug>')` |
 | `columns.default` | the fields of the stock sample page |
-| `picklists` | options for every picklist the pages use; a dynamic one searched and paged as resolve does (F36) |
+| `picklists` | options for every picklist the pages use; a dynamic one is searched and paged (F36) |
 | `me` | when the layout or the design shows the user (the default layout does, F29) |
 | `reports` | a sample run for every report a page runs: `{ htmlContent }`, an HTML fragment, for an `html`-output report; `{ pdf: true }` for a `pdf`-output one (F30) |
 | `shell` | the app resolve's answer for the layout's own data: `claims` and one `data_access` entry per shell read, with sample rows for each (F29) |
@@ -442,7 +447,8 @@ registered through a spread, a computed key or a later assignment (F20). `surfac
 
 It also fails and warns on detail pages (F31), the design's values (F34), fonts, icons and the app's CSS (F35), as
 the sections above say, and on lazy selects (F36): it fails page or layout code that calls `resolvePicklist`
-directly, and warns on `usePicklist` with `dynamic: true` and on a `pageFields.json` picklist whose `source` is
+directly and, unless `surface.json` has `"picklist_values": true`, any file outside `src/pivotly/` that reads `/values` or
+calls `getPicklistValues` (D-304), and warns on that key when it is set, on `usePicklist` with `dynamic: true` and on a `pageFields.json` picklist whose `source` is
 `domain_query` or `data_view` without `"dynamic": true`, or that is dynamic without a `source`.
 
 It also fails on the lockfile, the security rules and the dependency audit: see "Packages and security checks"

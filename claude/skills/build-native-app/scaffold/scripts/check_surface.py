@@ -149,8 +149,8 @@ def check_page(slug, sp, pc, app_claims, result):
     if view_claim not in s_claims:
         errors.append(f"[claim] surface page '{slug}' must self-gate on '{view_claim}'.")
     if view_claim not in app_claims:
-        # F17: app.security.claims lists every <page_slug>.view; the platform does not check this (app.md §6.4.1)
-        warns.append(f"[claim] app.security.claims is missing '{view_claim}' (F17: resolve's claims map reports only the claims listed there, app.md §6.4.1).")
+        # F17: app.security.claims lists every <page_slug>.view; the platform does not check this (app.md §6.5)
+        warns.append(f"[claim] app.security.claims is missing '{view_claim}' (F17: resolve's claims map reports only the claims listed there, app.md §10.2).")
     if pc is None:
         return
     p_claims = set(pc.get("security", {}).get("required_claims") or [])
@@ -321,8 +321,8 @@ def check_permission_codes(app, pages, app_claims, result):
     entries = security.get("permission_codes")
     if not isinstance(entries, list) or not entries:
         errors.append("[codes] app.security.permission_codes is missing or empty: it always holds at least the app gates, the "
-                      "app tool refuses a save with claims and no codes, and the role editor would offer nothing for the "
-                      "app's roles (F17, D-83).")
+                      "app tool refuses a save with claims and no codes, and the role editor would offer none of the app's "
+                      "own permissions for its roles (F17, D-83).")
         return
     codes = {e.get("code") for e in entries if isinstance(e, dict)}
     for code in sorted(c for c in codes if isinstance(c, str)):

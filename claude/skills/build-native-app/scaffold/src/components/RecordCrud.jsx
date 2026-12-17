@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { Stack, Group, Button, Modal, Table, Text, Loader, Alert, TextInput, Pagination, Select } from '@mantine/core';
 import { useQuery, useQueries, useQueryClient, keepPreviousData } from '@tanstack/react-query';
-import { coreDataRead, coreDataWrite } from '../pivotly/api/records';
+import { coreDataRead, coreDataWrite, newRecordId, wasSaved } from '../pivotly/api/records';
 import { asColumns, withKeys } from '../pivotly/schema';
-import { formatValue } from '../pivotly/format';
+import { actionLabel, formatValue } from '../pivotly/format';
 import { fkTargetDomain, loadFkLabelMap, loadOptions, picklistOptionsKey } from '../pivotly/options';
 import { lazySource, loadOptionLabels } from '../pivotly/lazyOptions';
 import { RecordForm } from './RecordForm';
@@ -11,7 +11,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { GatedButton } from './GatedButton';
 import { buttonIcon } from './ButtonIcon';
 import { usePivotly } from '../pivotly/PivotlyProvider';
-import { canRead, canWrite, formGate, isFormGate, NO_PERMISSION, pageVisible, writeErrorText } from '../pivotly/access';
+import { ALREADY_SAVED, canRead, canWrite, canWriteField, formGate, isFormGate, NO_PERMISSION, notSavedText, pageVisible, writeErrorText } from '../pivotly/access';
 
 const RECORD_TYPES = new Set(['record_insert', 'record_update', 'record_delete']);
 
@@ -58,7 +58,7 @@ function Pager({ page, onPage, pageSize, total, exact, hasMore, waiting }) {
 // the same with delete. A control the user may not use is disabled, with the one permission message. A user who
 // cannot read the domain (access.read false) gets no list: New still works, since it needs no record, while Edit
 // and Delete need a selected record and show the permission message (F20). No `access` given: read as before.
-export function RecordCrud({ domain, system = 'core', fields = [], actions = [], idField = 'id', searchField, pageSize: initialPageSize = 25, navigate, detailPage, formPage, access, pageSlug, form: formName }) {
+export function RecordCrud({ domain, system = 'core', fields = [], actions = [], idField = 'id', searchField, pageSize: initialPageSize = 25, navigate, detailPage, formPage, access, pageSlug, form: formName, actionLabels }) {
   const { app } = usePivotly() || {};
   const qc = useQueryClient();
   const [page, setPage] = useState(1);
@@ -69,6 +69,7 @@ export function RecordCrud({ domain, system = 'core', fields = [], actions = [],
   const [form, setForm] = useState(null);
   const [busy, setBusy] = useState(false);
   const [writeError, setWriteError] = useState(null);
+  const [notice, setNotice] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const fkFields = fields.filter((f) => f.fk);
@@ -138,20 +139,31 @@ export function RecordCrud({ domain, system = 'core', fields = [], actions = [],
   const canDelete = deleteA?.enabled === true && canWrite(access, 'delete');
 
   const submit = async (values) => {
-    setBusy(true); setWriteError(null);
+    setBusy(true); setWriteError(null); setNotice(null);
     try {
       const mode = form.mode;
       const params = { domain, system, operation: mode === 'create' ? 'insert' : 'update', latency: 'synchronous' };
-      // The id captured when the form opened: a refetch may have dropped the selected row since.
-      if (mode === 'edit' && form.id != null) params.core_record_id = form.id;
+      // The id captured when the form opened. Edit: a refetch may have dropped the selected row since. New: the UUID
+      // made then, so a repeated save is refused instead of creating a second record (core-data.md §10.1, D-327).
+      if (form.id != null) params.core_record_id = form.id;
+      // The version the user saw: without it a save of first-write-wins fields is refused (core-data.md §10.1).
+      if (mode === 'edit' && form.version) params.version_token = form.version;
       const data = {};
-      for (const f of fields) if (values[f.name] !== undefined) data[f.name] = values[f.name];
+      // An edit sends only what the user changed: a masked value must not replace the real one, and an untouched
+      // field must not undo someone else's change (core-data.md §3.3, §10.1).
+      const changed = (f) => mode === 'create' || values[f.name] !== form.initial[f.name];
+      for (const f of fields) if (values[f.name] !== undefined && changed(f)) data[f.name] = values[f.name];
+      if (mode === 'edit' && Object.keys(data).length === 0) { setForm(null); return; }
       const res = await coreDataWrite(params, data);
+      invalidateList(); // after a failure too: the write may be done although its answer was lost, or the row is out of date (D-334)
       // A skipped write (meta.skipped, §10.3) is not ok: res.error says "Nothing was saved: …" and the form stays open.
-      // A write refused by data access or row rules shows the one permission message (D-100); any other failure
-      // its own text.
+      // A write refused by data access or row rules shows the one permission message (D-100), an outdated edit
+      // RECORD_CHANGED (D-315), any other failure its own text.
       if (res.ok) {
-        setForm(null); invalidateList();
+        setForm(null);
+        if (res.notWritten.length > 0) setNotice(notSavedText(fields.filter((f) => res.notWritten.includes(f.name)).map((f) => f.label || f.name)));
+      } else if (mode === 'create' && await wasSaved(domain, form.id, { system })) {
+        setForm(null); invalidateList(); setNotice(ALREADY_SAVED);
       } else {
         setWriteError(writeErrorText(res, `Write failed (status ${res.status}).`));
       }
@@ -161,14 +173,15 @@ export function RecordCrud({ domain, system = 'core', fields = [], actions = [],
   // Delete runs only after the in-app ConfirmDialog (modal dialogs are blocked in the frame).
   const del = async () => {
     if (!selected) return;
-    setBusy(true); setWriteError(null);
+    setBusy(true); setWriteError(null); setNotice(null);
     try {
       const params = { domain, system, operation: 'delete', latency: 'synchronous' };
       if (selected[idField] != null) params.core_record_id = selected[idField];
       const res = await coreDataWrite(params, {});
+      invalidateList(); // after a failed delete too (D-334)
       // A skipped delete (meta.skipped, e.g. already deleted) is reported with the platform's message, not as done.
       if (res.ok) {
-        setSelectedId(null); invalidateList();
+        setSelectedId(null);
       } else {
         setWriteError(writeErrorText(res, `Delete failed (status ${res.status}).`));
       }
@@ -178,6 +191,7 @@ export function RecordCrud({ domain, system = 'core', fields = [], actions = [],
 
   // Closing the dialog (Cancel or X) drops its error, so a refused save's message does not stay on the page.
   const closeForm = () => {
+    if (busy) return; // its answer would close the form opened next (D-333)
     setForm(null);
     setWriteError(null);
   };
@@ -190,14 +204,16 @@ export function RecordCrud({ domain, system = 'core', fields = [], actions = [],
   };
   const openCreate = () => {
     if (!toPage(formPage, { mode: 'new' })) {
-      setWriteError(null);
-      setForm({ mode: 'create', initial: {} });
+      setWriteError(null); setNotice(null);
+      // A required yes/no field starts as shown, false or its default: without either the create is refused (D-336).
+      const unticked = fields.filter((f) => f.required && f.type === 'boolean' && canWriteField(access, f.name));
+      setForm({ mode: 'create', initial: Object.fromEntries(unticked.map((f) => [f.name, f.default === true])), id: newRecordId() });
     }
   };
   const openEdit = () => {
     if (!toPage(formPage, { mode: 'edit', id: selected?.[idField] })) {
-      setWriteError(null);
-      setForm({ mode: 'edit', initial: selected || {}, id: selected?.[idField] ?? null });
+      setWriteError(null); setNotice(null);
+      setForm({ mode: 'edit', initial: selected || {}, id: selected?.[idField] ?? null, version: selected?.version_token ?? null });
     }
   };
   const onRow = (r) => {
@@ -212,10 +228,11 @@ export function RecordCrud({ domain, system = 'core', fields = [], actions = [],
   return (
     <Stack>
       <Group>
-        {insertA && <GatedButton allowed={canOpen('create')} leftSection={buttonIcon('create')} onClick={openCreate}>{insertA.action_key}</GatedButton>}
-        {updateA && <GatedButton allowed={readable && canOpen('edit')} disabled={!selected} variant="light" leftSection={buttonIcon('edit')} onClick={openEdit}>{updateA.action_key}</GatedButton>}
-        {deleteA && <GatedButton allowed={readable && canDelete} disabled={!selected} color="red" variant="light" leftSection={buttonIcon('delete')} loading={busy} onClick={() => setConfirmDelete(true)}>{deleteA.action_key}</GatedButton>}
-        {otherActions.map((a) => <Button key={a.action_key} disabled variant="default" leftSection={buttonIcon(a.action_key)} title="Non-record action — needs its run endpoint">{a.action_key}</Button>)}
+        {insertA && <GatedButton allowed={canOpen('create')} leftSection={buttonIcon('create')} onClick={openCreate}>{actionLabel(insertA, actionLabels)}</GatedButton>}
+        {/* Edit waits for a reload: the old row would send its old version_token (D-324). */}
+        {updateA && <GatedButton allowed={readable && canOpen('edit')} disabled={!selected || listQuery.isFetching} variant="light" leftSection={buttonIcon('edit')} onClick={openEdit}>{actionLabel(updateA, actionLabels)}</GatedButton>}
+        {deleteA && <GatedButton allowed={readable && canDelete} disabled={!selected} color="red" variant="light" leftSection={buttonIcon('delete')} loading={busy} onClick={() => setConfirmDelete(true)}>{actionLabel(deleteA, actionLabels)}</GatedButton>}
+        {otherActions.map((a) => <Button key={a.action_key} disabled variant="default" leftSection={buttonIcon(a.action_key)} title="Non-record action — needs its run endpoint">{actionLabel(a, actionLabels)}</Button>)}
       </Group>
 
       {readable && searchField && (
@@ -228,6 +245,7 @@ export function RecordCrud({ domain, system = 'core', fields = [], actions = [],
 
       {/* While the dialog is open its own copy of the error shows; this one sits behind it. */}
       {error && !form && <Alert color="red" title="Error">{error}</Alert>}
+      {notice && !form && <Alert color="yellow" withCloseButton closeButtonLabel="Close" onClose={() => setNotice(null)}>{notice}</Alert>}
 
       {!readable && <Text c="dimmed">{NO_PERMISSION}</Text>}
       {readable && (listQuery.isLoading ? <Loader /> : (
@@ -257,7 +275,7 @@ export function RecordCrud({ domain, system = 'core', fields = [], actions = [],
       {/* Persistent dialog: stays open on outside click (only the X / Cancel closes it). */}
       <Modal opened={!!form} onClose={closeForm} closeOnClickOutside={false} title={form?.mode === 'create' ? 'New record' : 'Edit record'}>
         {form && writeError && <Alert color="red" title="Error" mb="sm">{writeError}</Alert>}
-        {form && <RecordForm fields={fields} initial={form.initial} onSubmit={submit} onCancel={closeForm} submitLabel={busy ? 'Saving…' : 'Save'} busy={busy} submitAllowed={form.mode === 'create' ? canCreate : canUpdate} />}
+        {form && <RecordForm fields={fields} initial={form.initial} canEdit={(name) => canWriteField(access, name)} onSubmit={submit} onCancel={closeForm} submitLabel={busy ? 'Saving…' : 'Save'} busy={busy} submitAllowed={form.mode === 'create' ? canCreate : canUpdate} />}
       </Modal>
     </Stack>
   );

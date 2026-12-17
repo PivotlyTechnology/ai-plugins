@@ -1,5 +1,5 @@
-// Saved prompts (native-apps reference §10.1 invoke, §10.2 run status). Claim: prompt.execute, in the request's
-// context. No run_as_id is sent and a prompt has no default Run As account, so the run runs as the user, who must
+// Saved prompts (native-apps reference §10.1 invoke, §10.2 run status). Claim: prompt.execute, on the
+// app's services role (F40, D-303). No run_as_id is sent and a prompt has no default Run As account, so the run runs as the user, who must
 // also view and execute the prompt when it is queued, decided with no app, where an access grant on any of
 // their roles counts (§10.1, §3.3, F40).
 // Each accepted invoke is a new AI model call (with its cost); it is never retried automatically.

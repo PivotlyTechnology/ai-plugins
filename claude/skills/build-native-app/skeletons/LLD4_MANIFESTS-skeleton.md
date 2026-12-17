@@ -25,8 +25,8 @@ then confirms these manifests match the built surface.
 - **runtime_package:** `package_type`, `file_storage_location_slug`, `path` (folder **id**), `entry_file`
   (`index.html`, never renamed).
   `file_storage_location_slug` is the slug chosen at intake. When it is not `fsl-local`, record here that
-  the user was warned the app will likely not open (an external provider keeps the bytes, and whether the entry
-  page can read them depends on the storage) and confirmed it anyway: the date and the user's wording.
+  the user was warned the app will likely not open (an external provider keeps the bytes, and the entry file's content must
+  also open) and confirmed it anyway: the date and the user's wording.
   `path` is the id of the `v<N>/` folder `index.html` was uploaded into (never the base folder): record the
   base folder's id here at design time, and replace it with the `v<N>/` folder's id after the upload's
   landing check, so this document always matches the live app.
@@ -60,16 +60,14 @@ then confirms these manifests match the built surface.
   the current kit.
 - **security.claims[]:** the full claim inventory — a **superset** of every page's `<page_slug>.view`,
   every action claim and every claim a shell read declares (F17; resolve returns a `claims` entry only for a listed claim, `app.md`
-  §6.4.1). Cite LLD-0 C7.
+  §10.2). Cite LLD-0 C7.
 - **security.permission_codes[]:** always present and never empty (the app tool refuses it otherwise). One
-  `{ code, object, action, description }` per code someone needs to use the app: `app.access`,
-  every claim above and the permission each call the pages make requires (for
-  example `report.execute`, `folder.download`, `picklist.view` and `picklist.resolve` (a static picklist's values and their resolve fallback), `picklist.resolve` (a dynamic picklist), `variable.view` (a Pivotly variable the app reads); for each process-engine
-  action `process.view`, `process.execute` and the action's own permissions; `process.view` when a page resolves a
-  process; for the runs the pages start and follow `prompt.execute`, `script_job.view`, `workflow.view` and
-  `workflow_execution.view`), each once, with a plain description. It is what the role editor offers for the
-  app's own roles, `app` and `tenant` alike, so a tenant role's codes come from it too; it grants nothing (F17,
-  D-83, D-85).
+  `{ code, object, action, description }` per code the app itself checks: `app.access`, every claim above and each
+  process-engine action's own permissions, each once, with a plain description. Never a code of
+  `app_<app>_services` (§7): those count only from platform roles (D-303; a live catalog that lists one keeps it
+  until the user says yes to removing it). From this list the role editor offers the app's own permissions for its
+  roles, `app` and `tenant` alike, so a tenant role's codes come from it too; it grants nothing (F17, D-83, D-85,
+  D-306).
 - **runtime_services:** `{ data: [<shell reads>], actions: [] }` — `data` lists exactly the layout's shell
   reads (`surface.json` `shell.reads`), each `{ source_type: "domain", domain }` or `{ source_type: "view",
   source_slug }`, and is `[]` when the layout shows no data (F29). A shell domain that is not published
@@ -85,7 +83,8 @@ One subsection per page:
 - **data[]** — DataSource per source: `source_type:"domain"` uses `domain`; `view`/`file_set` uses
   `source_slug`. No duplicates on `(source_type, domain/source_slug)`.
 - **actions[]** — each keyed by `action_key` (unique, `app-page.md` §6.6), with `action_type`, target `slug` and
-  `required_claim`. A gated modal or inline form (D-100) adds one `route` action per mode:
+  `required_claim`, and its button label in the user's words (not part of the manifest: the build puts it in
+  `pageFields.json` `"actions"`, never the `action_key` as button text, D-290). A gated modal or inline form (D-100) adds one `route` action per mode:
   `open_<form>_form_<mode>`, `slug` the form name, `required_claim` `<page_slug>-<form>-form.create` / `.edit`.
 
 ## 3. Surface declaration link
@@ -122,20 +121,26 @@ names each in `<what changes>`: the item, the field and the live value taken in.
 A `v<N>/` folder named here gets its id in §1 only after its landing check (F16).
 
 ## 7. Roles (who uses the app)
-The roles an administrator creates for this app (F40); this skill creates none. One row per role, then its
+The roles the app's users get (F40); this skill creates none. Creating the app made two starter roles (D-296):
+`app_<app>_user` (`app.access` and each page's view code; held by the app's creator) and `app_<app>_admin` (Manage on
+the app item: never given to the app's users). The user group that uses every page gets `app_<app>_user`, written
+in the Role column as `app_<app>_user` (starter role: add its claims, don't create it); every other role's code is
+neither starter code (a role with that code is refused). The codes the pages' other calls need count only from
+platform roles, so they go on one platform role per app, `app_<app>_services`, assigned to each group that uses the
+app with no app and no tenant; it holds no access grant and no data access (F40, D-303). One row per role, then its
 claims. A role's scope, app and tenant can't be changed after it is created, so they are settled here, at the
 design gate.
 
 | Role | Scope | App / tenant | Data group (LLD-1 §9) | Assign to | For |
 |---|---|---|---|---|---|
 | <name> | `app` / `tenant` | `<app-slug>` / `<tenant name> (<tenant UUID>)`, as the user gave it: not checked by the skill | <data group> | a group (`app` role) / each person directly, a member of the tenant (`tenant` role) | <what the group does> |
+| `app_<app>_services` | `platform` | none | none | each group that uses the app, with no app and no tenant | the platform services below (D-303); leave this row out when no call of the pages needs one |
 
 When the app uses a multi-tenant domain (P3), each group has two rows, side by side: its `app` role (every claim
 below; the data groups of the domains that are not multi-tenant) and its `tenant` role (bound to the tenant LLD-2
-§6a records: the data group of the multi-tenant domains, and a copy of the claims of the calls that carry the
-tenant, since an `app` role assigned without a tenant does not count on them; a plain permission check carries no
-tenant, so the `app` role keeps every claim too). Each person in the group gets both: the `app` role opens the app, the
-`tenant` role reads that tenant's records and runs its reports and multi-tenant actions (F40).
+§6a records: the data group of the multi-tenant domains, and a copy of the own claims of the multi-tenant process-engine actions, since an `app` role assigned without a
+tenant does not count on them; a plain permission check carries no tenant, so the `app` role keeps them too). Each person in the group gets both: the `app` role opens the app, the
+`tenant` role reads that tenant's records and runs its multi-tenant actions (F40).
 
 Per role, its claims (all `allow`; never `*.*` or another wildcard; a `deny` only where the design names one):
 
@@ -145,32 +150,44 @@ Per role, its claims (all `allow`; never `*.*` or another wildcard; a `deny` onl
 | Pages | `<page_slug>.view` …, a detail page's beside the page that opens it: `<detail_slug>.view` (opened from <page>) | <pages>; a role with a page also has the detail pages it opens, except a form page, which it has only when the design grants it (F40, D-100) |
 | Forms | `<page_slug>-<form>-form.create` · `<page_slug>-<form>-form.edit` (gated modal or inline forms only) | <forms they open: new, edit> |
 | Actions | `<page_slug>.<action>` … | <actions> |
-| Platform services | `picklist.view` and `picklist.resolve` (a static picklist: its values and their resolve fallback) · `picklist.resolve` (a dynamic picklist) · `report.execute` · `folder.download` · `variable.view` (a Pivotly variable the app reads) · `process.view` (a resolved process) and `process.execute` (a process action) · `prompt.execute` · `script_job.view` · `workflow.view` · `workflow_execution.view` (the runs the pages start and follow) (as the pages need them) | <dropdowns, data views, reports, values, process actions, runs> |
-| Calls that carry the tenant (`tenant` role, P3) | `report.execute` and `folder.download` (the PDF) · `process.view`, and a multi-tenant process-engine action's `process.execute` and its own claims | <reports, actions on that tenant's records> |
+| Platform services (on `app_<app>_services` only, never on an `app` or `tenant` role, where they count for nothing, D-303) | `picklist.resolve` (every picklist) · `picklist.view` (only when the app kept the published-values read, or its file, used as is, reads `/values`, D-304) · `report.execute` · `folder.download` · `attachment.view` (whenever attachments are used: an upload reads the list first) · `attachment.create` · `attachment.download` · `attachment.delete` (only when a page removes or replaces attachments, D-308) · `transaction.view` (a queued write a page follows) · `variable.view` (a Pivotly variable the app reads, or a setting a script or workflow that runs as the person reads) · `prompt.execute` · `script_job.view` · `workflow.view` · `workflow_execution.view` (the runs the pages start and follow) · `group.list` · `user_group.list` (only when the design gate chose reading a user group's members in the app, D-241) (as the pages need them; never `process.view` or `process.execute`: an access grant on the process instead) | <dropdowns, reports, attachments, values, runs> |
+| Multi-tenant actions (`tenant` role, P3) | a multi-tenant process-engine action's own claims | <actions on that tenant's records> |
 
 Folder grants on a role (for example `read` on "Report Outputs") are listed here too, one line per folder.
 
 Runs the pages start (F40, D-119, D-120, D-126): each runs as the person using the app (no `run_as_id`; its publication
-names no default Run As account) and is decided again with no app when it is queued, where a permission code counts
+names no default Run As account), except an item that runs as a service account (F7, D-347, D-348), and is decided again with no app when it is queued, where a permission code counts
 only through platform roles assigned with no app and no tenant and an access grant through every role of the
 person (§3.3). The script and workflow tasks a page's process-engine action queues are never relied on and get no access grant
-(§10.24, §14.6, D-250): a page that needs such a run after the action starts it itself, and the design gate's decision on each is in LLD-1 §6.3. The script source of a report a page runs is queued like a script run, as the script's
+(§10.24, §14.6, D-250): a page that needs such a run after the action starts it itself, and the design gate's decision on each is in LLD-1 §6.3. The script source of a report a page runs is queued like a script run, as the account the report runs as (D-248), else the script's
 default Run As account when it has one, and refused the same way, failing the report (§10.21): its script follows
 the same decision. A report a page runs is itself checked the same way when the run is recorded (§10.21). So each
-group's `app` role holds an access grant on exactly these items (a grant carries no app and no tenant, §3.3; app
-users get no `platform` role); a run on a schedule runs as the service account
+group's `app` role holds an access grant on exactly these items (an item that runs as a service account, and such a report's source scripts, on that account's role instead, D-248, D-348; a grant carries no app and no tenant, §3.3; app
+users get no `platform` role besides `app_<app>_services`, D-303); a run on a schedule runs as the service account
 its schedule's `run_as_id` names (LLD-1 §5, §6.1), and a platform role
 of its own, assigned only to that account with no app and no tenant (never an `app` role), holds the access grant on that item
 and the permission the Run As checks ask of the account, `script_job.create` (a script) or `workflow.execute` (a
-workflow), which counts only from platform roles assigned without context (§3.4, §10.14, §10.17): the one permission
-outside the access grants, never on an `app` role:
+workflow), which counts only from platform roles assigned without context (§3.4, §10.14, §10.17), and what the item itself
+needs (F40, D-350): `connection.view`, `secret.view` and `variable.view` as it uses connections, secrets and settings, and the
+permission of each Pivotly call a script makes. These are the only permissions outside the access grants, never on an `app` role.
+A script an event rule runs needs the access grant and what it needs itself, not `script_job.create`; a script or workflow a
+page starts as a service account needs the same as a scheduled one, and a live delegation for each user group that starts it:
 
 | Item | Type | Started by | Runs as | Access grant |
 |---|---|---|---|---|
-| `<slug>` | script / workflow / prompt / report | `<page_slug>` · action `<action_key>` / report `<report_slug>` / source of report `<report_slug>` / schedule `<cron>` | the person using the app / service account `<name>` | view and execute, to `<app role>` / to a platform role of its own, assigned only to `<service account>` with no app and no tenant (never an `app` role), which also holds `script_job.create` (a script), `workflow.execute` (a workflow) or `report.execute` (a report given Run As, F30, D-248) |
+| `<slug>` | script / workflow / prompt / report | `<page_slug>` · action `<action_key>` / report `<report_slug>` / source of report `<report_slug>` / schedule `<cron>` / event rule `<slug>` | the person using the app / service account `<name>` | view and execute, to `<app role>` / to a platform role of its own, assigned only to `<service account>` with no app and no tenant (never an `app` role), which also holds `script_job.create` (a script, unless only an event rule runs it), `workflow.execute` (a workflow), what the item itself needs, or `report.execute` (a report given Run As, F30, D-248) |
 
-Access grants on a process or workflow that requires them (view; view and execute for a process action) are listed
-here too, one line per item and role, on the `app` role (a grant carries no app and no tenant, §3.3, and the `app` role,
+Prompts the pages run, and F40's access-grants decision on each (D-303): `<slug>` · access grants
+required: yes (turned on in the save pass) / no (the reach accepted, Technical Design §10).
+
+<only when the pages run reports (D-309):> Reports: `report.execute` on `app_<app>_services`, the reach accepted
+(Technical Design §10).
+
+<only when the pages use attachments (D-308):> Attachments: `<codes>` on `app_<app>_services`, the reach accepted
+(Technical Design §10).
+
+Access grants on every process the pages resolve or run, and on a workflow that requires them (view; view and
+execute for a process action; D-303) are listed here too, one line per item and role, on the `app` role (a grant carries no app and no tenant, §3.3, and the `app` role,
 assigned with no tenant, counts for it in tenant context too, §3.3).
 
 ## 8. Functional Area

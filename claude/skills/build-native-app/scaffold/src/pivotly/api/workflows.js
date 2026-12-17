@@ -1,19 +1,23 @@
 // Published workflows (native-apps reference §10.17 run, §10.18 execution).
-// Permission: the caller must view the workflow (workflow.view or an access grant, request context); the run's
-// identity (no run_as_id is sent: the workflow's default Run As account, else the user) must view and execute
-// its publication, decided with no app (§10.17, §3.3, F40). A page never runs a schedule-only workflow: its
+// Permission: the caller must view the workflow (an access grant, or workflow.view on the services role, D-303); the run's
+// identity (the service account runAsVariable names, else the user: an app's workflow has no default Run As account)
+// must view and execute its publication, decided with no app (§10.17, §3.3, F40). With runAsVariable the user needs a
+// live delegation to the account (§3.4, F7, D-348). A page never runs a schedule-only workflow: its
 // call starts no run (§10.17, F7). Reading a run: workflow_execution.view (§10.18).
 import { post, get, seg, isPreview, PivotlyError } from '../bridge';
 import { pollUntil } from './poll';
+import { getRunAsId } from './variables';
 
 // The server reads these body keys itself (§10.17); a data of only option names is a misplaced options object.
 const RESERVED = ['_meta', 'max_steps', 'run_as_id'];
-const OPTION_NAMES = ['wait', 'timeoutMs', 'version', 'maxSteps'];
+const OPTION_NAMES = ['wait', 'timeoutMs', 'version', 'maxSteps', 'runAsVariable'];
 
 /**
- * POST /v3/workflows/{slug}/run?wait&timeoutMs&version, body { ...data, max_steps? }. data is the run's trigger
+ * POST /v3/workflows/{slug}/run?wait&timeoutMs&version, body { ...data, max_steps?, run_as_id? }. data is the run's trigger
  * data (§10.17): an object without _meta, max_steps or run_as_id, and not made only of option names. Waits by default
  * (timeoutMs default 60000, max 180000). Never retried automatically.
+ * runAsVariable: only for a workflow the design runs as a service account (F7, D-348): the slug of the Pivotly variable
+ * (<app_slug>-run-as-<name>) holding the account's id. Unreadable: the run fails, never falls back to the user.
  * Every success is HTTP 200 and returns the envelope's data in one of four shapes:
  *  - unfinished (not waiting, or the wait timed out): { execution_id, status: 'running' }, the only one to
  *    follow, with followWorkflowExecution(slug, execution_id);
@@ -26,7 +30,7 @@ const OPTION_NAMES = ['wait', 'timeoutMs', 'version', 'maxSteps'];
  *    schedule_sync }, with no execution (schedule_sync's fields are not documented);
  *    unexpected, since a page never runs a schedule-only workflow (F7): no run started.
  */
-export async function runWorkflow(slug, data = {}, { wait, timeoutMs, version, maxSteps } = {}) {
+export async function runWorkflow(slug, data = {}, { wait, timeoutMs, version, maxSteps, runAsVariable } = {}) {
   if (data == null || typeof data !== 'object' || Array.isArray(data)) {
     throw new PivotlyError('runWorkflow data must be an object of trigger data (§10.17)', { kind: 'config' });
   }
@@ -44,6 +48,7 @@ export async function runWorkflow(slug, data = {}, { wait, timeoutMs, version, m
   if (timeoutMs != null) query.timeoutMs = timeoutMs;
   if (version != null) query.version = version;
   const body = maxSteps ? { ...data, max_steps: maxSteps } : { ...data };
+  if (runAsVariable !== undefined) body.run_as_id = await getRunAsId(runAsVariable);
   const res = await post(`/v3/workflows/${seg(slug)}/run`, body, { query });
   return res?.data ?? null;
 }

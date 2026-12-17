@@ -23,8 +23,35 @@ first as `index.<environment>.html`.
   `FILE_TOO_LARGE` (D-75).
 - **Above 52,428,800 bytes**, stop before any files call: the build must shrink, or in index.html mode the user must
   supply a smaller file.
-- **Approvals** (F3): listings, conflict checks and reads need no approval; each write (creating `v<N>/`, the upload)
-  has its own card and its own yes.
+- **Approvals** (F3): listings, conflict checks and reads need no approval; creating `v<N>/` has its own card and its
+  own yes, and the uploads go under the upload plan's one yes (below, D-291).
+
+## The upload plan
+
+Once `v<N>/` exists and before its first upload (F16, D-291), show every file this build or amend uploads into it, in
+one table: #, file, when (now; the kit after the Step 9 saves and publishes; the checklist at the end, F45 point 3),
+size and SHA-256 (for the kit and the checklist: "when packed" / "when written"):
+
+- the build modes: `index.html`, each `index.<environment>.html` (P17), `<app_slug>-kit.zip` and
+  `<app_slug>-checklist-r<R>.md`;
+- index.html mode: the user's file, the record kit and the checklist;
+- an amend that uploads no new build (manifests only, a repoint): only its fresh kit and the checklist.
+
+It ends with exactly this note: "**One yes for all uploads:** I upload the built files now, and the app kit and the completion checklist as soon as each is ready, into this same folder, without asking again. I check that each file landed. If an upload is refused or fails, I stop and ask you."
+
+Its options (F37) are "Confirm, upload all" and "Change something"; a file taken out of the plan is said in the
+table (the kit: "Don't store the kit", recorded as "The app kit" says). On the yes, in exactly these words:
+"The user's yes to the upload plan is the yes for each upload it lists, with the values shown: its `request_upload`, the command `manage-files` builds, its `commit_upload` and their retries. This replaces `manage-files`' upload card for those uploads only: the run shows one progress table instead. Anything not in the plan, or changed from it, needs its own yes, on its own card."
+
+- **The progress table** lists each upload as it ends: #, file, size, SHA-256, result (landed, its landing check
+  passed; manual step; not stored; failed).
+- **Errors:** the outcomes below keep their own questions and cards (a stop on an error is not covered by the plan);
+  the plan goes on after the user's answer.
+- **A stop or an end** before the plan is done names, in its message, each planned file not uploaded yet and why (F39).
+- The kit packed again after a corrected manifest is the plan's kit.
+- **Uploads outside the plan** (the checklist at a D-136 stop before the plan, after "Wait and check" or a completion
+  check, F45 point 3; a re-upload) each get `manage-files`' upload card, loaded from `manage-files` and rendered as its
+  render procedure says, the same way every time, its Markdown fallback included (F3, D-293).
 
 ## The `v<N>/` folder
 
@@ -51,7 +78,7 @@ Read `manage-files`' `references/transfer.md` before an upload or a download; it
 - **The args** (D-75): `filename` exactly `index.html` whatever the local file is called (D-01), `size_bytes` and
   `sha256` as measured, no `file_category`, no tags. Read `v<N>/` with `get_item` just before `request_upload` and
   send its own `storageLocation` (`manage-files`' P1).
-- **The Review card** is `manage-files`' upload card (F3): its JSON panel holds the complete args (the `request_upload` args), the target `v<N>/` folder in
+- **The Review card**, for an upload outside the plan, is `manage-files`' upload card (F3): its JSON panel holds the complete args (the `request_upload` args), the target `v<N>/` folder in
   its visible part, the file's size and SHA-256, and the command as `manage-files` builds it (the verifier file's path
   included, the link's secret never shown), never the file's content, the verifier's value, a token,
   or a header outside that command (D-07, D-110, D-111). One yes
@@ -161,7 +188,7 @@ It writes `<app_slug>-kit.zip`, holding the 11-document design set with the trac
   (no `request_upload`, no manual step), say why, record "not stored" as that kit's LLD-4 line, and stress that the
   user's copy (F22) is then the only one.
 - **Otherwise** it is uploaded as `index.html` is (D-75): the transfer upload into that `v<N>/`, `filename` exactly
-  `<app_slug>-kit.zip`, `size_bytes` and `sha256` as `pack` printed them, its own card, with the same outcomes,
+  `<app_slug>-kit.zip`, `size_bytes` and `sha256` as `pack` printed them, under the upload plan's yes (D-291), with the same outcomes,
   except that a kit whose landing check fails after a `PORTAL_REJECTED` 409 (another kit already in the folder) is
   never a new `v<N+1>/`: the kit was packed for this `v<N>/`, so it is the removal step below, the folder listed
   again, then a new link with its own card.

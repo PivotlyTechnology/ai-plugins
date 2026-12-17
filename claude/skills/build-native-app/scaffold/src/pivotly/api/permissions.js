@@ -1,7 +1,9 @@
 // Permission check for the signed-in user (native-apps reference §10.20). No claim needed.
 // The check runs in the context set by X-App-Slug; withTenant adds the baked tenant (X-Tenant-Id), the context of
 // the calls that carry it (report runs and their reads, process-engine calls on a multi-tenant domain), so a
-// button for one of those calls is checked as the call will be (P3).
+// button for a process-engine action is checked as the call will be (P3). A platform code (report.execute,
+// attachment.delete, …) held only on an app's role passes here and is refused by the call: it belongs on the
+// app's services role (F40, D-303).
 import { get, seg, isPreview, PivotlyError } from '../bridge';
 import { tenantHeaders } from '../config';
 

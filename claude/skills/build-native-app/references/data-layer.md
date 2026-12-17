@@ -12,7 +12,7 @@ Pages fetch through the hooks in `src/pivotly/hooks.js`, or an inline `useQuery`
 | `useView(slug, parameters, options, opts)` | `hooks.js` | `['view', slug, parameters]`; paged (`options.limit` set), plus `{ limit, offset, countMode, filters }`, and with `options.filters` set, plus `{ filters }`, keeping the previous page while the next loads | 30 s; 60 s with `options.aggregation: true` |
 | `usePicklist(slug, picklistSpec, opts)` | `hooks.js` | `picklistKey` (`src/pivotly/options.js`): see "Picklists: static and dynamic" below | 5 min |
 | `useFkLabels(fkField, ids, opts)` | `hooks.js` | `['fkLabels', targetDomain, system, valueField, labelField, ids]` | 2 min |
-| `useRecordWrite(domain, { system, onSuccess })` | `hooks.js` | a mutation; on success it invalidates `['records', domain, system]` | — |
+| `useRecordWrite(domain, { system, onSuccess, onError, onSettled })` | `hooks.js` | a mutation; it invalidates `['records', domain, system]` after every write, a failed one included ("What a write refreshes" below) | — |
 | `useLazyOptions(source, search)` | `lazyOptions.js`, re-exported from `hooks.js` | `['lazyOptions', …source, search]` | 1 min |
 | `useOptionLabels(source, values)` | `lazyOptions.js`, re-exported from `hooks.js` | `['optionLabels', …source, values]` | 5 min |
 | `useShellDomainList` / `useShellView` | `shellData.js` | as `useDomainList` / `useView`, plus `allowed` | as those |
@@ -34,14 +34,15 @@ Every write refreshes both kinds of record list through the same `['records', do
 
 ## What a write refreshes
 
-- `useRecordWrite(domain)` invalidates only `['records', domain, system]`, never a blanket refetch, and only after a write that succeeded; a failed write rejects with a `PivotlyError` (status, code and body kept), so `onError` and the mutation's error state see it (F20, K-09).
-- What stays stale: views, FK labels, picklist options, lazy option pages and option labels keep their cached data. When the page shows them, invalidate their keys in `onSuccess` (F20).
+- `useRecordWrite(domain)` invalidates only `['records', domain, system]`, never a blanket refetch, after every write, a failed one included: it may be done although its answer was lost (D-322, D-334); a failed write rejects with a `PivotlyError` (status, code and body kept), so `onError` and the mutation's error state see it (F20, K-09).
+- Offline a write fails at once and is never sent later (`src/main.jsx`, D-331).
+- What stays stale: views, FK labels, picklist options, lazy option pages and option labels keep their cached data. When the page shows them, invalidate their keys in `onSettled`, so after a failure too, as for the lists (F20, D-366).
 - `coreDataWrite` itself answers `{ ok: false, … }` instead of throwing: code that calls it directly checks `ok` (F20).
 - A write answered with `meta.skipped: true` (HTTP 201: nothing was written, for example "skipping because no writeable columns were being set") is reported as not saved: `coreDataWrite` returns `ok: false`, `skipped: true`, code `SKIPPED`, and `error` "Nothing was saved: " followed by the platform's message; `useRecordWrite` rejects with it (§10.3, D-94). Never show it as saved.
 - A queued write (202 with `meta.tx_id`) refreshes the lists before it has run: follow it with `followTransaction(tx_id)` (claim `transaction.view`) and invalidate again when it completes (§10.3, §10.5, F20).
 - A refused write shows the permission sentence: see "Permission gating" below.
 
-Every example `Button` carries `leftSection={buttonIcon('<action>')}` (`src/components/ButtonIcon.jsx`, F35, D-102); it shows nothing outside generate mode.
+Every example `Button` carries `leftSection={buttonIcon('<action>')}` (`src/components/ButtonIcon.jsx`, F35, D-102); it shows nothing outside generate mode. Its text is a readable label from the design, never an `action_key`, a slug or another code: an action's button takes it from `actionLabel` in `src/pivotly/format.js` (F20, D-290).
 
 ```jsx
 import { Alert, Button } from '@mantine/core';
@@ -49,14 +50,137 @@ import { useRecordWrite } from '../pivotly/hooks';
 import { writeErrorText } from '../pivotly/access';
 import { buttonIcon } from '../components/ButtonIcon';
 
-export function CloseOrder({ orderId }) {
+// order: the row as read, with its id and version_token
+export function CloseOrder({ order }) {
   const write = useRecordWrite('order');
-  const close = () => write.mutate({ parameters: { operation: 'update', core_record_id: orderId }, data: { status: 'closed' } });
+  const close = () => write.mutate({
+    parameters: { operation: 'update', core_record_id: order.id, version_token: order.version_token },
+    data: { status: 'closed' },
+  });
   return (
     <>
       <Button leftSection={buttonIcon('confirm')} onClick={close} loading={write.isPending}>Close order</Button>
       {write.isError && <Alert color="red">{writeErrorText(write.error, 'The order was not saved.')}</Alert>}
     </>
+  );
+}
+```
+
+## Versions, changed fields and child records
+
+**First-write-wins (F20, D-315).**
+
+- On a domain whose `default_conflict_resolution`, or an attribute's `conflict_resolution`, has `code` `fww` (`domain.md` §6.2, §6.4), an update that sends such an attribute needs the record's current `version_token`; without it the platform drops the attribute and still answers success (`core-data.md` §10.1).
+- `coreDataWrite` therefore sends `require_fww_lock: true` unless the call sets it: the write is refused instead (409 `FWW_LOCK_REQUIRED`, the record not saved) and `writeErrorText` shows "Someone else changed this record. Reload it and try again." `RecordCrud` sends the token of the row its form opened with, and reloads its list after every write, as `useRecordWrite` does (D-334).
+- A page that saves child records also refreshes the children's lists, in `onSettled`, so after a failure as well (D-322).
+- A page form keeps a copy of the rows it opened with, the record's and each existing child's, and sends their tokens, never those of the live list: with a live row, a second Save after the refusal would overwrite the other person's change unseen. After `FWW_LOCK_REQUIRED` it is opened again from the reloaded rows (D-322); after `BUNDLE_FAILED` the user may first correct the values in the open form, which still sends the tokens of its copies, and opens it again when the save is refused once more. The page's own Edit control is disabled while its list reloads, as `RecordCrud`'s is (D-324, D-330).
+- A form that reads its own record (a form page, or one opened by id) waits for that read only when it opens. The form is its own component, mounted when it opens (in a dialog inside a page, with the record's id as its `key`), and its read is made with `{ refetchOnMount: 'always' }` (the third argument of `useDomainList`), since a row read less than 30 seconds ago is otherwise not read again; that option counts only when the component mounts, not when its id or `enabled` changes (D-364). It shows its fields, and copies the row, once the read has succeeded and nothing is running or waiting (`isSuccess` and `fetchStatus === 'idle'`, D-377). `isFetching` false is not enough: offline the read waits with it false, holding no row, the old one or the previous record's, and a refused read has it false too. Until then the form shows that it loads, or why the read failed (`writeErrorText`). A later reload never hides or rebuilds the open form: every failed save starts one (D-334), and the user's text and the error would be lost (D-337).
+- A row from a data view normally carries no `version_token`: the form reads the record from its domain by id when it opens, and takes its values and its token from that read (D-338).
+- While a save runs the form can't be closed, since the answer would close the form opened next: `RecordForm` disables Cancel, and a page's own dialog ignores its close control (D-333).
+- Page code that updates or upserts a record sends the `version_token` it read with the record, for each element of a bundle its own. A read returns it on a domain with `track_versions`, also when `select_cols` doesn't name it, unless the read sends `force_meta: false` (`core-data.md` §10.2).
+- After a save of one record, page code keeps `meta.version_token` for the next one, or the token it has when that is `null` (nothing was changed). After a bundle or a write with child records it reads the records again, since the answer carries no versions (`core-data.md` §10.1).
+
+**Only what changed (F20, D-319, D-323).** An edit form sends only the fields the user changed, as `RecordCrud` does (with nothing changed it closes without a call; `RecordForm` passes `onSubmit` every value, so page code sends those that differ from `initial`): a field the user may not unmask is read masked, and saving it back would replace the real value (`core-data.md` §3.3), and an untouched field would undo someone else's change (`core-data.md` §10.1).
+
+**Fields the user can't write (F20, D-325, D-332).** The platform drops them without an error (`core-data.md` §3.3).
+
+- A form disables each field `canWriteField(access, name)` refuses, with the permission message: `RecordCrud` does it, page code passes it to `RecordForm` as `canEdit`. `access` is the domain's `data_access` entry from the page resolve; with no entry, an empty or missing `write_attributes`, or a multi-tenant domain, no field is disabled and the write decides. A field page code draws itself passes `disabled` to `TypedInput`, since a number field's arrows still work inside a disabled fieldset.
+- `canWriteField` doesn't check an empty list, which is also what a user without any right gets, so the rights are checked as well (D-332): a page form's Save as for any form ("Permission gating" below), and each child's add, change and remove control with `canWrite(<the child domain's entry>, 'create')`, `'update'` or `'delete'`.
+- After a save of one record that still answers with names in `notWritten` (always empty for a bundle, a write with child records or a queued write), the page shows `notSavedText(labels)`, leaving out attributes sent only to look up a foreign key (`core-data.md` §6.3.3).
+
+**New records (F20, D-327).** Page code that creates a record sends its own `core_record_id`, a UUID made once with `newRecordId()` (`src/pivotly/api/records.js`, which works over plain http too, D-344) when the form opens, as `RecordCrud` does, so a repeated save is refused instead of creating a second record (`core-data.md` §10.1). After a failed create it asks `wasSaved(domain, id)`: when the record is there, the form closes, the lists refresh (page code invalidates their keys again: the create can finish after `useRecordWrite`'s own refresh) and the page shows `ALREADY_SAVED`.
+
+A required yes/no field starts as `false` on a new record, or as `true` when its field spec has `"default": true` (F13), and is always sent on a create, also when the user didn't touch it, unless the user can't write it (`canWriteField`), when it is left out like any such field (D-365): without a value or a default the create is refused (`NOT_NULL`, `core-data.md` §6.4, §10.1, D-336).
+
+**Child records (F20, D-316, D-318, D-321).**
+
+- `coreDataWrite` sends a record with `_expands` as the only element of a bundle, so the record and its children are saved together or not at all. Sent on its own, its children are kept when the record is refused, and a second try creates them twice (`core-data.md` §10.1). As a bundle element, a value of the main record that is exactly `${<scope>:<path>}` is read as a reference, not stored as sent (`core-data.md` §6.3.1, §6.3.2).
+- The answer has no record id: page code that needs a new record's id sends its own `core_record_id`, a UUID.
+- A refusal is 400 `BUNDLE_FAILED` without a reason, shown as "Nothing was saved, because one of the records was refused. Check the values, or reload if someone else may have changed them."
+- A child starts with all of the parent's `parameters`, its `operation` and ids included (`core-data.md` §6.3.2), so page code writes each child as `{ _parameters, _data }`, its values in `_data`, with the `_parameters` for a new one `{ operation: 'insert', core_record_id: <its own UUID>, source_record_ref: null }`; for an existing one `operation: 'update'`, its own `core_record_id` and `version_token`, and `source_record_ref: null`; to remove one, `{ _parameters: { operation: 'delete', core_record_id: <its id>, source_record_ref: null }, _data: {} }`.
+- A new child's UUID is made once with `newRecordId()` when the user adds the child and kept with it, never replaced (a child sent without one takes its parent's); when the save succeeds the page takes the child out of its unsaved ones. A repeated save is then refused instead of creating the child twice (`core-data.md` §6.3.2, §10.1, D-321).
+- After a failed save with new children, `onError` asks `wasSaved` for the first of them: when it is there, the whole save went through, since it is saved whole or not at all, so the page closes the form and shows `ALREADY_SAVED` instead of the refusal. `useRecordWrite` waits for `onError`, so the save stays pending meanwhile (D-329).
+- The answer of a bundle or of a write with child records doesn't say when one of them was skipped (`core-data.md` §10.1). The form disables the fields of each child, or of each record in the bundle, by its own domain's `data_access` entry, so a skipped one normally means that nothing in it had changed. That isn't certain for a multi-tenant domain, a domain without a `data_access` entry on the page, or access that changed after the page opened: there the page compares the records it reads again after the save with the values it sent, and shows `notSavedText` for those that differ (a masked value can't be compared) (D-326).
+- A child, bundle item or expand of a multi-tenant domain under a domain that isn't in `multi_tenant_domains` gets no tenant: `selection-and-gaps.md`, "A multi-tenant domain" (F7).
+
+An order form saved with its new lines and one changed line (the key in `_expands` is the relationship's name or the child domain's slug, `core-data.md` §6.3.2):
+
+```jsx
+import { useState } from 'react';
+import { Alert, Stack, Text } from '@mantine/core';
+import { useQueryClient } from '@tanstack/react-query';
+import { useRecordWrite } from '../pivotly/hooks';
+import { newRecordId, wasSaved } from '../pivotly/api/records';
+import { ALREADY_SAVED, canWrite, canWriteField, NO_PERMISSION, notSavedText, writeErrorText } from '../pivotly/access';
+import { buttonIcon } from '../components/ButtonIcon';
+import { GatedButton } from '../components/GatedButton';
+import { RecordForm } from '../components/RecordForm';
+import { TypedInput } from '../components/TypedInput';
+
+const QUANTITY = { name: 'quantity', label: 'Quantity', type: 'integer' };
+const changed = (values, opened) => Object.fromEntries(Object.entries(values).filter(([name, value]) => value !== opened[name]));
+
+// The page mounts this from its Edit control, disabled while the lists reload; onClose(notice) unmounts it and shows the
+// notice, if any. order, line: the rows as read; access, lineAccess: the data_access entries of order and order_line;
+// updateEnabled: whether the page's record_update action is enabled; fields: the order's field specs; productCode: what a
+// new line adds
+export function SaveOrder({ order, line, fields, access, lineAccess, updateEnabled, productCode, onClose }) {
+  const queryClient = useQueryClient();
+  const [opened] = useState({ order, line }); // the copies whose tokens are sent, whatever the lists reload
+  const [lineValues, setLineValues] = useState(line);
+  const [newLines, setNewLines] = useState([]);
+  // The right and the field are both checked: an empty write_attributes lets every field through
+  const canEditQuantity = canWrite(lineAccess, 'update') && canWriteField(lineAccess, 'quantity');
+  const canAddLine = canWrite(lineAccess, 'create') && ['product_code', 'quantity'].every((name) => canWriteField(lineAccess, name));
+  const close = (notice) => {
+    setNewLines([]); // saved, so no longer among the unsaved ones
+    onClose(notice);
+  };
+  const write = useRecordWrite('order', {
+    onSuccess: (res) => {
+      const dropped = fields.filter((f) => res.notWritten.includes(f.name)).map((f) => f.label || f.name);
+      close(dropped.length > 0 ? notSavedText(dropped) : undefined);
+    },
+    // A stored new line means an earlier try was saved whole; with no new line the answer is false, without a read
+    onError: async () => {
+      if (!(await wasSaved('order_line', newLines[0]?.id))) return;
+      queryClient.invalidateQueries({ queryKey: ['records', 'order'] }); // again: the save can finish after the hook's refresh
+      close(ALREADY_SAVED);
+    },
+    // The hook refreshes the order lists only; the lines are read again here, after a failure too
+    onSettled: () => { queryClient.invalidateQueries({ queryKey: ['records', 'order_line'] }); },
+  });
+  // The line's UUID is made here, once, and kept with it: a repeated save is refused, never a second line
+  const addLine = () => setNewLines([...newLines, { id: newRecordId(), data: { product_code: productCode, quantity: 1 } }]);
+  // RecordForm passes every value: only those that differ from the copies are sent
+  const save = (values) => {
+    const orderChanges = changed(values, opened.order);
+    const lineChanges = changed(lineValues, opened.line);
+    const lines = newLines.map(({ id, data }) => (
+      { _parameters: { operation: 'insert', core_record_id: id, source_record_ref: null }, _data: data }));
+    if (Object.keys(lineChanges).length > 0) {
+      lines.push({
+        _parameters: { operation: 'update', core_record_id: opened.line.id, version_token: opened.line.version_token, source_record_ref: null },
+        _data: lineChanges,
+      });
+    }
+    if (lines.length === 0 && Object.keys(orderChanges).length === 0) { onClose(); return; }
+    write.mutate({
+      parameters: { operation: 'update', core_record_id: opened.order.id, version_token: opened.order.version_token },
+      data: { ...orderChanges, _expands: lines.length > 0 ? { order_line: lines } : undefined },
+    });
+  };
+  return (
+    <Stack>
+      <TypedInput field={QUANTITY} value={lineValues.quantity} onChange={(quantity) => setLineValues({ ...lineValues, quantity })}
+        disabled={!canEditQuantity} title={canEditQuantity ? undefined : NO_PERMISSION} />
+      {newLines.map(({ id, data }) => <Text key={id}>{data.product_code} × {data.quantity}</Text>)}
+      <GatedButton allowed={canAddLine} disabled={!productCode || write.isPending}
+        leftSection={buttonIcon('add')} onClick={addLine}>Add line</GatedButton>
+      {write.isError && <Alert color="red">{writeErrorText(write.error, 'The order was not saved.')}</Alert>}
+      <RecordForm fields={fields} initial={opened.order} canEdit={(name) => canWriteField(access, name)} onSubmit={save}
+        onCancel={() => onClose()} submitLabel="Save order" submitAllowed={updateEnabled && canWrite(access, 'update')} busy={write.isPending} />
+    </Stack>
   );
 }
 ```
@@ -70,6 +194,46 @@ export function CloseOrder({ orderId }) {
 ## Start calls
 
 `runWorkflow`, `runScript`, `invokePrompt`, `runProcessAction`, `runReport`, `startReport` and every write run from an event handler or `useMutation`, never inside `useQuery`: queries are retried and refetched, and no start has an idempotency key, so a repeat is a second run (the §10 intro table's "Idempotent" column and each start call's *Idempotency.* line, F20). Their waits and follow-ups are in `endpoints.md`, "Async starts".
+
+## Scripts and workflows a page starts
+
+- **As a service account (F7, D-348).** An item the design runs as one is started with `runAsVariable`, the slug of the Pivotly variable `<app_slug>-run-as-<name>`: `runScript(slug, { paramInputs, runAsVariable })` or `runWorkflow(slug, data, { runAsVariable })`. The helper reads the account's id at each run (`getRunAsId`, `api/variables.js`) and sends it as `run_as_id`, or throws, never running the item as the person.
+- **A refusal of the account** is a code starting `RUN_AS_` (§3.4); `ACCESS_DENIED`, except with the message `You don't have access to this item.`, which is about the person (§10.17); and, when `runAsVariable` is passed, a script's 500 `Failed to queue Python job` (§10.14) or a workflow's 409 `NOT_PUBLISHED` (§10.17), which an account without the access grant also gets; with no code, the message takes its place. The page checks for these first, before `writeErrorText`, which answers a 403 with its permission message (D-383), and shows: "This action runs as a service account that refused the run (<code>). Ask a Pivotly administrator to check the account and your delegation to it."
+- **A script's result** is the JSON it printed: read it with `scriptOutput(job)` (`api/scripts.js`), from `runScript`'s `job` or what `followScriptJob` returns. It throws when the script failed (the call can still answer 200) or printed anything else (F7, D-356). Its sample goes in `preview.js` `scripts[<script slug>]`.
+- **A request instead of a run (F7, D-349, D-382).** When the script runs after a save (`selection-and-gaps.md`, "Runs that use a connection or a secret", (a)), the page inserts the request from a component of its own, never `RecordCrud` or `GenericPage`: its form has only what is asked and sends `status` `requested` itself. Its list shows the `status` and the result and is reloaded, and shows a request that outlasts the script's time limit as not finished, as that section says (D-379).
+
+```jsx
+import { Alert, Button, Text } from '@mantine/core';
+import { useMutation } from '@tanstack/react-query';
+import { followScriptJob, runScript, scriptOutput } from '../pivotly/api/scripts';
+import { writeErrorText } from '../pivotly/access';
+import { buttonIcon } from '../components/ButtonIcon';
+
+// The account was refused, not the person
+const accountRefused = (e) => /^RUN_AS_/.test(e.code || '') || e.message === 'Failed to queue Python job'
+  || (e.code === 'ACCESS_DENIED' && e.message !== "You don't have access to this item.");
+const runErrorText = (e) => (accountRefused(e)
+  ? `This action runs as a service account that refused the run (${e.code || e.message}). Ask a Pivotly administrator to check the account and your delegation to it.`
+  : writeErrorText(e, 'The rate could not be read.'));
+
+export function ShippingRate({ orderNo }) {
+  const rate = useMutation({
+    mutationFn: async () => {
+      const run = await runScript('shipping-rate', {
+        paramInputs: [{ name: 'order_no', value: orderNo, data_type: 'text' }], runAsVariable: 'app-orders-run-as-shipping-rate' });
+      if (run.skipped) throw new Error('Try again later.');
+      return scriptOutput(run.completed ? run.job : await followScriptJob(run.jobId));
+    },
+  });
+  return (
+    <>
+      <Button leftSection={buttonIcon('refresh')} onClick={() => rate.mutate()} loading={rate.isPending}>Get shipping rate</Button>
+      {rate.isSuccess && <Text>{rate.data.amount}</Text>}
+      {rate.isError && <Alert color="red">{runErrorText(rate.error)}</Alert>}
+    </>
+  );
+}
+```
 
 ## On-demand loading and the shell
 
@@ -99,14 +263,14 @@ Search is server-side: a `like` with `*` / `?` wildcards on the search field (F2
 
 ## Picklists: static and dynamic
 
-- A static picklist loads its published values whole: `usePicklist(slug)` (F20).
-- A dynamic picklist's field spec is marked `"dynamic": true` and carries its `source` from Phase 0 (`{ "type" }`, and for `domain_query` also `domain`, `value_attribute` and `label_attribute`); it loads lazily through resolve only, never through `/values`, since `/values` answers an empty array for a picklist whose values come from a domain or a data view (§10.26, F36). In page code it goes through `LazySelect`, `useLazyOptions` and `useOptionLabels`, never `usePicklist` with a search (F20).
-- `usePicklist` keys (`picklistKey`): `['pklOptions', slug]` with no parameters, no search and no `dynamic` (or `searchable`) flag (empty parameters count as none); the flag adds `'resolve'`; parameters or a debounced search term take its place: `['pklOptions', slug, parameters, search]`. So a resolve-only load never shares an entry with a `/values` load, and a parameterized list fetches again when its parameters change (F20).
-- A static picklist whose `/values` read fails or is empty is then resolved, and resolve's failure counts (F20).
+- Every picklist is read through resolve (D-304). A static one loads whole, with `usePicklist(slug)`: resolve returns its published values in their order (`picklist.md` §10.1, F20).
+- Only an app whose `surface.json` has `"picklist_values": true` reads a static picklist's published values (`/values`, §10.26) first, then resolve when that read fails or is empty. A new app never sets the key; only F19's picklist `decision`, for an app built before D-304, does (`amend.md`, "Apps built before the permission rules").
+- A dynamic picklist's field spec is marked `"dynamic": true` and carries its `source` from Phase 0 (`{ "type" }`, and for `domain_query` also `domain`, `value_attribute` and `label_attribute`); it loads page by page (F36). In page code it goes through `LazySelect`, `useLazyOptions` and `useOptionLabels`, never `usePicklist` with a search (F20).
+- `usePicklist` keys (`picklistKey`): `['pklOptions', slug]` with no parameters, no search and no `dynamic` (or `searchable`) flag (empty parameters count as none); the flag adds `'resolve'`; parameters or a debounced search term take its place: `['pklOptions', slug, parameters, search]`. So a resolve-only load never shares an entry with a `/values` load (made only by an app that kept that read, D-304), and a parameterized list fetches again when its parameters change (F20).
 
 | Load error | What shows |
 |---|---|
-| `usePicklist`, any failure (401, 403, …) | its error state, never an empty list; it has no fallback (F20) |
+| `usePicklist`, any failure (401, 403, 409 …, the resolve's own failure) | its error state, never an empty list; it has no fallback (F20) |
 | `usePicklist`, answered but empty | no options |
 | Stock form and table, field with an `optionsSource` | silent fallback to the `optionsSource`, no error; a failing `optionsSource` leaves the select empty but usable. The fallback is kept in its own cache entry (`picklistOptionsKey`, D-30), so its options never reach `usePicklist`, which shows its error state |
 | Stock form, lazy field (F36) | never uses `optionsSource`: "No matches" for an empty answer, "The options could not be loaded" for a failed one |
@@ -115,7 +279,7 @@ Search is server-side: a `like` with `*` / `?` wildcards on the search field (F2
 
 - A picklist field without an `optionsSource` is keyed as `usePicklist` keys the same load: the table and the form's preloaded select share the entry only with a `usePicklist` call that loads the same way (same parameters, search and `dynamic` flag) (F20, D-30).
 - The helpers log every failure (`console.warn` with slug, status and code) (F20).
-- Claims: `picklist.view` for the values (§10.26), and `picklist.resolve` for resolve, a static picklist's resolve fallback included: the resolve that follows when its `/values` read comes back empty or fails, which needs `picklist.resolve` too (`picklist.md` §3).
+- Claims, on the services role (F40, D-303): `picklist.resolve` for every picklist (`picklist.md` §3); `picklist.view` too (§10.26) only in an app that kept the published-values read (D-304).
 
 ## FK labels
 
@@ -125,7 +289,7 @@ Search is server-side: a `like` with `*` / `?` wildcards on the search field (F2
 
 ## Multi-tenant domains
 
-- Core Data read and write ignore `X-Tenant-Id` (§10.3, §10.4). A domain whose schema has `multi_tenant: true`, or whose FK targets one, is listed in `surface.json` `multi_tenant_domains`, and the helpers add `tenant_id` to every Core Data call on those domains, and on those only; page code never passes it (F20). On other domains a tenant changes which roles count and which reference-key generator an insert default uses (`core-data.md` §3.3, §6.7, F20).
+- Core Data read and write ignore `X-Tenant-Id` (§10.3, §10.4). A domain whose schema has `multi_tenant: true`, or whose FK targets one, is listed in `surface.json` `multi_tenant_domains`, and the helpers add `tenant_id` to every Core Data call on those domains, and on those only; page code never passes it (F20). On other domains a tenant changes which roles count and which reference-key generator an insert default uses (`core-data.md` §3.3, §6.4, F20).
 - `verify` fails page or layout code that sets `X-Tenant-Id`, uses `tenantHeaders()` or passes `tenant_id` (F20). A listed domain with no tenant baked fails the build and `verify`; gap analysis raises it first (F7, D-24).
 - The baked tenant, when it is baked and which calls carry it: `baked-values.md`, "The tenant" (P3).
 - A domain in `multi_tenant_domains` is read without gating on resolve's `data_access`, which counts no tenant role: `GenericPage` and the shell reads never gate on it, and the read decides (rows, none, or a refusal shown as an error) (F20, F29).
@@ -139,7 +303,7 @@ Search is server-side: a `like` with `*` / `?` wildcards on the search field (F2
 ## Record ids and selects
 
 - Read rows carry the record id as `id` (§10.4).
-- Write responses carry it as `meta.core_record_id` (§10.3); updates and deletes send it as `parameters.core_record_id` (§10.3, §10.4).
+- Write responses carry it as `meta.core_record_id` (§10.3; null for a bundle, and so for a record with child records, `core-data.md` §10.1, D-318); updates and deletes send it as `parameters.core_record_id` (§10.3, §10.4), and a create sends the UUID page code made for it (D-327).
 - Select options never carry an undefined value: the option loaders drop them (F20, `options.js`).
 
 ## Attachments
@@ -166,15 +330,22 @@ Search is server-side: a `like` with `*` / `?` wildcards on the search field (F2
 - Before an upload the page runs `uploadName()`: `"`, `\` and characters above U+00FF are removed, since the download sends the name unescaped (§10.12); `/` and control characters are removed, and a name over 217 characters is cut before its extension, as precautions; a name left with nothing but an extension becomes `file`. When the result differs from the file's name, the page warns first (which characters it removes, or that it shortens the name) and shows the result, with the choice to upload it or rename.
 - It then reads `attachmentNames()` (every page of §10.11, each shown name mapped to its list row): a name already on the record gets a notice with an editable name prefilled from `nextFreeName()` (`<name> (2).<ext>`), which is all it offers under the design gate's `rename` (the default); under `rename or replace` (D-129) it also offers to replace the file.
 - A 500 that `isDuplicateName()` recognises (§10.10; what the losing upload gets when two uploads of one name race is not documented) gets the same notice.
-- An event rule on these files matches on the domain or the file category, or on a name that starts with or contains a value, never on an exact name.
+- An event rule on these files matches on the domain or the file category, or with a condition that `file.logical_name` contains a value (upper and lower case count; there is no "starts with", `event-rule.md` §6.4), never on an exact name (D-354).
+
+**A new record's file (D-341)** is uploaded only after the save succeeded or `wasSaved` found the record, and a failed upload is retried on its own, never with a second create: an upload to a record that isn't there stores the file and then fails (`core-data.md` §10.5).
+
+**A failed upload (D-328)** can still have stored the file (`core-data.md` §10.5):
+
+- When no answer came, or a server failure, the helpers look for the file on the record and return its list row as if the upload had answered.
+- An error with `recordGone` means that the record was missing or deleted: the page says "The file was not attached, because this record no longer exists." and refreshes its list (the stored file stays). `recordGone` comes before `removedFirst` (below): no retry is offered, since each try stores another file.
 
 **Removing and replacing (D-129).**
 
-- A page whose domain the design gate lets remove attachments shows a remove control on each list row through `GatedButton` on `attachment.delete` (D-100: disabled with the permission message, never hidden), confirmed in a `ConfirmDialog` ("Remove <shown name> from this record?").
+- A page whose domain the design gate lets remove attachments shows a remove control on each list row through `GatedButton` on `attachment.delete` (D-100: disabled with the permission message, never hidden), confirmed in a `ConfirmDialog` ("Remove <shown name> from this record? If the file is also attached to other records, it can be removed there too.", `core-data.md` §10.8, D-320).
 - It calls `removeAttachment(row.fileId, row.domain, coreRecordId)` with the list row's own `fileId` and `domain` exactly (another domain, letter case included, answers 200 and removes nothing, §10.13), then reads the record's list again; a 404 is shown as already removed (§10.13).
-- Replace is confirmed first ("The current <shown name> is removed before the new file is uploaded"), then `replaceAttachment(row, coreRecordId, file, options)` removes the old attachment and uploads the new file with `uploadAttachment()`'s options: there is no replace call, and a second live file of the name is refused, while a removed file's name no longer counts (§10.10, §10.13).
-- When the upload then fails, the error carries `removedFirst`: the page says the old file is already removed and keeps the picked file so the user can retry the upload. A duplicate-name 500 there (`isDuplicateName()`) means an earlier removal whose file delete failed left the file in place (§10.13), so the page offers the `nextFreeName()` notice instead of a retry.
-- `attachment.delete` goes on the app's `app` role only, and only when a page of that domain removes or replaces attachments: the call checks only that permission (§10.13), so a holder can remove any attachment whose ids it knows.
+- Replace is confirmed first ("The current <shown name> is removed before the new file is uploaded. If the file is also attached to other records, it can be removed there too.", `core-data.md` §10.8, D-320), then `replaceAttachment(row, coreRecordId, file, options)` removes the old attachment and uploads the new file with `uploadAttachment()`'s options: there is no replace call, and a second live file of the name is refused, while a removed file's name no longer counts (§10.10, §10.13).
+- When the upload then fails, the error carries `removedFirst`: without `recordGone`, the page says the old file is already removed and keeps the picked file so the user can retry the upload. A duplicate-name 500 there (`isDuplicateName()`) means an earlier removal whose file delete failed left the file in place (§10.13), so the page offers the `nextFreeName()` notice instead of a retry.
+- `attachment.delete` goes on the app's services role only (D-308), and only when a page of that domain removes or replaces attachments: the call checks only that permission (§10.13), so a holder can remove any attachment whose ids it knows, which F40's attachments `decision` says (`design-gate.md`, "Who uses the app: roles and data access").
 
 ## Typed inputs and display formatting
 
@@ -198,7 +369,7 @@ A text-input fallback writes the typed value as is and the write casts it: a val
 ## GenericPage's field specs
 
 - A page with no entry in `src/pages/index.js` renders with `GenericPage` (F20).
-- `GenericPage` takes each page's typed fields and search field (else its first text field) from `src/pivotly/pageFields.json`, keyed by `page_slug`, in live and preview mode alike (F20, D-49). An entry holds `fields` (each `{ name, label, type, required, input, format, picklist | options | fk | optionsSource }`), `searchField`, and may also hold `"detailPage"`, `"formPage"` and `"form"` (see "Permission gating" below).
+- `GenericPage` takes each page's typed fields and search field (else its first text field) from `src/pivotly/pageFields.json`, keyed by `page_slug`, in live and preview mode alike (F20, D-49). An entry holds `fields` (each `{ name, label, type, required, default, input, format, picklist | options | fk | optionsSource }`), `searchField`, and may also hold `"detailPage"`, `"formPage"`, `"form"` (see "Permission gating" below) and `"actions"` (each action's button label, keyed by `action_key`, D-290).
 - A page that file does not list shows its source's `read_attributes` as text fields (`write_attributes` when the user cannot read the domain, for the New form) (F20, D-49).
 - When the page has `record_*` actions it shows `RecordCrud` for a declared domain source, readable or not; otherwise a read-only table of the first readable domain or view (see "Disabled action titles" below) (F20, D-100).
 
@@ -230,9 +401,9 @@ Opening a form and saving it are checked apart, from what the app and page resol
 
 You don't have permission to perform this action.
 
-**Refused writes.** A write refused by data access or row rules shows the same sentence (`writeErrorText`, `isForbidden` from `src/pivotly/access.js`), never which check failed (F20). `isForbidden(errorOrResult)` returns a boolean; `writeErrorText(errorOrResult, fallback)` returns the sentence for a refusal, else the failure's own text. `isForbidden` matches the codes `DATA_ACCESS_DENIED`, `insert_access denied`, `update_access denied`, `delete_access denied`, `purge_access denied`, `upsert requires insert and update access` and `ROW_SCOPE_DENIED` at any status (`DATA_ACCESS_DENIED` and `ROW_SCOPE_DENIED`: §10.3 gives them 403; the other five: `core-data.md` §10.1 gives them 500; the two docs differ, A-31, D-280); a read refused by data access, `READ_ACCESS_DENIED` (400 with the generic code `P0001`, §10.4; a list shows the sentence in place of its rows); and any other 403 except `domain disabled`.
+**Refused writes.** A single record's write refused by data access or row rules shows the same sentence (`writeErrorText`, `isForbidden` from `src/pivotly/access.js`), never which check failed (F20). `isForbidden(errorOrResult)` returns a boolean; `writeErrorText(errorOrResult, fallback)` returns the sentence for a refusal, the sentences below for the failures named there, else the failure's own text. `isForbidden` matches the codes `DATA_ACCESS_DENIED`, `insert_access denied`, `update_access denied`, `delete_access denied`, `purge_access denied`, `upsert requires insert and update access` and `ROW_SCOPE_DENIED` at any status (`DATA_ACCESS_DENIED` and `ROW_SCOPE_DENIED`: §10.3 and `core-data.md` §10.1 give them 403; neither doc lists the other five, A-31, D-280); a read refused by data access, `READ_ACCESS_DENIED` (400 with the generic code `P0001`, §10.4; a list shows the sentence in place of its rows); and any other 403 except `domain disabled`.
 
-Every other failure, a disabled domain included, keeps its own text: shown inside the open dialog when the write came from it (a Save's), and on the page for a refused Delete, since its confirmation closes; closing the dialog clears it (F20).
+Every other failure, a disabled domain included, keeps its own text, except `FWW_LOCK_REQUIRED`, `BUNDLE_FAILED` and `COMPOUND_FAILED`, which show the sentences in "Versions, changed fields and child records" above (D-315, D-318; a refusal by data access or row rules inside a bundle or a write with child records answers one of the last two, `core-data.md` §10.1), `Record changed (subversion mismatch)`, which shows that of `FWW_LOCK_REQUIRED`, and a taken unique value (`23505`, as the code or inside the message), which shows "Another record already has one of these values, and it must be unique." (D-327, D-335). The text is shown inside the open dialog when the write came from it (a Save's), and on the page for a refused Delete, since its confirmation closes; closing the dialog clears it (F20).
 
 **Components.** Form gates are never drawn as buttons (`isFormGate`). `GenericPage` passes `access`, `pageSlug` and `form` to `RecordCrud`, and page code that uses `RecordCrud` passes the same (F20):
 
@@ -268,6 +439,8 @@ export function OrdersTable({ resolved, fields, navigate }) {
 | Not a record action | Non-record action — needs its run endpoint |
 | A record action on a page with no domain source | Record action — needs a readable domain source on this page |
 
+**Button text** (D-290) is always a readable label, never an `action_key`, a slug or another code: `RecordCrud` and `GenericPage` take it from the page's `pageFields.json` `"actions"` through `actionLabel` (`src/pivotly/format.js`), which, for a key with no label, makes the key readable (`edit_item` → "Edit item"); a page written by hand labels every button from the design the same way.
+
 The title's words stay as they are. A record action on a page whose domain source the user cannot read never gets the second title: that page gets `RecordCrud`, with Edit and Delete showing the permission message (F20, D-100).
 
 ## Core Data required parameters
@@ -275,13 +448,13 @@ The title's words stay as they are. A record action on a page whose domain sourc
 | Call | Required parameters |
 |---|---|
 | Read (§10.4) | `domain` (non-empty); `system` (`core` unless the domain uses another; the helpers send `core` when it is omitted); `tenant_id` on a multi-tenant domain, added by the helpers |
-| Write (§10.3) | `domain`, `system`, `operation`, `latency` (the helpers send `synchronous` when it is omitted); `core_record_id` for updates and deletes |
+| Write (§10.3) | `domain`, `system`, `operation`, `latency` (the helpers send `synchronous` when it is omitted); `core_record_id` for updates and deletes; page code also sends a new record's own (F20, D-327) and the `version_token` it read on an update or upsert (F20, D-315) |
 
-`system` must be a string, and an empty one means `core` (§10.4). The helpers also fill `parameters.app_slug` (§10.3, §10.4).
+`system` must be a string (§10.4); on a read an empty one is checked as `core` on a domain open to all systems and refused with 400 on a domain with per-system access (`core-data.md` §10.2). The helpers also fill `parameters.app_slug` (§10.3, §10.4).
 
 ## Persistent dialogs
 
-Modals that hold input do not close on an outside click (`closeOnClickOutside={false}`; only the X or Cancel closes them) (F20). Confirmations are in-app dialogs: a delete runs only after `ConfirmDialog`, never `confirm` (P9).
+Modals that hold input do not close on an outside click (`closeOnClickOutside={false}`; only the X or Cancel closes them, and neither while a save runs, D-333) (F20). Confirmations are in-app dialogs: a delete runs only after `ConfirmDialog`, never `confirm` (P9).
 
 ## Lazy option lists
 
@@ -318,10 +491,11 @@ Opening the select then browses: the value shown in its box is never taken as a 
 
 **Messages.** `LazySelect` shows "Type to search…" before it opens, then "Loading…", "No matches" or "The options could not be loaded".
 
-**Preview.** `resolvePicklist` searches and pages the sample options as resolve does, a browse without a search paged too, and `coreDataRead` filters and sorts the sample rows.
+**Preview.** `resolvePicklist` searches and pages the sample options, a browse without a search only when it sends a `limit` (a simplification: the real call ignores `limit` there except for a `data_view` source), and `coreDataRead` filters and sorts the sample rows.
 
 **`verify`** (F15):
 - fails page or layout code that calls `resolvePicklist` directly;
+- unless `surface.json` has `"picklist_values": true`, fails any file outside `src/pivotly/` that reads `/values` or calls `getPicklistValues` (D-304), and warns on that key when it is set;
 - warns on `usePicklist` with `dynamic: true`;
 - warns on a `pageFields.json` picklist whose `source` is `domain_query` or `data_view` without `"dynamic": true`, or that is dynamic without a `source`; that warning is about the missing marker, since such a field still loads lazily by its `source`.
 
@@ -345,7 +519,7 @@ F30 in full (D-248). A page may preview a published report as HTML and download 
 - The preview's HTML is shown only in an `<iframe sandbox="" srcDoc>` (no scripts, no access to the app), never put into the app's own page.
 - The PDF is fetched from the file id in `downloadUrl` on the baked API base (§10.9), never from the URL's own host, and saved as `<fileName>-<YYYY-MM-DD>.pdf` (the file name header is not readable cross-origin, §3.5).
 
-**Permissions.** `report.execute` for every run (§3.3, §3.4), and, for the run to be recorded (and followed with `startReport` / `followReportRun`), the person may view and execute the report itself (a report given Run As: the account, below), decided with no app, where an access grant on the report from any of their roles decides first and, when none decides and the report is not restricted, `report.view` and then `report.execute` count only from platform roles, assigned directly with no app and no tenant or held through a user group (§10.21, §3.3): so each report the pages run gets an access grant (view and execute) on the `app` role (F40, D-126) (except a report given Run As, below); a report with a `data-view` source needs a read right on the view for the identity the report runs as (no permission code is checked for a data view, §10.21, §10.25), decided in the run's tenant with no app context (§10.21, F40; `baked-values.md`, "The tenant"). A report is not a page data source (`app_page` `data[]` takes `domain`, `view` or `file_set`) and not an action type, so the page resolve says nothing about it. `checkMyPermission` returns a boolean: `false` for the endpoint's `isAuthorized: false` (§10.20).
+**Permissions.** `report.execute` for every run, held through the app's services role (§3.3, §3.4; F40, D-303), and, for the run to be recorded (and followed with `startReport` / `followReportRun`), the person may view and execute the report itself (a report given Run As: the account, below), decided with no app, where an access grant on the report from any of their roles decides first and, when none decides and the report is not restricted, `report.view` and then `report.execute` count only from platform roles, assigned directly with no app and no tenant or held through a user group (§10.21, §3.3): so each report the pages run gets an access grant (view and execute) on the `app` role (F40, D-126) (except a report given Run As, below); a report with a `data-view` source needs a read right on the view for the identity the report runs as (no permission code is checked for a data view, §10.21, §10.25), decided in the run's tenant with no app context (§10.21, F40; `baked-values.md`, "The tenant"). A report is not a page data source (`app_page` `data[]` takes `domain`, `view` or `file_set`) and not an action type, so the page resolve says nothing about it. `checkMyPermission` returns a boolean: `false` for the endpoint's `isAuthorized: false` (§10.20).
 `ReportView` takes `allowed`: pass `false` when `checkMyPermission('report.execute')` returns `false`, and both buttons are shown disabled with the permission message
 (D-100; `GatedButton` with `allowed={false}`, never hidden; a page with its own buttons over `runReport` and `downloadReportFile` uses `GatedButton` the same way). Every call still handles the 403. When a tenant is baked every report call carries it, so the check passes `{ withTenant: true }`; without a baked tenant it is called without that option (P3; which calls carry it: `baked-values.md`, "The tenant"):
 
@@ -374,16 +548,16 @@ export function InvoicePrint({ invoiceId, issuedOn }) {
 
 | Source | Runs as |
 |---|---|
-| Data view | as the Run As account, else the caller, read like a whole-view run: that identity's read right on the view decides (none refuses the source; unreadable output columns are left out), in the run's tenant with no app context; no permission code is checked; a view over the whole-view row limit fails the source (`EXE.SOURCE_FAILED`, with the message `Data view "<slug>" returns more than <max> rows, …`; the `DATA_VIEW_TOO_MANY_ROWS` code is not passed on, §10.21); the view reads its rows with the access of the data group it was published for, and that identity's data access on the view then decides what is returned (§10.25) |
+| Data view | as the Run As account, else the caller, read like a whole-view run: that identity's read right on the view decides (none refuses the source; unreadable output columns are left out), in the run's tenant with no app context; no permission code is checked; a view over the whole-view row limit fails the source (a queued run records `EXE.SOURCE_FAILED` with the message `Data view "<slug>" returns more than <max> rows, …`, §10.22, §10.25; a waited one answers 400 `DATA_VIEW_TOO_MANY_ROWS`, the source named in its message, `report.md` §10.1); the view reads its rows with the access of the data group it was published for, and that identity's data access on the view then decides what is returned (§10.25) |
 | Record | the user's data access, evaluated with the run's tenant and no app unless the source maps an `app_slug`: direct platform roles assigned with no app and no tenant count, and every role held through a user group counts, so its domain's Read goes on the `app` role's data group, with the `app` role held through the user group; a record source on a multi-tenant domain maps `app_slug` from the report's `app_slug` parameter with P3's guards (an `enum` of the apps' slugs, and `required` or a `default` from it), `"parameterMapping": { "app_slug": "{{parameters.app_slug}}" }` (`report.md` §6.6, §6.7), each page sending the baked slug, and its Read stays on the `tenant` role, never on the `app` role, where it would apply in every tenant; platform roles do not count for it, so a script or workflow job that runs such a report as a service account needs that app's `tenant` role for the run's tenant (§10.21, §6.6; P3, F40, D-126); the Technical Design's §4 records each such source's parameter, `enum` and mapping; a 400 `Parameter validation failed` whose `parameterErrors` name `app_slug` means the page sent none or a slug outside the `enum`; a run without a tenant fails that source (`TENANT_REQUIRED` in `EXE.SOURCE_FAILED`, §10.22, §10.4) |
-| Script | its script gets an access grant on the `app` role and F7's default Run As `decision`, since the source is queued like a script run, as the script's default Run As account when it has one, otherwise as the user, and refused the same way when that identity may not view and execute the script, decided with no app and the run's tenant, where an access grant counts from every role that identity holds directly or through a user group with no tenant or the run's, whatever the app, and a permission code only from platform roles assigned with no app and no tenant (§10.21, §3.3; F40, D-120, D-126) |
+| Script | unless the report is given Run As (below), its script gets an access grant on the `app` role and F7's default Run As `decision`, since the source is queued like a script run, as the script's default Run As account when it has one, otherwise as the user, and refused the same way when that identity may not view and execute the script, decided with no app and the run's tenant, where an access grant counts from every role that identity holds directly or through a user group with no tenant or the run's, whatever the app, and a permission code only from platform roles assigned with no app and no tenant (§10.21, §3.3; F40, D-120, D-126) |
 
 Any failing source fails the run (§10.21).
 
 **Run As (D-248).** For a report whose data every app user may see and none of whose sources maps `app_slug` (P3: such a source reads through the app's `tenant` role, which the account never holds), the design gate's report `decision` also offers Run As in place of the user-group path, which stays the default (`design-gate.md`). The page passes `ReportView` the slug of a Pivotly variable, `<app_slug>-run-as-<name>`, as `runAsVariable`; `ReportView` reads it with `getVariable` at each run and sends the id as `run_as_id` (§3.4, §10.21), and the report's sources then read as that account (§10.21, §6.6). A report given Run As is run only through `ReportView`'s `runAsVariable`, never through a page's own `runReport` or `startReport` call.
-- **The id** is an internal value (P17 point 6, D-116): set by each environment's administrator, recorded in LLD-2's values table, with `variable.view` on the app's permission list and every `app` role (F17).
-- **The account** is a service account (`RUN_AS_INVALID` otherwise), made for this report alone (never one a schedule, script, workflow, event rule or another report runs as, and never an existing account: every app user is delegated to it), one per environment. The doc doesn't say how a service account's own tenant is set, and the account is made with none (`roles-permissions.md` §10.2, §10.3 take none); in a multi-tenant app its data group's Read is the only bound, so a data-view source over a multi-tenant domain gets a row rule on the run's tenant on that data group, or the design gate records that every tenant's rows are shown (TD §10).
-- **Its role.** A `platform` role of its own, assigned only to it with no app and no tenant (as F40's scheduled-run role, D-122), holding `report.execute` (asked of the account, `RUN_AS_NOT_AUTHORIZED`, §3.4), the access grant on the report (view and execute: the run is recorded for the account, §3.3, so it is on that role, not on the `app` role; without it the run is refused with `22023` or `ACCESS_DENIED`, §10.21) and, for a script source, the grant on its script and Read on what the script reads (it runs as the account, §10.21; F7's default Run As `decision` does not apply to it); that role's data group holds Read on exactly the report's data-view sources and record-source domains. The account never holds the app's `app` or `tenant` roles.
+- **The id** is an internal value (P17 point 6, D-116): set by each environment's administrator, recorded in LLD-2's values table, with `variable.view` on the services role (F40, D-303).
+- **The account** is a service account (`RUN_AS_INVALID` otherwise), made for this report alone (never one a schedule, script, workflow, event rule or another report runs as, and never an existing account: every app user is delegated to it), one per environment. Its own tenant is the one recorded when the account is created or updated (§3.4), and the account is made with none (`roles-permissions.md` §10.2, §10.3 take none), so it passes for any tenant (§3.4); in a multi-tenant app its data group's Read is the only bound, so a data-view source over a multi-tenant domain gets a row rule on the run's tenant on that data group, or the design gate records that every tenant's rows are shown (TD §10).
+- **Its role.** A `platform` role of its own, assigned only to it with no app and no tenant (as F40's scheduled-run role, D-122), holding `report.execute` (asked of the account, `RUN_AS_NOT_AUTHORIZED`, §3.4), the access grant on the report (view and execute: the run is recorded for the account, §3.3, so it is on that role, not on the `app` role; without it the run is refused with `22023` or `ACCESS_DENIED`, §10.21) and, for a script source, the grant on its script, what that script needs (F40, D-350) and the rights on what it reads and writes (it runs as the account, §10.21; F7's default Run As `decision` does not apply to it); that role's data group holds Read on exactly the report's data-view sources and record-source domains, and the rights a script source needs on each domain it reads or writes. The account never holds the app's `app` or `tenant` roles.
 - **Delegations.** Everyone who runs the report needs a live delegation to the account, given once to each user group whose `app` role opens a page that runs the report (one delegation per user group; §10.21: directly or through a user group). The tester's user group: the user group, among those whose `app` role opens a page that runs the report, of the person the Testing Strategy names for the report's acceptance check (in index.html mode, asked before the acceptance run); asked when that person is in none or in several of them. It has F45's `delegation` row, closed by that person's passing run, however their delegation is given (§10.21; D-142, D-173); every other such user group's delegation is not a checklist row: ADMIN_SETUP and the Still-to-do list name each of them, the account and the report, for the administrator to give and verify, and they don't block completion (`checklist.md`, D-248).
 - **The risk**, named by the gate in exactly these words: "Run As shows everyone who runs this report what the service account sees: no data access or row rule of their own applies. A delegation is not tied to this report: anyone delegated can run any prompt, script, workflow or report the account may run, so the account holds only this report's permission and data."
 - **The person** still needs `report.execute` for the buttons' check and the status read (§10.20, §10.22) and, for the PDF, `folder.download` and the "Report Outputs" grant (§10.9); a parameter a default written `{{userId}}` fills gets a user id, never the account's, worked out at the report version's first run that day (UTC) and reused for its later runs that day (§10.21, D-248), and narrows the rows without being access control, so the page still sends it explicitly (above).

@@ -9,7 +9,9 @@
 //                        Core Data calls to the domains listed in surface.json multi_tenant_domains, and as
 //                        X-Tenant-Id only on process-engine resolves and actions on those domains and on report
 //                        runs, their status reads and file downloads, and on withTenant permission checks
-//                        (tenantHeaders() below). With X-Tenant-Id, app and tenant roles count only through
+//                        (tenantHeaders() below). The report codes count only from platform roles, with a
+//                        tenant or without (D-303). In the app's own checks (a process action's claims),
+//                        with X-Tenant-Id, app and tenant roles count only through
 //                        assignments made for that tenant (native-apps reference §3.3): an app role assigned
 //                        without a tenant, and an app or tenant role received through a group, do not; platform
 //                        roles still count; a user holds permissions only through the claims of their roles.

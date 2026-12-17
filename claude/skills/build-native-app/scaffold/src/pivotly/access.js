@@ -5,13 +5,25 @@
 import surface from './surface.json';
 
 export const NO_PERMISSION = "You don't have permission to perform this action.";
+// An update sent without the record's current version_token (core-data.md §10.1, first-write-wins): the record was not saved.
+export const RECORD_CHANGED_CODE = 'FWW_LOCK_REQUIRED';
+export const RECORD_CHANGED = 'Someone else changed this record. Reload it and try again.';
+// A bundle, or a record with child records, is saved whole or not at all, and these codes don't say why (core-data.md §10.1).
+const GROUP_FAILED_CODES = new Set(['BUNDLE_FAILED', 'COMPOUND_FAILED']);
+const GROUP_FAILED = 'Nothing was saved, because one of the records was refused. Check the values, or reload if someone else may have changed them.';
+
+// A create whose answer was lost, or a repeat of one, found stored by wasSaved (records.js, D-327).
+export const ALREADY_SAVED = 'An earlier try was already saved, although the connection was lost. Anything changed after that try was not saved: open the record again to check it.';
+
+/** What a save shows when coreDataWrite names fields as notWritten (D-325); labels: their shown names. */
+export const notSavedText = (labels) => `Saved, except: ${labels.join(', ')}. You may not have permission to change this, or the value was already stored.`;
 
 const MULTI_TENANT_DOMAINS = new Set(surface.multi_tenant_domains || []);
 const WRITE_FLAG = { create: 'create', update: 'update', delete: 'delete' };
 const FORM_GATE_CLAIM = /-form\.(?:create|edit)$/;
-// A write refused by the domain's data access or its row rules: native-apps reference §10.3 answers 403
-// DATA_ACCESS_DENIED (and 403 ROW_SCOPE_DENIED); core-data.md §10.1 differs (500 insert_access denied and the
-// like), so both sets are matched by code, or by the err_msg the message embeds, whatever the status.
+// A write refused by the domain's data access or its row rules: native-apps reference §10.3 and core-data.md §10.1
+// answer 403 DATA_ACCESS_DENIED (and 403 ROW_SCOPE_DENIED); neither doc lists the other five codes. All are matched
+// by code, or by the err_msg the message embeds, whatever the status.
 const ACCESS_DENIED = ['DATA_ACCESS_DENIED', 'insert_access denied', 'update_access denied', 'delete_access denied', 'purge_access denied', 'upsert requires insert and update access', 'ROW_SCOPE_DENIED'];
 const ACCESS_DENIED_CODES = new Set(ACCESS_DENIED);
 const ACCESS_DENIED_TEXT = new RegExp(String.raw`err_msg: (?:${ACCESS_DENIED.join('|')})\b`);
@@ -45,6 +57,16 @@ export function canRead(access) {
   if (access == null) return false;
   if (access.source_type === 'domain' && MULTI_TENANT_DOMAINS.has(access.domain)) return true;
   return access.read === true;
+}
+
+/**
+ * Whether the user may change one field, from the data_access entry's write_attributes (app-page.md §10.1). No entry,
+ * no list or an empty one, or a multi-tenant domain: not checked here, the write decides (D-325).
+ */
+export function canWriteField(access, name) {
+  const names = access?.write_attributes;
+  if (!names?.length || MULTI_TENANT_DOMAINS.has(access.domain)) return true;
+  return names.includes(name);
 }
 
 /** The code a gated modal or inline form needs for one mode ('create' or 'edit'): <page_slug>-<form>-form.<mode>. */
@@ -91,8 +113,13 @@ export function isForbidden(errorOrResult) {
   return errorOrResult?.status === 403;
 }
 
-/** The text a failed write or list read shows: the one permission message for a refusal (isForbidden), else the error's own text. */
+/** The text a failed write or list read shows: the one permission message for a refusal (isForbidden), RECORD_CHANGED for an outdated edit, GROUP_FAILED for records saved together, else the error's own text. */
 export function writeErrorText(errorOrResult, fallback) {
   if (isForbidden(errorOrResult)) return NO_PERMISSION;
+  const says = (re) => textsOf(errorOrResult).some((t) => re.test(t));
+  if (errorOrResult?.code === RECORD_CHANGED_CODE || says(/Record changed \(subversion mismatch\)/)) return RECORD_CHANGED;
+  if (GROUP_FAILED_CODES.has(errorOrResult?.code)) return GROUP_FAILED;
+  // A taken unique value answers the database's own text, as a code or inside the message (core-data.md §10.1, D-327, D-335).
+  if (errorOrResult?.code === '23505' || says(/err_code: 23505\b/)) return 'Another record already has one of these values, and it must be unique.';
   return errorOrResult?.error || errorOrResult?.message || fallback;
 }
