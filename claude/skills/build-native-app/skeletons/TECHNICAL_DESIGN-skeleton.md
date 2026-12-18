@@ -76,7 +76,7 @@ grant on "Report Outputs" (an administrator's decision, recorded); for a report 
 (F30, D-248): the service account made for it (one per environment), the Pivotly variable `<app_slug>-run-as-<name>`
 holding its id in each environment (LLD-2), its `platform` role (`report.execute`, the access grants on the report and on each script its script sources run, and what those scripts need, F40), its
 data group (Read on exactly the report's sources, and the rights a script source needs on each domain it reads or writes; in a multi-tenant app, the row rule on the run's tenant or the
-recorded exposure) and the delegations of the user groups whose `app` role opens a page that runs it (the tester's
+recorded exposure, always the exposure for a function-backed view, D-398) and the delegations of the user groups whose `app` role opens a page that runs it (the tester's
 user group's, as F30 defines it, closed by the acceptance run; each other one given and verified by the
 administrator).
 
@@ -182,7 +182,7 @@ with it can <add, list, download, remove> attachments on any record on the platf
 
 <only when the design gate kept a data view over a multi-tenant domain (D-246):> one row per view: `<view>` reads a
 multi-tenant domain with no tenant, so every app user of every tenant sees every tenant's rows it returns, and a
-row rule on the tenant shows them none; accepted by <who> on <date> (OI-<n>).
+row rule on the tenant shows them none (a function-backed view applies no row rule, D-398); accepted by <who> on <date> (OI-<n>).
 
 <only when the design gate kept a `system` other than `core` (D-247):> one row: <App>'s system is `<system>`, so
 its data views, process-engine saves and actions and reports read no data for its users; accepted by <who> on

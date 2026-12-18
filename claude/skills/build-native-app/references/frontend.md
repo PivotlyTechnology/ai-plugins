@@ -33,7 +33,7 @@ First, for a saved app whose `src/pivotly/options.js` calls `getPicklistValues` 
    - **"Keep this app's versions":** the source's `dependencies`, `devDependencies`, `engines` and `package-lock.json` stay; then `npm ci`.
    - **No difference:** `npm ci`.
 
-   Never install before the merge (F13); a source without a `package-lock.json` runs `npm install` once and keeps the lockfile it writes (F21).
+   Never install before the merge (F13); a source without a `package-lock.json` runs `npm install` once and keeps the lockfile it writes (F21). After the install, settle the known issues in its packages (see "Known issues in packages" below, F15, D-394).
 
 From then on it skips nothing: the design set, the preview, `verify` and `check_surface.py` run as in generate
 mode, and it builds one self-contained file per complete environment from the env files written from LLD-2 (P1–P3, P14, P17; the env files of a kit this skill packed are the app's own, any other source's `.env*` files are named, never read, quoted or copied).
@@ -52,7 +52,7 @@ calls: the analysis names it and the preview is checked for it (F43).
 ## Copying the scaffold: customized vs as shipped
 
 1. Copy `<skill>/scaffold/` as `<app folder>` (F13, F27).
-2. Run `npm ci` in `<app folder>` before `npm run dev`, a build or `npm run verify`: it installs exactly the versions in the shipped `package-lock.json`. Run `npm install` only after adding or removing a dependency or after a merge that changed `package.json`, and keep the lockfile it writes. For a source `.zip`, never right after unpacking it, only after the merge and its package-set decision (F21). See "Packages and security checks" below (F13, D-103).
+2. Run `npm ci` in `<app folder>` before `npm run dev`, a build or `npm run verify`: it installs exactly the versions in the shipped `package-lock.json`. Run `npm install` only after adding or removing a dependency or after a merge that changed `package.json`, and keep the lockfile it writes. For a source `.zip`, never right after unpacking it, only after the merge and its package-set decision (F21). See "Packages and security checks" below (F13, D-103). After every install, settle the known issues in its packages before anything else runs (see "Known issues in packages" below, F15, D-394).
 
 **Customized per app** (F13):
 
@@ -590,10 +590,44 @@ It also fails on a remote `import()` in the built file.
 
 **The dependency audit** (`npm audit`, run by `verify`):
 
-- A high or critical advisory in a package that ships in the app fails, unless the user accepted it: a
-  `decision` in LLD-2 §8a and an entry in `src/pivotly/audit-accepted.json`,
-  `{ "accepted": [{ "advisory", "package", "why", "date" }] }`. The other way out is the "update packages"
-  amend (`amend.md`, "Packages at an amend", F19).
-- Advisories in build tools only, and moderate or low ones, warn.
+- Every known issue the user has not accepted fails, as "Known issues in packages" below says (F15, D-394).
 - When the audit cannot reach the npm registry, `verify` fails; only with `VERIFY_SKIP_AUDIT=1` does it go on,
   which is not a pass: tell the user the audit did not run and ask before uploading that build (F15).
+
+### Known issues in packages
+
+F15 (D-394, D-395). After every install or `npm update` (F13), before `npm run dev` or a build, run
+`npm audit --json --include=dev` in `<app folder>`; `verify` runs the audit again. Every finding that
+`src/pivotly/audit-accepted.json` does not hold stops the work, at any severity, whether the package ships in the
+app or only builds it.
+
+**Show** all of them in one list, each with the package and its version, the severity, what the issue lets someone
+do in plain words, whether the package ships in the app (`npm audit --json --omit=dev` lists it too), and the
+patched version with its age (`npm view <package> time --json`).
+
+**Ask** one `decision` for each package, or one for all the packages that one update fixes ("To update" below):
+
+| The app can take | Ask |
+|---|---|
+| a patched version at least 7 days old | update (recommended), or accept the risk |
+| only younger patched versions | update now, or accept the risk until the patch is 7 days old. Say why its age matters: a tampered release is usually found in its first days. Recommend the update for a high or critical issue in a package that ships, otherwise accepting it for now |
+| none: the audit's `fixAvailable` is `false` or has `isSemVerMajor: true` (a new major comes only with a scaffold change, F19) | accept the risk, or stop until there is one; an app that kept its earlier package set can also move to the scaffold's (`amend.md`, "Packages at an amend", F19) |
+
+Never choose for the user: without an answer the work stays stopped.
+
+**To update:**
+
+1. Run `npm update <package> --before=<date>`, the date being 7 days ago or, for a younger patch, the day after the
+   patched version that has been out longest was published, for this update only (D-395). For a package that others
+   bring in (`npm ls <package>`), name those in the same command too, up to the app's own dependency: they can hold
+   it back. For a version in the same major but outside `package.json`'s range, run
+   `npm install <package>@<version> --before=<date>`.
+2. Run the audit again: a finding still listed is asked as in the table's last row.
+3. Remove the accepted entries of what was updated.
+
+During a build or an amend the update is part of it; for a live app with neither under way it is the "update
+packages" amend (`amend.md`, "Packages at an amend", F19).
+
+**To accept,** record the `decision` in LLD-2 §8a and each finding's GHSA id, package, reason and date in
+`src/pivotly/audit-accepted.json`: `{ "accepted": [{ "advisory", "package", "why", "date" }] }`. At each later
+amend, an accepted finding that now has a patch at least 7 days old is asked again (F19).

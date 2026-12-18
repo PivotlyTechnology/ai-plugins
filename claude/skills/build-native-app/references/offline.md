@@ -59,7 +59,7 @@ is a `decision` recorded in LLD-2 (F44).
 **<n>. Offline**
 **Found:** what was asked, and where
 **Default:** offline reading only
-**Other option:** offline edits, with their limits: only inserts, and updates or deletes on domains with track_versions; a conflict is settled by the user; process-engine actions, uploads, report runs and workflow, script or prompt starts are never queued
+**Other option:** offline edits, with their limits: only inserts, and updates or deletes on domains with track_versions; a conflict is settled by the user; a bundle sent as an array, process-engine actions, uploads, report runs and workflow, script or prompt starts are never queued
 ```
 
 Inside the design gate's summary it is one of the numbered decisions. Asked on its own, outside that summary,
@@ -110,7 +110,7 @@ F44 point 4 (D-86, D-94):
 | What | only data a page already reads, through the same calls and access, within F20's bounded reads; rows of a domain in `multi_tenant_domains` keep their tenant |
 | How it is read | with `{ networkMode: 'always' }` (the third argument of `useDomainList`), since offline the query library otherwise never calls the read function, and that function gives the kept copy when the call fails for lack of a connection (D-381) |
 | When saved | each kept set records when it was saved, and a page showing kept data says "Saved <time>" |
-| The owner | the user id from `/v3/me` (§10.19, `useMe()`), recorded while online (`/v3/me` is not kept offline, §3.7); opening the app online as another user deletes this app's kept data first |
+| The owner | the user id from `/v3/me` (§10.19, `useMe()`), recorded while online (`/v3/me` is not kept offline, §3.7); opening the app online as another user deletes this app's kept data first, never the queue of "Offline edits" below (D-392) |
 | Never | the token |
 
 ## Offline edits
@@ -124,7 +124,8 @@ F44 point 5, in full:
    first-write-wins" and "Idempotency" paragraphs), so only inserts, and updates or deletes on domains with `track_versions`.
 3. **Inserts.** An insert carries a `core_record_id` the app made and is sent with `latency: synchronous` (only a
    synchronous write answers 409); a replay answered 409, or 400 `BUNDLE_FAILED` for an insert with child records
-   (F20, D-318), reads that record and marks the entry sent when it is there.
+   (F20, D-318), reads that record and marks the entry sent when it is there (with `coreDataRead` by id, never
+   `wasSaved`, which also answers false when its read fails, D-391).
 4. **Updates and deletes.** Before one is sent, the record is read and its `version_token` and `subversion` compared
    (an update of an attribute that doesn't count for versioning changes only `subversion`, `core-data.md` §6.1); a
    different one is a conflict the user settles (keep mine, keep theirs, edit), never sent unasked. It is then sent
@@ -138,18 +139,40 @@ F44 point 5, in full:
 
    An earlier try may have been saved although its answer was lost, so after the record is read and before any
    comparison, an update whose values the record (and each child it names) already holds, and a delete whose
-   record is gone, are marked sent. Values are compared as stored: an empty text equals `null`, and dates and
+   record is gone, are marked sent; an update whose record is gone is refused (point 5), not sent, since the platform
+   can store a change to a deleted record and answer success (`core-data.md` §10.1, "Soft-deleted records", D-391).
+   Values are compared as stored: an empty text equals `null`, and dates and
    numbers are compared by value.
 
    Entries for one record are settled in order: while an earlier one is unsent, the later ones wait, and after it
    is sent the next one is compared with the versions the record has then. A record whose own insert is still
-   queued is edited by changing that insert's values, also after a refusal; only when a try got no answer is the
-   insert sent again first, and the edit made once it is marked sent (D-339).
+   queued is edited by changing that insert's values, also after a refusal; only when a try's outcome is not known
+   (no answer, 500, 502, 503 or 504, D-391) is the insert sent again first, and the edit made once it is marked sent
+   (D-339).
 5. **Sending.** Entries are sent only online, with a fresh token (§6.4), after a live check of the permission
-   (`checkMyPermission`, §10.20), one at a time in order; a failure stays queued with its message.
-6. **What the user sees.** The layout shows the count of unsent edits; an entry of another owner is never sent or
-   shown.
-7. **Never queued.** Process-engine actions, uploads, report runs and workflow, script or prompt starts.
+   (`checkMyPermission`, §10.20), one at a time in order, in a round. A round starts when the app opens, when the
+   browser fires `online`, when the bridge has a token again (`onStatusChange`), when an entry is added and when the
+   user asks for it; online here is `navigator.onLine`, not the bridge's `offline`, a snapshot (§3.6). One round runs
+   at a time.
+
+   An insert that failed in any way is first looked up by its id, as point 3 says, and marked sent when it is there.
+   Any other failure is one of two kinds (D-391):
+
+   | Kind | Failures | What happens |
+   |---|---|---|
+   | Try later | no answer (`status` 0, P5's 30 s limit included), 401, 429, 502, 503 or 504, from any call of the try | the entry stays queued with its message and the round stops |
+   | Refused | every other failure that is not one of the cases above (already saved, a conflict), a skipped write and a permission check that answers no included | the entry is kept and shown as not saved, with its reason (`writeErrorText`), and no round sends it again, until the user edits it, retries it or discards it |
+
+   - A refused entry holds back only its own record. The later entries of that record wait, never another record's.
+   - Any unsent entry can be discarded, after a confirmation. With an insert, the record's later entries go too; for an entry whose outcome is not known, the confirmation says that the edit may already be saved.
+   - Sign out never waits for the queue. The queue survives sign-out ("What the platform gives offline" above, D-391).
+   - A save that dropped fields (`notWritten`) is marked sent and names them (`notSavedText`, D-325).
+6. **What the user sees.** The layout shows the count of unsent edits, the refused ones named apart; an entry of
+   another owner is never sent or shown.
+   - An entry with no owner is shown as the signed-in user's, never hidden. It was made while the user was not known (`/v3/me` had not answered, or a source's queue moved over without an owner, "Ported sources" below); it is counted as theirs and takes their id before it is sent (D-392).
+   - While the user is not known, as on every offline reopening, the owner last recorded in this browser ("Offline reading" above) stands in for what is shown and counted, and nothing is sent: each round first asks `getMe()` again, since `useMe()` asks only once (D-392).
+   - Another user opening the app never deletes the queue. Only the kept data is deleted ("Offline reading" above, D-392).
+7. **Never queued.** A bundle sent as an array, process-engine actions, uploads, report runs and workflow, script or prompt starts.
 8. **Sign-in expiry.** The queue survives a sign-in expiry and is sent after the next sign-in.
 
 ## What an app never does, and what `verify` fails
@@ -203,6 +226,7 @@ recorded only when observed (F18).
 | Kept data | shown with its time ("Saved <time>") |
 | An edit | queued offline, then sent when back online |
 | A conflict | the user settles it (keep mine, keep theirs, edit) |
+| An edit the server refuses | shown with its reason, not sent again, while an edit of another record is sent (D-391) |
 | Another user | kept data deleted; the other's edits neither sent nor shown |
 | Sign-in expiry | "Not signed in"; the queue kept |
 | An older build served after 6 seconds | the Portal's stored entry file, while the API is slow (§3.7; `troubleshooting.md`) |

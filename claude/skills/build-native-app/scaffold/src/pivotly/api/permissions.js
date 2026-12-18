@@ -4,7 +4,7 @@
 // button for a process-engine action is checked as the call will be (P3). A platform code (report.execute,
 // attachment.delete, …) held only on an app's role passes here and is refused by the call: it belongs on the
 // app's services role (F40, D-303).
-import { get, seg, isPreview, PivotlyError } from '../bridge';
+import { get, seg, isPreview, timeLimit, PivotlyError } from '../bridge';
 import { tenantHeaders } from '../config';
 
 /**
@@ -18,6 +18,6 @@ export async function checkMyPermission(code, { resourceId, requiredLevel, withT
   }
   if (isPreview()) return true;
   const query = resourceId ? { resourceId, requiredLevel } : undefined;
-  const body = await get(`/v3/me/permissions/${seg(code)}`, query, withTenant ? { headers: tenantHeaders() } : undefined);
+  const body = await get(`/v3/me/permissions/${seg(code)}`, query, { signal: timeLimit(), headers: withTenant ? tenantHeaders() : undefined });
   return body?.data?.isAuthorized === true;
 }

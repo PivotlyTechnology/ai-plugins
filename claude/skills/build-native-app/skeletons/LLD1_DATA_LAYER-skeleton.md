@@ -68,7 +68,7 @@ Per domain a subsection (a prose summary does NOT satisfy this section):
 - **Reference-key defaults** (D-297; only when an attribute's `default_value` has `source` `refkey` and the app
   inserts into this domain): per attribute, the generator its `value` names and the tenant it must be published
   for: none on a domain without tenants (page code sends no tenant), the baked tenant of each environment on a
-  multi-tenant one, which the Portal cannot publish: the design gate's gap and the way chosen (a domain change
+  multi-tenant one or one written as a child (`_expands`) of a multi-tenant record (D-396), which the Portal cannot publish: the design gate's gap and the way chosen (a domain change
   through `manage-domain`, or a platform administrator outside the Portal API, D-302); each becomes a `confirm`
   checklist row for the administrator.
 - **Domain-level flags:** `default_conflict_resolution`, `archive`/`archive_policy`, `track_versions`,
@@ -259,7 +259,7 @@ administrator does.
 Each data view the app runs is its own design-gate `decision` (F40): anyone with Read on this view gets the rows it
 returns, read with the access of the data group it was published for rather than their own; only the output
 columns they may read are returned, and the only rows taken away are those the row rules of their own grants on
-the view exclude.
+the view exclude; on a function-backed view no row rule applies (D-398).
 
 ## 10. Automatic reactions (event rules)
 One row per reaction the design relies on (F14): created and published through `manage-event-rule` in Phase 0,

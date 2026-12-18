@@ -130,6 +130,6 @@ Use the host's writable working directory when there is one; otherwise ask for a
 
 The path question is not an intake field and takes its own turn; the directory is separate from the Pivotly storage folder (F24).
 
-## What each script the file calls reads (index.html mode)
+## What each script or workflow the file calls reads (index.html mode)
 
-In index.html mode, what each script the file calls reads (its settings, secrets and connections, never a value) goes on its line in the record's "4. Items the file uses", found and recorded as `selection-and-gaps.md`, "Settings, secrets and connections" says (F7).
+In index.html mode, what each script or workflow the file calls reads (its settings, secrets and connections, never a value) goes on its line in the record's "4. Items the file uses", found and recorded as `selection-and-gaps.md`, "Settings, secrets and connections" says (F7).

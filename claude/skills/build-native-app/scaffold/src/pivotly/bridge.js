@@ -22,6 +22,7 @@
 //   - the token lives in memory only; it is never stored, logged or put in a URL;
 //   - concurrent 401s share one refresh (with a timeout); a request is retried once, a second 401 is final;
 //   - 401 with meta.code USER_NOT_IN_IAM: no refresh, no retry;
+//   - a request given timeLimit() fails after 30 s with no answer (D-390);
 //   - every request carries X-App-Slug (the baked slug); X-Tenant-Id only when a helper passes it
 //     (config.js tenantHeaders(): process-engine resolves and actions on a multi-tenant domain, report runs,
 //     their status reads and file downloads, and a withTenant permission check, P3);
@@ -31,6 +32,7 @@ import { API_BASE, APP_SLUG, CONFIG_ERRORS } from './config';
 
 const HANDSHAKE_TIMEOUT_MS = 15000;
 const REFRESH_TIMEOUT_MS = 15000;
+const REQUEST_LIMIT_MS = 30000;
 
 export class PivotlyError extends Error {
   constructor(message, { status = 0, body = null, code = null, kind = 'http' } = {}) {
@@ -40,7 +42,7 @@ export class PivotlyError extends Error {
     this.body = body;
     this.code = code;
     this.kind = kind; // 'http' | 'config' | 'signed-out' | 'not-in-iam' | 'unauthorized' | 'preview'
-    //                   | 'not-recorded' | 'no-file' (both from api/reports.js)
+    //                   | 'no-answer' (timeLimit()) | 'not-recorded' | 'no-file' (both from api/reports.js)
   }
 }
 
@@ -263,6 +265,17 @@ export async function fetchRaw(path, init, query) {
     throw new PivotlyError(messageOf(second, res), { status: 401, body: second, code: codeOf(second), kind: 'unauthorized' });
   }
   return res;
+}
+
+/**
+ * A signal for a request that must not wait forever (D-390): a browser sets no useful limit of its own, so on a bad
+ * connection a request can stay open and hold up everything behind it. After 30 s the request fails with code
+ * 'NO_ANSWER' and status 0. A write may still have been saved. Not for runs, reports and files, which can take longer.
+ */
+export function timeLimit() {
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(new PivotlyError("Pivotly didn't answer in time. Check your connection and try again.", { code: 'NO_ANSWER', kind: 'no-answer' })), REQUEST_LIMIT_MS);
+  return controller.signal;
 }
 
 /**

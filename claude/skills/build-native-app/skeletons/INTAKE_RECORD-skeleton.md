@@ -94,7 +94,7 @@ file sets) `[existing]` once the user confirms them, `[to-confirm]` until then. 
 that were not declared, slugs declared but never called, and what the user decided for each.
 For a script, also what it and the scripts it imports read, on its line: each setting (its name and what it holds), secret (its name,
 why, and its allowed-secret entry for the script) and connection (its slug, and whether it exists and is
-active); never a value. For a workflow, the same for what its steps read.
+active); never a value. For a workflow, the same for what its steps and triggers read.
 
 ## 5. Phase 0
 The plan as shown before the first call: position · type · slug · action (create, update, publish, or the

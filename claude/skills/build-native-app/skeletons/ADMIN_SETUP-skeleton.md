@@ -125,7 +125,7 @@ acceptance checks, not before, take `picklist.view` off <role>: <App> no longer 
 **Steps in the Portal:**
 1. <step, drafted by admin-roles-permissions>
 
-## 5. Script settings and secrets
+## 5. Script and workflow settings and secrets
 <only when a scheduled run, an automatic reaction, a script or a report's Run As (D-248) uses a service account; the paragraph "The service
 account." only for the scheduled runs' and reactions' account; the steps "create the service account" once for each
 account that doesn't exist yet (the Run As account of a report, script or workflow a page runs is always new):>
@@ -214,7 +214,7 @@ already in place here and so is not in sections 1–8:
 - [ ] Storage location: `<storage location slug>`, with the same slug, enabled (the app's file is kept there).
 - [ ] Connections: <each connection slug a script or workflow step uses>, each with the same slug: the same connector
   and name, and for an OAuth connection the same signed-in account (the slug is built from them).
-- [ ] Script settings and secrets: <names, those a workflow reads included>, each with the same name and scope and that
+- [ ] Script and workflow settings and secrets: <names>, each with the same name and scope and that
   environment's value, each secret allowed for its script or workflow.
 - [ ] The app's settings: <the `env` variables the app reads, except one holding the service account of a report, script or workflow a page runs: it is set after the transport>, each with the same slug and that environment's value
   (every user of the app can read them: never a secret).

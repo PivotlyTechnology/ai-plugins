@@ -63,6 +63,7 @@ Run on the deployed Portal only, after each page is opened online once on that b
 server cannot run these. Online-only: one row, opened offline, the Offline indicator shows, a save fails at once with its message, and a read keeps
 loading until the connection is back, or fails with its message. Offline reading or edits, as LLD-2 §9 names: opening offline and the Offline indicator; kept data
 with its "Saved <time>"; an edit queued, then sent when back online; a conflict (the record changed elsewhere);
+an edit the server refuses (shown with its reason and not sent again, while an edit of another record is sent);
 another user opening the app online (kept data deleted, the first user's edits neither sent nor shown); sign-in
 expiry ("Not signed in", the queue kept and sent after signing in again); an older build served when the network
 takes over 6 seconds (the Portal's kept copy, troubleshooting row 6; a reload once the network answers in time

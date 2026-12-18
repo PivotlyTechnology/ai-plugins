@@ -1237,11 +1237,11 @@ function appCssProblems(css) {
   }
 }
 
-// ── 6n. Dependency audit (D-103): npm audit on the app's lockfile ─────────────────────────────────────────
-// A high or critical advisory in a package that ships in the app (npm audit --omit=dev) fails, unless the user
-// accepted it: a decision in LLD-2 and its advisory id in src/pivotly/audit-accepted.json. Build-tool advisories
-// and moderate or low ones only warn. An audit that cannot run fails; VERIFY_SKIP_AUDIT=1 goes on with a loud
-// warning, which is not a pass: tell the user and ask before uploading (F15).
+// ── 6n. Dependency audit (D-103, D-394): npm audit on the app's lockfile ───────────────────────────────────
+// Every known issue fails, at any severity, in a package that ships in the app or a build tool, unless the user
+// accepted it: a decision in LLD-2 and its advisory id and package in src/pivotly/audit-accepted.json. An audit that cannot
+// run fails; VERIFY_SKIP_AUDIT=1 goes on with a loud warning, which is not a pass: tell the user and ask before
+// uploading (F15).
 const ADVISORY_ID = /advisories\/(GHSA-[\w-]+)/;
 // npm's own CLI script, run with this Node and no shell: the one `npm run verify` names, else the one installed
 // beside this Node (Windows layout, then the Unix one).
@@ -1254,7 +1254,8 @@ function npmCliPath() {
   ].find((p) => p && /\.c?js$/.test(p) && fs.existsSync(p));
 }
 function npmAudit(omitDev) {
-  const args = ['audit', '--json', ...(omitDev ? ['--omit=dev'] : [])];
+  // Both flags override the machine's npm settings: offline, npm reports nothing found; omitting dev hides build tools.
+  const args = ['audit', '--json', '--offline=false', omitDev ? '--omit=dev' : '--include=dev'];
   const npmCli = npmCliPath();
   if (!npmCli) return { error: { summary: 'npm was not found beside this Node; run it as npm run verify' } };
   const opts = { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 };
@@ -1298,16 +1299,15 @@ function acceptedAdvisories() {
   const ids = new Set();
   list.forEach((e, i) => {
     if (!/^GHSA-[\w-]+$/.test(e?.advisory || '')) P(`${at} accepted[${i}]: "advisory" must be a GHSA id (D-103).`);
-    else if (!e.why || !e.date) P(`${at} accepted[${i}]: "why" and "date" are required — the accepted risk is a decision recorded in LLD-2 (D-103).`);
-    else ids.add(e.advisory);
+    else if (!e.package || !e.why || !e.date) P(`${at} accepted[${i}]: "package", "why" and "date" are required — the accepted risk is a decision recorded in LLD-2 (D-103).`);
+    else ids.add(`${e.advisory} ${e.package}`);
   });
   return ids;
 }
-function reportRuntimeFinding(f, accepted) {
-  const serious = f.severity === 'high' || f.severity === 'critical';
-  if (serious && accepted.has(f.id)) console.warn(`verify: ⚠ audit (accepted in src/pivotly/audit-accepted.json) ${f.severity} ${f.id} in ${f.pkg}: ${f.title}`);
-  else if (serious) P(`audit: ${f.severity} ${f.id} in ${f.pkg}, a package that ships in the app: ${f.title} — run the "update packages" amend, or record the accepted risk as a decision in LLD-2 and in src/pivotly/audit-accepted.json (D-103).`);
-  else console.warn(`verify: ⚠ audit (warn) ${f.severity} ${f.id} in ${f.pkg}: ${f.title}. Not blocking.`);
+function reportFinding(f, ships, accepted) {
+  const what = `${f.severity} ${f.id} in ${f.pkg}, ${ships ? 'a package that ships in the app' : 'a build tool that does not ship in the app'}: ${f.title}`;
+  if (accepted.has(`${f.id} ${f.pkg}`)) console.warn(`verify: ⚠ audit (accepted in src/pivotly/audit-accepted.json) ${what}`);
+  else P(`audit: ${what} — show it to the user, who chooses: update the package, or accept the risk as a decision in LLD-2 and in src/pivotly/audit-accepted.json (D-394).`);
 }
 {
   const runtime = npmAudit(true);
@@ -1320,17 +1320,13 @@ function reportRuntimeFinding(f, accepted) {
     else P(`audit: npm audit did not run (${why}) — it needs the npm registry: run again with network, or set VERIFY_SKIP_AUDIT=1, tell the user the audit did not run and ask before uploading (D-103).`);
   } else {
     const accepted = acceptedAdvisories();
-    const shipped = auditFindings(runtime);
-    for (const f of shipped) reportRuntimeFinding(f, accepted);
-    const shippedKeys = new Set(shipped.map((f) => `${f.id} ${f.pkg}`));
-    for (const f of auditFindings(all).filter((x) => !shippedKeys.has(`${x.id} ${x.pkg}`))) {
-      console.warn(`verify: ⚠ audit (warn, build tools only) ${f.severity} ${f.id} in ${f.pkg}: ${f.title}. Not blocking: it does not ship in the app.`);
-    }
+    const shipped = new Set(auditFindings(runtime).map((f) => `${f.id} ${f.pkg}`));
+    for (const f of auditFindings(all)) reportFinding(f, shipped.has(`${f.id} ${f.pkg}`), accepted);
   }
 }
 
 if (problems.length) fail('STATIC CHECKS FAILED:\n - ' + problems.join('\n - '));
-console.log('verify: static checks OK — one self-contained index.html per complete environment, each within the upload size limit; one lowercase </head>; utf-8 charset; injection-safe (browser-free); no external refs, dev leftovers, tokens or document tokens in src/; frame rules (no modal dialogs, no history routing, prefixed storage and IndexedDB names, no service worker or Cache API, no run-time base); bridge rules (sender check, X-App-Slug, USER_NOT_IN_IAM); every page registered; field specs for every GenericPage page that writes; the layout contract, its settings and its declared reads; report frames sandboxed and report slugs declared; every page opened by navigate / detailPage / formPage is an app page; refused writes in app code shown with the permission message and forms wired as surface.json declares them; no direct picklist resolve in page code; no external @import or url() in the app CSS and only subset @fontsource imports; data-layer and UI-primitive discipline; every env file valid and each build holding the API base, app slug and tenant of its environment (D-114); no absolute URL or UUID written in src/; lockfile in step with package.json; no raw-HTML sink, code from text, unchecked link or code loaded from elsewhere in src/; no unaccepted high or critical advisory in the packages that ship (npm audit).');
+console.log('verify: static checks OK — one self-contained index.html per complete environment, each within the upload size limit; one lowercase </head>; utf-8 charset; injection-safe (browser-free); no external refs, dev leftovers, tokens or document tokens in src/; frame rules (no modal dialogs, no history routing, prefixed storage and IndexedDB names, no service worker or Cache API, no run-time base); bridge rules (sender check, X-App-Slug, USER_NOT_IN_IAM); every page registered; field specs for every GenericPage page that writes; the layout contract, its settings and its declared reads; report frames sandboxed and report slugs declared; every page opened by navigate / detailPage / formPage is an app page; refused writes in app code shown with the permission message and forms wired as surface.json declares them; no direct picklist resolve in page code; no external @import or url() in the app CSS and only subset @fontsource imports; data-layer and UI-primitive discipline; every env file valid and each build holding the API base, app slug and tenant of its environment (D-114); no absolute URL or UUID written in src/; lockfile in step with package.json; no raw-HTML sink, code from text, unchecked link or code loaded from elsewhere in src/; no known issue in a package that the user has not accepted (npm audit).');
 
 // ── 6l. Typed fields in page code (D-74) ──────────────────────────────────────
 // A date, a time, a number or an amount gets its typed input (components/TypedInput.jsx), styled to match the

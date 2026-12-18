@@ -14,7 +14,7 @@ verifies one single-file build per environment, and hands `dist/index.html` (the
   `VITE_PIVOTLY_TENANT_ID` fails the build. Nothing is read from the URL, storage, the referrer or the injected config.
 - `src/pivotly/bridge.js` — the only module that holds the token: `PIVOTLY_APP_READY` →
   `PIVOTLY_APP_CONFIG {authToken}`, refresh via `PIVOTLY_REFRESH_AUTH_TOKEN` → `PIVOTLY_AUTH_TOKEN_UPDATED {token}`;
-  sender check (`event.source === window.parent` and the Portal origin); 15 s handshake and refresh timeouts (a late answer is still accepted); one shared refresh;
+  sender check (`event.source === window.parent` and the Portal origin); 15 s handshake and refresh timeouts (a late answer is still accepted); 30 s for a record read or save, a permission check and `/v3/me` (`timeLimit()`); one shared refresh;
   retry once; `USER_NOT_IN_IAM` never refreshed; `X-App-Slug` on every request, `X-Tenant-Id` only where a helper
   passes it.
   Status: `connecting` · `connected` · `offline` · `no-shell` · `dev`. Exports `request` / `get` / `post` / `put` /

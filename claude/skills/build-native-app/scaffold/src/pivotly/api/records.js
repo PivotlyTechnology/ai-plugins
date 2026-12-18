@@ -3,7 +3,7 @@
 // tenant_id is added only for the domains in surface.json multi_tenant_domains (a domain with
 // multi_tenant: true, or one whose FK targets such a domain): on any other domain a tenant changes which
 // roles count and which reference-key generator an insert default uses (core-data §3.3, §6.4).
-import { post, isPreview } from '../bridge';
+import { post, isPreview, timeLimit } from '../bridge';
 import { APP_SLUG, DATA_TENANT_ID } from '../config';
 import { PREVIEW } from '../preview';
 import surface from '../surface.json';
@@ -70,7 +70,7 @@ export async function coreDataRead(parameters = {}) {
     const rows = previewRows(sampleRows(p.domain), p);
     return { rows: rows.slice(p.offset, p.offset + p.limit), total: rows.length, hasMore: p.offset + p.limit < rows.length, meta: { count_mode: 'exact' } };
   }
-  const body = await post('/v3/core-data-read', { parameters: p });
+  const body = await post('/v3/core-data-read', { parameters: p }, { signal: timeLimit() });
   const rows = Array.isArray(body?.data) ? body.data : [];
   return { rows, total: body?.meta?.total_records ?? null, hasMore: body?.meta?.has_more ?? false, meta: body?.meta || {} };
 }
@@ -101,10 +101,14 @@ export async function wasSaved(domain, id, { system = 'core' } = {}) {
   } catch { return false; }
 }
 
+// A write with no answer in time may be done (D-390): the same form repeats it safely, a new one makes a second record.
+const MAYBE_SAVED = "Pivotly didn't answer in time, so this may already be done. Try again here, not in a new form.";
+
 /**
  * POST /v3/core-data-write. parameters: { domain!, operation!, system='core', latency='synchronous',
  * core_record_id?, source_record_ref?, version_token?, hard_delete?, tenant_id?, … }; data: object or,
- * for a bundle, an array of 1–1000 items. Never retried automatically.
+ * for a bundle, an array of 1–1000 items. Never retried automatically. With no answer after 30 s it returns code
+ * 'NO_ANSWER', status 0: it may still have been saved (D-390). A bundle has no limit, since a large one can take longer.
  * Returns { ok, status, data, meta, skipped, message, notWritten, error, code, body }. notWritten names the fields sent
  * but missing from the written ones the answer lists: the platform drops a field the user can't write without an
  * error (core-data.md §3.3, §10.1, D-325); always [] for a bundle or a queued write, whose answer lists none. An async latency answers 202 with
@@ -128,7 +132,7 @@ export async function coreDataWrite(parameters = {}, data = {}) {
   addTenant(p);
   if (isPreview()) return { ok: true, status: 200, data: { preview: true, wrote: data }, meta: {}, skipped: false, notWritten: [] };
   try {
-    const body = await post('/v3/core-data-write', { parameters: p, data: data?._expands ? [data] : (data ?? {}) });
+    const body = await post('/v3/core-data-write', { parameters: p, data: data?._expands ? [data] : (data ?? {}) }, { signal: Array.isArray(data) ? undefined : timeLimit() });
     const meta = body?.meta || {};
     const status = body?.status ?? 200;
     if (meta.skipped === true) {
@@ -140,6 +144,6 @@ export async function coreDataWrite(parameters = {}, data = {}) {
     const notWritten = written?.id ? Object.keys(data ?? {}).filter((name) => data[name] !== undefined && !(name in written)) : [];
     return { ok: true, skipped: false, status, data: written ?? null, meta, message: body?.message || null, notWritten };
   } catch (error) {
-    return { ok: false, skipped: false, status: error.status || 0, data: null, meta: error.body?.meta || {}, error: error.message, code: error.code, body: error.body };
+    return { ok: false, skipped: false, status: error.status || 0, data: null, meta: error.body?.meta || {}, error: error.code === 'NO_ANSWER' ? MAYBE_SAVED : error.message, code: error.code, body: error.body };
   }
 }

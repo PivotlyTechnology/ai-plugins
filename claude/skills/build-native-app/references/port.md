@@ -146,7 +146,7 @@ After the approval (F43 point 7):
    - **Adapt the source to the scaffold's version:** the scaffold's `dependencies`, `devDependencies`, `engines` and `package-lock.json` win too;
    - **Move to the source's version:** the source's versions of the libraries that differ stay, with its `package-lock.json` (a source without one runs `npm install` once and keeps the lockfile it writes);
    - the source's other dependencies are kept either way; name every difference, and ask before changing or dropping any entry of the source's.
-6. Only then `npm install` in `<app folder>`, never before the merge (F13, F21). The answer settles the port only: a later refresh asks F19's package-set `decision` with that answer shown as context (see "The library-version decision later" below).
+6. Only then `npm install` in `<app folder>`, never before the merge (F13, F21); then settle the known issues in its packages (`frontend.md`, "Known issues in packages", F15, D-394). The answer settles the port only: a later refresh asks F19's package-set `decision` with that answer shown as context (see "The library-version decision later" below).
 
 ## `src/pivotly/ported.json`
 

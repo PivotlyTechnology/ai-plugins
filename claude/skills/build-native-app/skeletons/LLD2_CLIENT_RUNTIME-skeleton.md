@@ -85,7 +85,7 @@ on report runs, their status reads and PDF downloads, and on a `withTenant` perm
 (`<app_slug>-<name>`), internal or plain, what it holds (never a secret; for a report, script or workflow a page runs as a
 service account, that account's id, D-248, D-348) and the page that reads it. Each
 environment's administrator sets it there under the same slug (Still to do, sections 5 and 9 of the administrator
-file); the app's services role carries `variable.view` (D-303). A secret the app needs is listed with the script that uses it (LLD-1 §5),
+file); the app's services role carries `variable.view` (D-303). A secret the app needs is listed with the script or workflow that uses it (LLD-1 §5, §6.1),
 never here.
 
 ## 7. State & rendering rules
@@ -107,7 +107,8 @@ table), and note that `npm run verify` renders the app headless to prove it moun
 The package set the app builds with: the scaffold's `package-lock.json` (React, Mantine and Vite majors) or,
 for an app kept on its earlier set at an amend, its own; each dependency the app adds, with why; at each amend
 whose refresh found the scaffold's dependencies different, the choice ("move to the new package set" or "keep
-this app's versions") and its date; each "update packages" amend; each accepted audit advisory (GHSA id,
+this app's versions") and its date; each "update packages" amend; each package updated for a known issue
+(from, to, and the patch's age when under 7 days, D-395); each accepted audit advisory (GHSA id,
 package, why, date), the same as `src/pivotly/audit-accepted.json`; and the Node version the app was built on.
 
 ## 9. Offline
@@ -119,6 +120,6 @@ sign-in expires ("Not signed in"). For offline reading or edits, also: the answe
 use this app in the same browser?" and the risk it leaves; each `appDbName` database and what it keeps (its
 sources, its owner from `/v3/me`, its saved time; deleted when another user opens the app online); for edits,
 the domains queued (each with `track_versions`, LLD-1), the `core_record_id` made for an insert, the
-`version_token` and `subversion` check and the conflict choices, the permission check before sending (LLD-4), and what is never
-queued. The app manifest's `offline` (LLD-4) follows the level: `true` for offline reading or offline edits, `false`
+`version_token` and `subversion` check and the conflict choices, the permission check before sending (LLD-4), where the user
+sees a refused edit and its Edit, Retry and Discard (F44 point 5), and what is never queued. The app manifest's `offline` (LLD-4) follows the level: `true` for offline reading or offline edits, `false`
 for online-only (D-95).

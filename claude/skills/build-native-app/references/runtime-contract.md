@@ -81,9 +81,12 @@ There is no `signed-out` status. `offlinePageStatus()` reads the Portal's offlin
 | `signed-out` | no token, or the refresh brought none |
 | `not-in-iam` | 401 `USER_NOT_IN_IAM` |
 | `unauthorized` | a 401 again after the retry |
+| `no-answer` | no answer within 30 s to a record read or save, a permission check or `/v3/me`: `code` `NO_ANSWER`, `status` 0, and a save may still have been done (D-390) |
 | `preview` | `request` or `fetchRaw` called in preview mode; the helpers answer with sample data instead |
 | `not-recorded` | from `reports.js`: a run answered with an `executionId` of `""`, so it cannot be polled |
 | `no-file` | from `reports.js`: a finished run with no `downloadUrl` |
+
+The 30 s (`timeLimit()` in `bridge.js`) is this app's own limit (P5, D-390). `coreDataWrite` returns such a save as `{ ok: false, … }` with its own text, that it may already be done. After a save it says only that the outcome is unknown, never that nothing was saved, so a failed create is checked with `wasSaved` as after any lost answer (F20, D-327). Runs, reports, uploads, downloads and a bundle sent as an array have no such limit, since they can take longer.
 
 ## Request rules
 
@@ -176,5 +179,5 @@ A live app whose runtime config was not injected (no lowercase `</head>`, or the
 - [ ] App code (`src/` outside `src/pivotly/`) that writes a record shows a refused write through `writeErrorText` or `isForbidden` imported from `src/pivotly/access.js`, and the forms of each page `GenericPage` renders are wired in its `pageFields.json` entry as `surface.json` declares them, checked both ways (F20, D-100).
 - [ ] `package-lock.json` present and in step with `package.json` (D-103).
 - [ ] No `html-sink`, `code-eval`, `url-scheme` or `remote-code` finding in `src/`, never waived, and no remote `import()` in the bundle (D-103).
-- [ ] Then the dependency audit: no unaccepted high or critical advisory in a package that ships; a skipped audit is not a pass (D-103).
+- [ ] Then the dependency audit: no known issue in any package that the user has not accepted; a skipped audit is not a pass (D-103, D-394).
 - [ ] Then the render walk: required with `VERIFY_REQUIRE_BROWSER=1`; skipped without a browser, which is not a pass (F15).

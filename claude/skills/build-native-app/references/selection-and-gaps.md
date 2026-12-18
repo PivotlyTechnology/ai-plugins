@@ -208,7 +208,7 @@ Each is recorded in LLD-1 §5 with the script (in index.html mode, on the script
 | Secret | its name and why, never its value; it must be allowed for the script (an approved allowed-secret entry, consumer type `script`, consumer slug the script's slug), else the script fails with `LookupError` "Secret '<k>' not found or API error occurred", its real cause only in the stderr line `Secret API HTTP error for '<k>': …` (`python-sdk.md` §4.2, F7, D-107), and the same when the account the run acts as lacks `secret.view` |
 | Connection | read through `manage-connection` (exists, active, its connector: no `connectorName` in its `cfg_data` means nobody finished connecting it); one that is missing, inactive or not finished is a `decision` at the design gate (F7, D-360), as the next paragraph says |
 
-**What a workflow's steps read (F7).** A step reads a setting as `${env:<name>}` and a secret as `${secret:<slug>}` (`workflow.md` §6.7.2). Each is found in the steps read through `manage-workflow`, or as designed, and recorded the same way, in LLD-1 §6.1 (in index.html mode, on the workflow's line in the intake record), with two differences: the secret is allowed for the workflow (consumer type `workflow`, consumer slug the workflow's slug, `variables-secrets.md` §6.5, D-387), and the setting has scope `global`, the only scope a workflow reads (`variables-secrets.md` §10.2, D-388), which a script that shares it reads too. A script item a step runs keeps the script's rules.
+**What a workflow's steps and triggers read (F7).** A step reads a setting as `${env:<name>}` and a secret as `${secret:<slug>}` (`workflow.md` §6.7.2). Each is found in the steps read through `manage-workflow`, or as designed, and recorded the same way, in LLD-1 §6.1 (in index.html mode, on the workflow's line in the intake record), with two differences: the secret is allowed for the workflow (consumer type `workflow`, consumer slug the workflow's slug, `variables-secrets.md` §6.5, D-387), and the setting has scope `global`, the only scope a workflow reads (`variables-secrets.md` §10.2, D-388), which a script that shares it reads too. Its triggers are read as well: a webhook trigger's `verifier.secret_slug` names a secret (`workflow.md` §6.5.2), and a RabbitMQ or Redis trigger can use one; each is recorded and allowed for the workflow in the same way (`variables-secrets.md` §6.5, D-397). A script item a step runs keeps the script's rules.
 
 **A connection's state (D-360, D-369).** The tool never shows whether credentials are stored, so with a `connectorName` the user confirms in the Portal that it is connected, or the script's first run proves it: a connection nobody finished connecting in the Portal answers the script 404 (`python-sdk.md` §4.4). Missing can also mean that the user may not see it: such a connection answers as if it didn't exist, or 403 `ACCESS_DENIED` when it is restricted (`connection.md` §3.3), so the question says both. Inactive (`enabled: false`) is also what a connection deleted through its connector, or disconnected by the person who signed in, shows (`connection.md` §6.4).
 
@@ -383,7 +383,10 @@ says, in dependency order (D-13):
    `manage-prompt` (a slug found, disabled or not, is taken, as P16 checks app and page slugs); it is created in
    the save pass and the plan marks it "live at create". A workflow is created or updated in the save pass and
    published in the publish pass; its publish makes a new version live and starts any schedule or webhook
-   trigger it declares, which its card says in plain words, as for an event rule. A schedule trigger carries the
+   trigger it declares, which its card says in plain words, as for an event rule.
+   When its steps or triggers are written or changed in Phase 0, they are read again as "Settings, secrets and
+   connections" above says and LLD-1 §6.1 updated; a setting, secret or connection found then is shown before that
+   workflow's save, as step 4a does for a script (D-397). A schedule trigger carries the
    service account LLD-1 §6.1 names as its `config.run_as_id` (a fired run takes the schedule's Run As account,
    else the publication's default, `workflow.md` §6.5.3; F40). While that account or its id is missing, the
    workflow is saved but not published, since its publish would start the schedule without the account: it waits
@@ -453,7 +456,8 @@ without it (`FK_TENANT_REQUIRED`, `core-data.md` §10.1) (F7).
 - **A dynamic picklist** whose `domain_query` source is a multi-tenant domain is flagged as a `decision` too: its
   resolve gets no tenant, since the app sends no `X-Tenant-Id` on a resolve (`picklist.md` §3.1, §10.1 pass the header to the resolve only when it is sent, D-107), and the docs don't say what it then lists (F7).
 - A write's `_expands` children and bundle items inherit the request's `parameters`, `tenant_id` included
-  (`core-data.md` §6.3.1, §6.3.2), so they need no flag when the request's own domain is in `multi_tenant_domains` (F7).
+  (`core-data.md` §6.3.1, §6.3.2), so they need no flag when the request's own domain is in `multi_tenant_domains` (F7);
+  their reference-key defaults are checked all the same (`design-gate.md`, "Reference-key defaults", D-396).
 - **A child, bundle item or expand of a multi-tenant domain under any other domain:** the helpers send no tenant
   there, so flag as a `decision` a write whose `_expands` child or bundle item is of a multi-tenant domain (refused
   with `BUNDLE_FAILED` or `COMPOUND_FAILED`, `core-data.md` §6.2, §10.1) and a read whose `expands` names one (it
@@ -465,7 +469,8 @@ without it (`FK_TENANT_REQUIRED`, `core-data.md` §10.1) (F7).
 - **A data view over a multi-tenant domain:** in any app, each data view the app runs, or a `data_view` picklist
   reads, whose source domains (its definition, read through `manage-data-view`) include a multi-tenant one is
   flagged for that view's design-gate `decision`: its run carries no tenant (§10.25, P3), so every app user sees
-  every tenant's rows and a row rule on the user's tenant shows none (`design-gate.md`, "Who uses the app: roles
+  every tenant's rows and a row rule on the user's tenant shows none (on a function-backed view no row rule
+  applies, D-398) (`design-gate.md`, "Who uses the app: roles
   and data access", F40, D-246).
 - **Index.html mode:** only a check on what the file sends, never a tenant to bake (see "Index.html mode: remediation and mismatch checks" above) (F7, F21).
 
