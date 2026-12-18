@@ -1,5 +1,5 @@
-// Members of the user group that holds one of this app's roles (roles-permissions reference §10.36 user groups,
-// §10.43 a user group's members; D-241). Used only when the design gate chose reading them in the app: its services
+// Members of the user group that holds one of this app's roles (user-groups reference §10.1 user groups,
+// §10.13 a user group's members; D-241). Used only when the design gate chose reading them in the app: its services
 // role (F40, D-303) then holds group.list and user_group.list, which let every holder list every user group and its members, emails
 // included, inside or outside the app (recorded in the Technical Design's Exceptions). Every code a page lists is
 // declared in surface.json as a page read { "kind": "user_group", "code" } (verify). Only memberships valid now are
@@ -13,7 +13,7 @@ const PAGE_SIZE = 100;
 // shortcut: stops at 2,000 memberships; a larger user group needs a design change.
 const MAX_PAGES = 20;
 
-/** The id of the user group with that code (§10.36 lists only live ones); none, or more than one, is an error. */
+/** The id of the user group with that code (user-groups reference §10.1 lists only live ones); none, or more than one, is an error. */
 async function userGroupId(code) {
   const body = await get('/v3/iam/groups', {
     pageSize: 100,
@@ -28,7 +28,7 @@ async function userGroupId(code) {
   return rows[0].id;
 }
 
-/** Valid now: validFrom ≤ now < validTo, an empty value no limit (§10.43 lists expired memberships too). */
+/** Valid now: validFrom ≤ now < validTo, an empty value no limit (user-groups reference §10.13 lists expired memberships too). */
 function validNow(r, now) {
   return (!r.validFrom || Date.parse(r.validFrom) <= now) && (!r.validTo || now < Date.parse(r.validTo));
 }

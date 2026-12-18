@@ -86,15 +86,15 @@ Per domain a subsection (a prose summary does NOT satisfy this section):
 ## 3. Picklists
 Document every picklist in a **source-aware table** (mandatory). A `values` list is shown **only** for
 `source.type: static`; **every dynamic type is documented by its source binding — never a value list.**
-Authoritative `source` fields (`picklist.md` §6.3–§6.5):
+Authoritative `source` fields (`picklist.md` §6.3–§6.6):
 
 | source.type | What LLD-1 must show |
 |---|---|
 | `static` | inline `values[]` — each `{ value, label, description }` |
-| `domain_query` | `domain` (slug) · `value_attribute` (default `id`; usually `core_record_id`) · `label_attribute` · `description_attribute?` · `filter?` (column→value) · top-level `filter_criteria?` (`picklist.md` §6.5) |
-| `data_view` | `view_slug` · value/label(/description) attribute mappings · top-level `parameters[]` (`p_*` name·type, `picklist.md` §6.4) |
+| `domain_query` | `domain` (slug) · `value_attribute` (default `id`; usually `core_record_id`) · `label_attribute` · `description_attribute?` · `filter?` (column→value) · top-level `filter_criteria?` (`picklist.md` §6.6) |
+| `data_view` | `view_slug` · value/label(/description) attribute mappings · top-level `parameters[]` (`p_*` name·type, `picklist.md` §6.5) |
 | `workflow` / `script` | `slug` (the producing workflow/script; a script is in §5, a workflow in §6.1) |
-| any dynamic | a search matches the label and description columns (`picklist.md` §10.1); `workflow` / `script` sources ignore `parameters` (§6.4) |
+| any dynamic | a search matches the label and description columns (`picklist.md` §10.1); `workflow` / `script` sources ignore `parameters` (§6.5) |
 
 Recommended §3 table (works for both static and dynamic):
 

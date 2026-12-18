@@ -164,7 +164,7 @@ acceptance run; the others are yours to give and check, and the app is complete 
 
 <only when an automatic reaction runs as an account:> **Publishing the reaction.** <the person who publishes it> needs
 `event_rule` / `view`, `publish` and `assign_run_as` through a `platform` role (assigned with no app and no tenant), never through one of <App>'s roles
-(`roles-permissions.md` §3.5): without `assign_run_as` the publish is refused (`EVENT_RUN_AS_NOT_AUTHORIZED`). Anyone else who publishes it needs them too. Pivotly doesn't
+(`roles-permissions.md` §6.6): without `assign_run_as` the publish is refused (`EVENT_RUN_AS_NOT_AUTHORIZED`). Anyone else who publishes it needs them too. Pivotly doesn't
 check the account's own rights then: give it <its role> first, or the reaction fails when it fires.
 
 <the settings and secrets table, and the note on names>
