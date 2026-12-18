@@ -29,6 +29,7 @@ body:
         - "None / not sure"
         - "admin-data-access-control"
         - "admin-roles-permissions"
+        - "admin-user-groups"
         - "admin-variables-secrets"
         - "build-native-app"
         - "build-process-engine"

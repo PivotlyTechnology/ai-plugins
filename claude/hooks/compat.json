@@ -1,5 +1,5 @@
 {
-  "plugin_version": "0.1.103",
+  "plugin_version": "0.1.104",
   "plugin_id": "pivotly@pivotly",
   "allowed_urls": [
     "https://dev.mcp.pivotly.com/mcp",
@@ -9,6 +9,7 @@
   "pivotly_tools": [
     "admin_data-access-control",
     "admin_roles-permissions",
+    "admin_user-groups",
     "config-item_action",
     "config-item_app",
     "config-item_app-page",

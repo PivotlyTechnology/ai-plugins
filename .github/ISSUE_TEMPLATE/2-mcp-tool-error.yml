@@ -37,6 +37,7 @@ body:
         - "Not sure"
         - "admin_data-access-control"
         - "admin_roles-permissions"
+        - "admin_user-groups"
         - "config-item_action"
         - "config-item_app"
         - "config-item_app-page"
