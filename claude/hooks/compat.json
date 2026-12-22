@@ -1,10 +1,17 @@
 {
-  "plugin_version": "0.1.107",
+  "plugin_version": "0.1.108",
   "plugin_id": "pivotly@pivotly",
   "allowed_urls": [
-    "https://dev.mcp.pivotly.com/mcp",
     "https://app-jfbrennan-dev-mcp-server-cus-001.azurewebsites.net/mcp",
-    "https://app-ocp-dev-mcp-server-cus-001.azurewebsites.net/mcp"
+    "https://app-jfbrennan-sbx-mcp-server-cus-001.azurewebsites.net/mcp",
+    "https://app-jfbrennan-tst-mcp-server-cus-001.azurewebsites.net/mcp",
+    "https://app-jfbrennan-prd-mcp-server-cus-001.azurewebsites.net/mcp",
+    "https://app-firstcall-dev-mcp-server-cus-001.azurewebsites.net/mcp",
+    "https://app-ocp-dev-mcp-server-cus-001.azurewebsites.net/mcp",
+    "https://app-ocp-prd-mcp-server-cus-001.azurewebsites.net/mcp",
+    "https://app-lgl-dev-mcp-server-cus-001.azurewebsites.net/mcp",
+    "https://app-lgl-prd-mcp-server-cus-001.azurewebsites.net/mcp",
+    "https://dev.mcp.pivotly.com/mcp"
   ],
   "pivotly_tools": [
     "admin_data-access-control",
