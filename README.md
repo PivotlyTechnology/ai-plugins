@@ -1,6 +1,6 @@
 # Pivotly
 
-**Version** `0.1.111` · **Commit** `c7e82ad` · **Build** `0db06ea8689f`
+**Version** `0.1.112` · **Commit** `41b46a2` · **Build** `07825d950df8`
 
 Build and manage your Pivotly workspace by chatting with your AI assistant. Ask in plain
 language and it creates domains, forms, apps, scripts and reports, and reads or writes
@@ -42,8 +42,8 @@ skills; the tools come from your organization's Pivotly connector (see **Connect
 <details>
 <summary><b>Plugin file (no marketplace)</b></summary>
 
-1. Download [`pivotly.plugin`](https://github.com/PivotlyTechnology/ai-plugins/releases/download/plugin--v0.1.111/pivotly.plugin)
-   from the plugin--v0.1.111 release.
+1. Download [`pivotly.plugin`](https://github.com/PivotlyTechnology/ai-plugins/releases/download/plugin--v0.1.112/pivotly.plugin)
+   from the plugin--v0.1.112 release.
    Use this file, not **Source code (zip)**: that one wraps the
    plugin in an extra folder and Claude cannot install it.
 2. Open **Settings** and choose **Plugins** under **Customize**.
@@ -155,4 +155,4 @@ In Claude Code, run this, then restart:
 
 ---
 
-@pivotly/plugin 0.1.111
+@pivotly/plugin 0.1.112
