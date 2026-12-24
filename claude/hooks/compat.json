@@ -1,5 +1,5 @@
 {
-  "plugin_version": "0.1.110",
+  "plugin_version": "0.1.111",
   "plugin_id": "pivotly@pivotly",
   "allowed_urls": [
     "https://app-jfbrennan-dev-mcp-server-cus-001.azurewebsites.net/mcp",
