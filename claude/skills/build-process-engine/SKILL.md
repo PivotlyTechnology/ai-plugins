@@ -62,7 +62,7 @@ Details, card contents and stop rules: `references/build-order.md`.
    | The items they name | `config-item_action` `get_by_slug`, `config-item_picklist` `get_by_slug`, `config-item_data-extension` `get_by_slug`, `config-item_template` `get_by_slug` |
    | The forms, and whether each is published | `config-item_form` `get_by_slug`, `config-item_form` `get_publication` |
 
-2. **Ask once (F2)**, as constrained choices where possible, only what the spec leaves open: the domain; the stages, their order and which are terminal; each stage's buttons and where they lead; who may run each button; what blocks and what only warns; fields required, read-only or bound to a list per stage; forms and when each is used; data extensions, templates and related records.
+2. **Ask once (F2)**, as constrained choices where possible, only what the spec leaves open: the domain; the stages, their order and which are terminal; each stage's buttons and where they lead; who may run each button; what blocks and what only warns; fields required, read-only or bound to a list per stage; forms and when each is used; data extensions, templates and related records. A limit on a value ("over 10,000 needs a manager") also needs the stage from which that value is locked (P15).
 3. **Write the plan (F3)** from `references/plan-template.md` as `<domain_slug>-process-plan.md` and deliver the file. It is the single source of truth: read it at every step, update its status after each call, and deliver it again after each phase and at the end. Mark every item `new`, `reuse` or `change`, a change as **before → after** for each value. Never recreate an existing item under a new slug unless asked (F2). What neither this skill nor the owning skill settles goes under "Open points" and is asked, never guessed (P10).
 4. **STOP: the user approves the plan.** No write yet.
 5. **Ask the save mode (F7):** "Save all (one confirmation)" or "One at a time". Nothing preselected, nothing else in the question.
@@ -252,6 +252,7 @@ The plan says **what** to configure; the owning skill turns it into the payload.
 | "try the approve action on this record without saving" | Dry run, here |
 | "why didn't my rule fire on this record" | The checklist in `references/check.md` |
 | "what does a new order look like" | `resolve_new`, with the first stage in `caller_state` |
+| "repairs over 10,000 need a manager" | The precondition **and** the lock after submit (P15) |
 | "which change needs which publish" | P8 |
 | "add one action to the request process" | `manage-action`, not this skill |
 | "approve SR-001 for real" | Find the record, then a real run through `manage-action` |
@@ -267,6 +268,7 @@ The plan says **what** to configure; the owning skill turns it into the payload.
 - **`eligible: true` is not a promise**, and neither is a passing dry run or `valid: true`: write-time rules, data access and `version_token` are tested only by a real write (§6.9, §6.13, §10.2).
 - **`version_token` (P6).** On a domain with first-write-wins attributes every real action run needs the current one, even when none of them changes (§10.2). `manage-action` sends it.
 - **A real run returns no outcome** (P7). Resolve the record again and compare the stage: attributes the user may not write are left out without an error, the stage included (§6.14).
+- **A limit needs its field locked after submit (P15).** The button's precondition reads the values sent with the run, so a lower amount passes it, passes a write-time limit rule too, and is saved. Plan every limit as the rows in `references/build-order.md` section 6, and never report it as enforced before the lock's rule set is published.
 - **Field state:** a property no rule sets is `false`, so a rule with only `required` also hides and locks the field (§6.8).
 
 ## Plain words for the user (P13)

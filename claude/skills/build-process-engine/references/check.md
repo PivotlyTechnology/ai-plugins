@@ -83,6 +83,8 @@ No `meta.reason`: read `message` (no published process, or record not found).
 
 **What a passing dry run doesn't prove (§10.2).** Not tested: the validity check, the write itself (`version_token`, data access, write-time rules, constraints), and the cleanup when the stage goes back. Not reported: related records that would be created, and tasks. What finally runs an action's tasks isn't documented: they can stay pending, so test one before relying on it (§14.3).
 
+**A limit on a value (P15).** A dry run with a lower amount passes even when the lock works, because the lock is a write-time rule. Never report it as a bypass or as proof. The proof is a real run through `manage-action`, on its own card and on a test record over the limit, with a lower amount sent: it must be refused with `persist_failed` and the lock's message, and the record must keep its stage and amount. Say on the card that the button goes through if the lock is missing.
+
 ## 6. Validate
 
 - Current stage → would a button be refused now? Target stage → what will be missing after the move? No `stage` → every stage in turn, which doesn't say whether the record is fine now (§10.4).

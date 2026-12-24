@@ -84,6 +84,7 @@ A process publish that is refused answers HTTP 200 with `data.failed: true` (§6
 | 5 | Every stage-specific rule set's `stage_attribute` equals the `attribute` (the column) of a stage attribute the process declares (§6.7) | The saved rule sets and process. A mismatch gives no error at run time: the rule set is left out of every write |
 | 6 | Every rule set of the domain is published | The evidence below |
 | 7 | No other process holds the domain: the publish is refused when another process is published for it (§6.3) | The domain's process, read during intake |
+| 8 | Every limit on a value has its lock, and its button saves the values sent with it (P15, section 6) | The saved rule sets and actions |
 
 Show every failing point, and publish only after the user's choice.
 
@@ -123,3 +124,19 @@ No evidence → ask the user. A rule-set read also returns `published_area`, `nu
   - the tests only other users can do, in plain words (P12, `check.md` section 8).
 - **"Open points"** holds only gaps that neither this skill nor the owning skill settles (P10). Ask about them; never invent a value or a shape. A check you can't make yourself is a Portal test, not an open point.
 - **The plan is written for the user** (P13): in "Check call", say what is tried ("tried Submit without saving"), not a tool or operation name.
+
+## 6. Limits on a value (P15)
+
+"Over 10,000 needs a manager", "can't approve above the budget". A button's precondition reads the record with the caller's unsaved values laid over it, so a caller can send a lower amount: it passes the precondition, passes a write-time limit rule (which reads the record as it will be saved), and is stored. Plan these rows together:
+
+| Plan row | What | Owning skill |
+| --- | --- | --- |
+| Action | The limit as a `block` precondition, the claim for whoever may go over it, and `persist_record` `true` (the default): with `false` the changed value is never written, so the lock never sees it | `manage-action` |
+| Rule set: **the lock** | A write-time rule (`outputs`) for updates, on all transactions, that refuses any change to every field the limit reads. It applies when the stage **before** the write (operand `transition`, attribute `old_value`) isn't one where the field may be edited, **or** the stage **after** it is neither one of those nor one that Submit leads to. `manage-action`, "Lock rule for a limit", has the full rule | `manage-rule-set` |
+| Rule set: the limit | The same limit as a write-time rule on the stage change, only when nobody may pass it at that change: it can't tell a manager from anyone else. It also stops a direct record write that sets the stage | `manage-rule-set` |
+
+- With a manager's button and so no write-time limit rule, tell the user what stays open and note it in the plan: anyone who may edit the domain's records can still set the stage with a direct record write, without the button or its claim. Only fewer write grants on the domain close that (`admin-data-access-control`).
+- Locking the field on screen only (topic `field_rules`), or with `warn` or `report`, doesn't stop the write.
+- Tell the user what it costs: to correct the value after submit, the record is sent back first. No derived write may change a locked field.
+- The user doesn't want the lock: say plainly that the limit can be bypassed, and note it in the plan.
+- An existing limit without a lock is a `change` row, not `reuse`.

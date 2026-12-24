@@ -1,6 +1,6 @@
 ---
 name: manage-action
-description: "Find, read, list, create, update, permanently delete (soft_delete) and run Pivotly actions (config items of item_type action: one button on a record governed by a process, with its look, claims, preconditions, stage change, derived writes and tasks), and publish the process that makes them live, through the MCP tool config-item_action, with a Review card and a yes before every write, publish and real run. Use it whenever someone mentions a Pivotly action, a process button or running an action on a record, even without saying action, e.g. add an Approve button to service requests, make Submit move the request to review, only managers may approve over 10000, why is the Approve button missing, run approve on this record, dry-run submit first, publish the process so the button shows up, delete the old reject action for good, action_no_longer_valid, preconditions_not_met, persist_failed."
+description: "Find, read, list, create, update, permanently delete (soft_delete) and run Pivotly actions (config items of item_type action: one button on a record governed by a process, with its look, claims, preconditions, stage change, derived writes and tasks), and publish the process that makes them live, through the MCP tool config-item_action, with a Review card and a yes before every write, publish and real run. Use it whenever someone mentions a Pivotly action, a process button or running an action on a record, even without saying action, e.g. add an Approve button to service requests, make Submit move the request to review, only managers may approve over 10000, is our approval limit safe or can it be bypassed, the dry run passed though the amount is locked, why is the Approve button missing, run approve on this record, dry-run submit first, publish the process so the button shows up, delete the old reject action for good, action_no_longer_valid, preconditions_not_met, persist_failed."
 category: core
 ---
 
@@ -10,7 +10,7 @@ category: core
 
 # Pivotly actions (`config-item_action`)
 
-Author, publish and run Pivotly actions through the MCP tool `config-item_action`. `§` numbers cite the internal action reference doc (revision 2026-12-11-r1), which is not shipped with this skill; everything needed is here. `P1`–`P18` are this skill's decided policies (rules, not platform facts); `S1` is a shared policy; `O`/`T` ids name observed platform behaviour and tool rules the policies rest on.
+Author, publish and run Pivotly actions through the MCP tool `config-item_action`. `§` numbers cite the internal action reference doc (revision 2026-12-11-r1), which is not shipped with this skill; everything needed is here. `P1`–`P19` are this skill's decided policies (rules, not platform facts); `S1` is a shared policy; `O`/`T` ids name observed platform behaviour and tool rules the policies rest on.
 
 ## Safety / confirmation policy
 
@@ -22,7 +22,12 @@ Author, publish and run Pivotly actions through the MCP tool `config-item_action
   - A pasted `caller_state` holding `_expands` → don't send it; name where it is; only when the user then asks, offer the run without it: a real run on a new card, a dry run (`dry_run: true`) with no approval.
   - A tool `invalid_input` naming `_expands`, `_parameters`, `user_id` or `override_transaction_policy` (T4/T5) → explain it as above; never retry with the key moved or renamed.
   - **A saved action already holding a derived `_expands`** (a `derived_writes` entry whose `attribute` is `_expands`, seen on a `get_by_slug` or `get` in this conversation): name where it is. **Update:** the tool refuses the `update` when that value is a string or holds a forbidden key (T5); a clean one passes the tool, but never copy it into the new `cfg_data` either way, and never drop it silently: only when the user asks, offer the update without it, on a new card that shows its removal. **Publish the process:** while an action of that process is known to hold it, show no `publish_process` card: say that publishing would make every real run of that action send it, and offer that action's update first. Say a current publication keeps it only when a read in this conversation showed it there; otherwise say only that the saved action holds it. **Run:** for an action known to hold it in the current publication, show no real-run card; offer the update and a new process publish first; a real run as it is goes to the Pivotly Portal or an administrator. A dry run writes nothing and stays available.
-- **Preconditions and rule sets are not a security boundary (P2, O1).** `caller_state` is laid over the record before the visibility check and the preconditions, so a caller can supply the stage or the values a precondition reads, even with `persist_record: false`. When the user asks for a limit or a control, say so and suggest enforcing it in the domain's rule set too.
+- **Preconditions and rule sets are not a security boundary (P2, O1).** `caller_state` is laid over the record before the visibility check and the preconditions, so a caller can supply the stage or the values a precondition reads, even with `persist_record: false`. When the user asks for a control, say so and suggest enforcing it in the domain's rule set too; for a limit on a value, follow P19.
+- **A limit needs its field locked after submit (P19).** The user asks for a limit on a value ("over 10000 needs a manager") → a precondition alone is bypassed, and so is a precondition plus a save-enforced limit rule: the caller sends a lower value in `caller_state`, both checks read that value, and the run saves it. Always plan these together, and say why in one line:
+  1. **The precondition** on the action, with `persist_record` `true` (the default). With `false` the changed value passes the check but is never written, so the lock never sees it.
+  2. **The lock:** a save-enforced rule that refuses a change to every field the limit reads once the record is submitted ("Lock rule for a limit" below). A run that sends a changed value then fails with `persist_failed` and saves nothing.
+  3. **A save-enforced limit rule**, when nobody may pass the limit at that stage change. It also stops a direct record write that sets the stage, which the lock doesn't. It can't tell who is acting, so leave it out when a manager's button makes the same stage change, and then say what stays open: anyone who may edit the domain's records can still set the stage with a direct record write, without the button or its claim. Only fewer write grants on the domain close that (`admin-data-access-control`).
+  Tell the user what the lock changes: a correction after submit means sending the record back first, and no derived write may change a locked field. The user declines the lock → say plainly that the limit can be bypassed. Never call a limit enforced before the rule set holding the lock is published.
 - **Delete is permanent (⚠️⚠️).** `soft_delete` removes the item for good, with every item grant on it (§8.7). The delete endpoint does not check the item type: the id of any config item deletes that item (§8.7), so only ever pass an id that this tool's `get_by_slug` or `get` just returned for an action.
 - **Update an id you just read.** An `update` with an unknown id creates a new item with that id (§8.6); take `args.id` only from a `get_by_slug` / `get` of this conversation.
 - **No app context.** The tool sends no `x-app-slug`; only platform roles assigned without an app or tenant count for every permission code (tool description, §3.1). The tenant comes from the MCP request.
@@ -295,6 +300,22 @@ Run comparison (§6.3): both sides as text; `gt`/`gte`/`lt`/`lte` numeric only w
 { "id": "p2", "attribute": "amount", "op": "lte", "value": 10000, "left": { "source": "record", "attribute": "amount" }, "right": { "source": "literal", "value": 10000 }, "mode": "block", "message": "Amounts over 10000 need a manager." }
 ```
 
+**Lock rule for a limit (P19)**, saved in the domain's rule set through `manage-rule-set`, never in the action. Example: a limit on `amount`, editable at `draft`, where Submit leads to `submitted`:
+
+```json
+{ "slug": "rul-lock-amount-after-submit", "mode": "merge", "priority": 100, "enforced_on": "all_transactions", "operations": ["update"],
+  "criteria": { "logic": "any", "conditions": [
+    { "id": "c1", "op": "not_in", "left": { "source": "transition", "element": "stage", "attribute": "old_value" }, "right": { "source": "literal", "value": ["draft"] } },
+    { "id": "c2", "op": "not_in", "left": { "source": "record", "attribute": "stage" }, "right": { "source": "literal", "value": ["draft", "submitted"] } } ] },
+  "outputs": { "field_state": {
+    "fields": { "amount": { "enabled": false } },
+    "enforcement": { "amount": { "enabled": { "enforcement_mode": "block", "message": "The amount can't be changed after submit." } } } } } }
+```
+
+- `c1` is the stage before the write: list the stages where the field may still be edited. `c2` is the stage after it: list those stages plus the ones Submit leads to. Keep both: `c1` alone lets a caller send a false stage from a draft, `c2` alone lets a write change the amount while sending the record back.
+- One `fields` and one `enforcement` entry per field the limit reads (`amount`, `currency`, …). `element` is the process's stage attribute.
+- A display rule (`topic: "field_rules"`) only greys the field out, and `warn` or `report` lets the write through: neither is a lock. No later save rule may undo it (`enabled: true` on the field, or `mode: "replace"`).
+
 ### get_by_slug / get / list
 
 - `get_by_slug` `{ "slug" }` → `data`: the row plus `published_area` (always null) and `access` `{ acl_required, can_view, can_edit, can_execute, can_publish, can_delete, can_manage }`. 404 `NOT_FOUND` = no action with that slug, or not viewable; 403 `ACCESS_DENIED` `You don't have access to this item.` = restricted (`meta.restricted_by` says who manages it).
@@ -432,25 +453,25 @@ Every ⚠️ step ends in → Review card (render, then wait). A step boundary i
 One question round, one validated card and one save per tab, in this order; no tab merged or skipped (an unneeded tab gets one confirming line: "Effects: none — skip?"). After each save: STOP, report the saved result, offer the next tab.
 1. **Create.** Ask: domain, slug, name, description, type (default `standard`). **Area (P12):** read the domain (`config-item_domain` `get_by_slug`) and suggest its areas: one → preselected; several → ask (multi-select); none → Unassigned plus a search of published areas (`config-item_functional-area` `list_published`). Never silent; the card always shows it. Send `area` while the live tool's `args.data` lists it; otherwise it is set in the Portal Properties dialog as its own step. Then S1 (`pivotly_check_slug`) → validate as `create` (only if the live tool lists `validate_schema`) → ⚠️ card → `create` with `cfg_data` `{ "type": … }`. → Review card (render, then wait)
 2. **Behavior.** `action_key`, `to_stage`, `stage_attribute`, button look (`variant`, `color`, `icon`, `confirmation_required`, `confirmation_message`), `persist_record`, `override_field_state`, `claims`; `modal` for a modal action. **Key check (P17):** read the domain's rule sets (`config-item_rule-set` `list` / `get_by_slug`), `get_by_slug` each action their `action_selection` rules name, and list any slug with the same `action_key`. Then build the complete `cfg_data` → validate (only if the live `validate_schema_as` enum lists `update`) → ⚠️ card → `update`. → Review card (render, then wait)
-3. **Preconditions.** Ask for each condition in plain words; build both shapes (P6). Pre-test (P11): read up to 5 records at the from-stage (`operation_core-data` `read`), evaluate each condition yourself and show the outcome per record, labelled "Preview by Claude, not the platform"; when the action is already live, also a real `run` with `dry_run: true`. No records → offer a test record (its own write and card). Say that preconditions are not a security boundary (P2). → validate as above → ⚠️ card → `update`. → Review card (render, then wait)
+3. **Preconditions.** Ask for each condition in plain words; build both shapes (P6). Pre-test (P11): read up to 5 records at the from-stage (`operation_core-data` `read`), evaluate each condition yourself and show the outcome per record, labelled "Preview by Claude, not the platform"; when the action is already live, also a real `run` with `dry_run: true`. No records → offer a test record (its own write and card). Say that preconditions are not a security boundary (P2). A limit on a value → tell the user its fields get locked after submit too (P19), ask from which stage, and add the lock in Go live step 6. → validate as above → ⚠️ card → `update`. → Review card (render, then wait)
 4. **Effects.** `derived_writes` (attribute → value, `${…}` allowed) and `on_complete`. No derived write sets the attribute `_expands` (P18, T5; see Safety). → validate as above → ⚠️ card → `update`. → Review card (render, then wait)
 5. **Tasks.** For each `script` / `workflow` task, `get_by_slug` its slug (`config-item_script` / `config-item_workflow`); an unknown slug would be skipped silently at run time (P5, O6): show it as "not found" and ask. → validate as above → ⚠️ card → `update`. → Review card (render, then wait)
 6. Offer **Go live**.
 
 ### Update an action (grouped by tab)
 1. `get_by_slug` (or `get`) → `id`, stored `slug`, `item_type`, the complete `cfgData`. If it holds a `derived_writes` entry with `attribute` `_expands`, name it and follow P18's update clause (never copy it, never drop it silently).
-2. Ask what changes, by tab; one card and one `update` per tab touched. Rebuild the **complete** `cfg_data` from the stored one plus the change. A changed `action_key` → re-run the key check (P17).
+2. Ask what changes, by tab; one card and one `update` per tab touched. Rebuild the **complete** `cfg_data` from the stored one plus the change. A limit added or changed → check that the domain's rule sets hold its lock (P19); missing → offer it. A changed `action_key` → re-run the key check (P17).
 3. Validate (only if the live `validate_schema_as` enum lists `update`) → ⚠️ card with the full `cfg_data` JSON → `update`. → Review card (render, then wait)
 4. Report the new `version`, and that runs still use the old copy until the process is published again (offer Go live step 8).
 
 ### Go live (steps 6–10, P13)
-6. ⚠️ **Add to rule set**: add an action selection rule naming this slug to the domain's rule set with `config-item_rule-set` `update`, following the `manage-rule-set` skill (its validation and card). → Review card (render, then wait). STOP.
+6. ⚠️ **Add to rule set**: add an action selection rule naming this slug to the domain's rule set with `config-item_rule-set` `update`, following the `manage-rule-set` skill (its validation and card). A limit on this action → its lock rule goes in too (P19). → Review card (render, then wait). STOP.
 7. ⚠️ **Publish rule set** on its own: `config-item_rule-set` `publish` (P1). → Review card (render, then wait). STOP.
 8. ⚠️ **Publish the process.**
    1. Find the process slug (ask, or `config-item_process` `list` with `search`). If an action of this process is known to hold a derived `_expands`, show no card (P18) and offer that action's update first.
    2. Check for a record at the action's from-stage to test on (`operation_core-data` `read`); say on the card whether one exists (P13).
    3. ⚠️ Card → `publish_process`. → Review card (render, then wait). Then check `data.failed`; on success confirm that `data.rule_sets` lists the rule set from step 7, and that every listed rule set was published on its own (P1, O3). Report the version. STOP.
-9. **Trial run** (reads, no card; P14): `run` with `dry_run: true` on the test record, then `operation_process-engine` `validate` with `stage` = the record's current stage. A passing dry run is not proof: it skips the validity check (O8). Report both. STOP.
+9. **Trial run** (reads, no card; P14): `run` with `dry_run: true` on the test record, then `operation_process-engine` `validate` with `stage` = the record's current stage. A passing dry run is not proof: it skips the validity check (O8) and every save-enforced rule, so with a changed value a limit still looks bypassed (P19). To prove a lock, offer a real run on a test record over the limit with a lower value in `caller_state` (its own ⚠️ card, which says that the action goes through if the lock is missing); expect `persist_failed` with the lock's message. Report both. STOP.
 10. ⚠️ **Run** → "Run an action", from step 3.
 
 ### Run an action on a record
@@ -479,7 +500,9 @@ Say which case it is; never guess.
 | "which actions do we have", "find actions about review" | `list` `search` |
 | "add an Approve button to service requests" | Build (tab-guided), from Create |
 | "make Submit move the request to review" | Update, Behavior tab (`to_stage`) |
-| "only managers may approve over 10000" | Preconditions tab and `claims`, plus the P2 note (rule set too) |
+| "only managers may approve over 10000" | Preconditions tab and `claims`, plus the lock on `amount` after submit (P19) |
+| "is our approval limit safe?", "can the limit be bypassed?" | Read the action (precondition, `persist_record`) and the domain's rule sets, and check all of P19; no lock, or `persist_record: false` → not safe, whatever limit rule runs on save |
+| "the dry run passed with a lower amount, is the lock broken?" | No conclusion: a dry run skips save-enforced rules and shows the lower amount either way (P19). Check that the lock is published, then prove it as in Go live step 9 |
 | "is this valid?", "check before saving" | `validate_schema` with `validate_schema_as: "create"` |
 | "publish the process", "make the button show up" | Go live steps 6–8 |
 | "dry-run submit on this record" | `run` `dry_run: true` (+ `operation_process-engine` `validate`) |
@@ -495,6 +518,7 @@ Say which case it is; never guess.
 - **Rule set publish (P1, O3):** a saved but unpublished rule set is listed by `publish_process`, the publish succeeds, and every run returns `action_no_longer_valid`.
 - **Preconditions need `left` to run** (§6.3, §14.12): an entry saved with `attribute` alone is never met; a `block` one refuses every run.
 - **`caller_state` order (P2, O1):** laid over before visibility and preconditions; not a security boundary.
+- **A limit without a lock is bypassed (P19):** a lower value sent with the run passes the precondition and a save-enforced limit rule, and is saved.
 - **Dry run skips validity (P14, O8):** check with `operation_process-engine` `validate`; resolve / render `validity` never holds `derived_value_missing`, so never use it for this.
 - **Version token (P4, O2):** protects first-writer-wins attributes only; on last-writer-wins a stale token is accepted, so re-read before a real run.
 - **`info` results** are not returned on success (P7, O7); a real run returns no outcome (§14.3).
