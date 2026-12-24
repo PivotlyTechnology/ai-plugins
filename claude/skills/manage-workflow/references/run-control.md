@@ -21,9 +21,9 @@ Use this when `test_step` is unavailable (503, 504, or no answer within 30 s), w
 
 1. **Read** the workflow (`get_by_slug`) and pick the step under test, noting whether it is nested (inside a loop or branch).
 2. **Find what it reads.** List every `${<id>…}` reference in the step's `config`. Each `<id>` is an upstream step to mock.
-3. **Ask for the samples:** a realistic output for each upstream id, from the user or from a past run's `get_run` output.
+3. **Ask for the samples:** a realistic output for each upstream id, from the user or from a past run: one `get_run` whose `include_outputs` lists those ids (outputs are left out otherwise; a long one comes back shortened to its first whole items, which is enough for a sample).
 4. **build-workflow writes the sandbox** (its K77, since 2026-12-02): a separate workflow `<slug>-steptest` (one per workflow; an `update` when it exists), each upstream step mocked under the same id from the samples, then the step under test, with the same `defaults` and connections as the original. Hand it the step, the ids it reads and the samples. This skill's cards then save it: create (or update) → publish → run, each confirmed, saying the step really executes.
-5. **Read the result** with `get_run`: the step's `result_data.output` is what the real step returns; on failure, `result_meta_data.error_message`. Explain it, propose the fix in the real workflow, and offer to rerun the sandbox after the change.
+5. **Read the result** with `get_run` and `include_outputs` naming the step under test: the step's `result_data.output` is what the real step returns (`result_data_truncated` means it was shortened); on failure, `result_meta_data.error_message`. Explain it, propose the fix in the real workflow, and offer to rerun the sandbox after the change.
 6. **Clean up** anything the step wrote (sample records), with the user's OK. **Keep the sandbox workflow** for the next test: never delete it as cleanup. A delete is permanent (the workflow and its publication go, and its slug can never be used again), so it happens only when the user asks for it, after the double confirmation in SKILL.md. Its only trigger is manual, so it never runs by itself.
 
 Verified: a sandbox with a mocked list upstream ran the real `foreach` → `pivotly_data` `upsert` and returned the saved record.
