@@ -10,7 +10,7 @@ category: core
 
 # Pivotly actions (`config-item_action`)
 
-Author, publish and run Pivotly actions through the MCP tool `config-item_action`. `§` numbers cite the internal action reference doc (revision 2026-12-11-r1), which is not shipped with this skill; everything needed is here. `P1`–`P19` are this skill's decided policies (rules, not platform facts); `S1` is a shared policy; `O`/`T` ids name observed platform behaviour and tool rules the policies rest on.
+Author, publish and run Pivotly actions through the MCP tool `config-item_action`. `§` numbers cite the internal action reference doc (revision 2026-12-11-r1), which is not shipped with this skill; everything needed is here. `P1`–`P20` are this skill's decided policies (rules, not platform facts); `S1` is a shared policy; `O`/`T` ids name observed platform behaviour and tool rules the policies rest on.
 
 ## Safety / confirmation policy
 
@@ -56,13 +56,13 @@ Every ⚠️ step shows this card and waits for the reply. Never call the tool b
 | 5 Tasks | `update` | `ti-click` · Save tasks ↗ | One row per task (type, slug, found or not, P5) |
 | 6 Add to rule set | `config-item_rule-set` `update` | `ti-list-check` · as the `manage-rule-set` skill says | The rule naming this action |
 | 7 Publish rule set | `config-item_rule-set` `publish` | `ti-list-check` · as `manage-rule-set` says | Rule set, domain |
-| 8 Publish process | `publish_process` | `ti-rocket` · Publish process ↗ | Process, domain, actions its rule sets name, from-stage test record found or not |
+| 8 Publish process | `publish_process` | `ti-rocket` · Publish process ↗ | Process, domain, actions its rule sets name, from-stage test record found or not, live actions this publish drops (P20) |
 | 9 Trial run | `run` with `dry_run: true` | no card (a read) | — |
 | 10 Run | `run` | `ti-player-play` · Run action ↗ | Record, action, stage now → after, each `caller_state` value, validate result (P14) |
 | — Delete | `soft_delete` | `ti-trash` · Delete permanently ↗ | Slug, name, id; warning line |
 | — Store derived values | `operation_process-engine` `save` | `ti-table` · Save record ↗ | Record, values to store |
 
-Warning lines (one line, `--text-warning`): Delete → "Permanent: the item and its grants are removed; the live process keeps its copy until the next publish, which then fails while a rule still names it." Publish process → "Replaces the domain's published process; if publish-time validation fails, the domain is left with none until a publish succeeds." Run → "Writes the record now; tasks are queued; cannot be undone by this tool." Run, P3: when `caller_state` sets the stage attribute or a field a precondition reads, add "Unsaved values decide whether this action is offered and whether its checks pass."
+Warning lines (one line, `--text-warning`): Delete → "Permanent: the item and its grants are removed; the live process keeps its copy until the next publish, which then fails while a rule still names it." Publish process → "Replaces the domain's published process; if publish-time validation fails, the domain is left with none until a publish succeeds."; when P20 finds any, first: "⚠️ This publish removes {n} live action(s): {names}. Their buttons disappear from records at once." Run → "Writes the record now; tasks are queued; cannot be undone by this tool." Run, P3: when `caller_state` sets the stage attribute or a field a precondition reads, add "Unsaved values decide whether this action is offered and whether its checks pass."
 
 **Plain words** (visible summary and All settings only; Markdown preview and JSON keep exact names)
 
@@ -394,7 +394,7 @@ Errors: 404 `NOT_FOUND` (gone or not viewable); 403 `ACCESS_DENIED` `action.dele
 | `target_domain is required.` / `Domain must be published before its process.` / `One process per domain constraint violated.` | Fix the process or domain (skills `manage-process`, `manage-domain`) |
 | 403 `You do not have the process.publish, form.publish permissions.` | Stop |
 
-A rule set saved but not published on its own is still listed in `data.rule_sets`, the publish succeeds, and every run then returns `action_no_longer_valid` (P1, O3).
+A rule set saved but not published on its own is still listed in `data.rule_sets`, the publish succeeds, and every run then returns `action_no_longer_valid` (P1, O3). An action no saved rule names any more leaves the live process: check before the card (P20, Go live step 8).
 
 ### run
 
@@ -470,7 +470,12 @@ One question round, one validated card and one save per tab, in this order; no t
 8. ⚠️ **Publish the process.**
    1. Find the process slug (ask, or `config-item_process` `list` with `search`). If an action of this process is known to hold a derived `_expands`, show no card (P18) and offer that action's update first.
    2. Check for a record at the action's from-stage to test on (`operation_core-data` `read`); say on the card whether one exists (P13).
-   3. ⚠️ Card → `publish_process`. → Review card (render, then wait). Then check `data.failed`; on success confirm that `data.rule_sets` lists the rule set from step 7, and that every listed rule set was published on its own (P1, O3). Report the version. STOP.
+   3. **Dropped-button check (P20),** before every process publish. Publish picks the actions to copy from the **saved** rules, published or not, so a saved change that no longer names an action takes its live button away, even though the published rules still offer it.
+      - **Live now:** `config-item_process` `get_by_slug` the process and `list_publications` `{ process_slug }`. `published_area` `null` → no live publication: say "first publish", nothing to compare. Otherwise the live publication is the newest entry with `status` `complete` whose `domain` is the process's `target_domain`; take its `component_manifest.actions`. The answer can be cut to the newest entries and has no paging: no such entry shown → say that the check couldn't run, never that nothing is dropped.
+      - **After the publish:** every action slug in the `output` array (a slug, or `{ slug }`) of every `action_selection` rule in **all** the saved rule sets of the domain, enabled or not (`config-item_rule-set` `list` with `fetchType` `list`; a cut answer → read the rest with `fetchType` `paginated`: a rule set not read looks like a dropped action).
+      - In the first and not in the second = **dropped**. Name each one and ask before the card: **not intended** → put it back in the saved rule set (`manage-rule-set`) and check again; **intended** → publish the changed rule set first, then the process, keeping the action on the card without asking again (also when the user already asked to turn that action off); **publish anyway** → the card carries the warning.
+      - No read returns a rule set's published rules, so never say whether they still offer a dropped action. Before naming one, `list` the rule sets with `include_locked: true`: locked rows → say that a rule set the user can't open may still name it.
+   4. ⚠️ Card → `publish_process`. → Review card (render, then wait). Then check `data.failed`; on success confirm that `data.rule_sets` lists the rule set from step 7, and that every listed rule set was published on its own (P1, O3). Report the version. STOP.
 9. **Trial run** (reads, no card; P14): `run` with `dry_run: true` on the test record, then `operation_process-engine` `validate` with `stage` = the record's current stage. A passing dry run is not proof: it skips the validity check (O8) and every save-enforced rule, so with a changed value a limit still looks bypassed (P19). To prove a lock, offer a real run on a test record over the limit with a lower value in `caller_state` (its own ⚠️ card, which says that the action goes through if the lock is missing); expect `persist_failed` with the lock's message. Report both. STOP.
 10. ⚠️ **Run** → "Run an action", from step 3.
 
@@ -483,7 +488,7 @@ One question round, one validated card and one save per tab, in this order; no t
 
 ### Diagnose `action_no_longer_valid` (P16; reads only, in order)
 1. `get_by_slug` the requested slug → 404: unknown or misspelled; offer close matches (`list` `search`).
-2. `operation_process-engine` `resolve` the record → its `stage` and `actions[]` (the offered actions that exist in the publication): show them. The action not listed → not offered at this stage, or not in the publication.
+2. `operation_process-engine` `resolve` the record → its `stage` and `actions[]` (the offered actions that exist in the publication): show them. The action not listed → look for its slug in the same answer's `component_manifest.actions`: there → not offered for this record at this stage; not there → not in the publication: the last process publish found no saved rule naming it (P20). Put it back in a saved rule when none names it (`manage-rule-set`), then publish the process (Go live step 8); correcting the rule set alone doesn't bring the button back.
 3. `actions[]` empty on every record, or right after a first publish → the rule set isn't published (P1).
 Say which case it is; never guess.
 
@@ -516,6 +521,7 @@ Say which case it is; never guess.
 
 - **Edits reach runs only after a process publish** (§14.1); `enabled` is not read by runs or publish (§14.2).
 - **Rule set publish (P1, O3):** a saved but unpublished rule set is listed by `publish_process`, the publish succeeds, and every run returns `action_no_longer_valid`.
+- **A process publish can drop a live button (P20):** it copies only the actions the saved rules name, so an unpublished rule-set change can remove another action's button.
 - **Preconditions need `left` to run** (§6.3, §14.12): an entry saved with `attribute` alone is never met; a `block` one refuses every run.
 - **`caller_state` order (P2, O1):** laid over before visibility and preconditions; not a security boundary.
 - **A limit without a lock is bypassed (P19):** a lower value sent with the run passes the precondition and a save-enforced limit rule, and is saved.
