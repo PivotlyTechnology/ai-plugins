@@ -12,7 +12,7 @@ category: core
 
 A domain is a config item (`item_type: "domain"`) whose `cfg_data` declares an entity type: its attributes, indexes, history and system access. This skill authors domains, publishes them, restores column backups, reads publish attempts and published information, and runs both deletes, all through the one MCP tool `config-item_domain`.
 
-`§` numbers cite the domain REST API reference (`doc_revision` 2026-12-12). That doc is internal and is not shipped with this skill; everything needed is here. `K` ids are this skill's own rules, `T` ids the tool's rules, `S1` a rule shared by every config-item skill: they are skill policy, stated beside the platform facts they rest on.
+`§` numbers cite the domain REST API reference (`doc_revision` 2026-12-15-r2). That doc is internal and is not shipped with this skill; everything needed is here. `K` ids are this skill's own rules, `T` ids the tool's rules, `S1` a rule shared by every config-item skill: they are skill policy, stated beside the platform facts they rest on.
 
 ## Safety / confirmation policy
 
@@ -222,15 +222,15 @@ On request: settings as a two-column Markdown table (Setting | Value), markdown 
 
 Input: `{ operation, validate_schema_as?, args, confirm_irreversible? }`. Annotations: `readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: false`, `openWorldHint: true`; the per-operation classes are below.
 
-- **Results** are the raw API response (the envelopes in Shared mechanics). A non-2xx answer comes back as an error result with its `upstream_status` line and the body unchanged (T2). Read `error`, `status`, `message`, `error_code` and `details` on every result before the next call (§4).
+- **Results** are the raw API response (the envelopes in Shared mechanics), except that `list` and `list_published` return short rows unless `args.detail` is `full` (T8, K28). A non-2xx answer comes back as an error result with its `upstream_status` line and the body unchanged (T2). Read `error`, `status`, `message`, `error_code` and `details` on every result before the next call (§4).
 - **Only the listed keys.** `args` (and `args.data`, `args.parameters`) take only the keys the tool lists below; the tool refuses any other before calling, even where the API would ignore it.
-- **UUIDs in lower case.** The tool accepts lower-case UUIDs only in `data.id`, `data.parent_item_id`, `parameters.id` and `acl_grant.role_id`, where the doc accepts either case (§7.7): send them in lower case.
+- **UUIDs in lower case.** For `data.id`, `data.parent_item_id`, `parameters.id` and `acl_grant.role_id` the tool listing's pattern shows lower case only, while the tool itself takes either case, as the doc does (§7.7): send them in lower case.
 
 | Operation | Endpoint (§) | Takes (`args`) | Class |
 |---|---|---|---|
 | `get_by_slug` | §8.1 | `slug` | read |
 | `get` | §8.2 | `id` | read |
-| `list` | §8.3 | list parameters | read |
+| `list` | §8.3 | list parameters, `detail` | read |
 | `create` | §8.4 | `data`, `parameters`? | ⚠️ write (author) |
 | `update` | §8.5 | `id`, `data`, `parameters`? | ⚠️ write (author) |
 | `soft_delete` | §8.6 | `id` (+ `confirm_irreversible`) | ⚠️⚠️ irreversible |
@@ -242,7 +242,7 @@ Input: `{ operation, validate_schema_as?, args, confirm_irreversible? }`. Annota
 | `get_publication` | §9.6 | `id` (a publication id) | read |
 | `list_domain_publications` | §9.7 | `domain` | read |
 | `get_published_info` | §10.1 | `domain`, `version` | read |
-| `list_published` | §10.2 | `page`, `pageSize`, `search`, `activeOnly`, `include_locked` | read |
+| `list_published` | §10.2 | `page`, `pageSize`, `search`, `activeOnly`, `include_locked`, `detail` | read |
 | `delete_permanently` | §10.3 | `domain` (+ `confirm_irreversible`) | ⚠️⚠️ irreversible |
 | `validate_schema` | — | `validate_schema_as: "create"` + the `create` args | read, writes nothing |
 
@@ -275,6 +275,7 @@ Input: `{ operation, validate_schema_as?, args, confirm_irreversible? }`. Annota
 | `sortModel` | `[{ field, sort: asc \| desc }]` | `list` | default `createdAt` descending; fields below |
 | `filterModel` | `{ items?, logicOperator?, quickFilterValues?, quickFilterLogicOperator? }` or a bare array of items | `list` | items `{ field, operator, value? }` |
 | `activeOnly` | boolean or boolean text | `list_published` | `true` leaves out domains whose config item is disabled |
+| `detail` | `lightweight` \| `full` | `list`, `list_published` | the tool's own argument, never sent (T7); any other operation refuses it. `lightweight` (default) returns short rows, without definitions or columns, with `counts.attributes`; `full` returns whole rows, so send it with a small `pageSize` (K28) |
 | `parameters` | `{ id? }` (lower-case UUID) | `create` (id forbidden), `update` (must equal `args.id`), `soft_delete` (checked, not sent) | usually leave out |
 | `data` | object | `create`, `update` (needs); `soft_delete` (checked, never sent) | the item fields, below |
 
@@ -304,7 +305,7 @@ Boolean texts accepted by `unclassified`, `include_locked`, `activeOnly`: `true`
 
 - `get_by_slug` `{ "slug": "work_order" }` → `data` with `id`, `itemType`, `isDeleted`, `version`, `enabled`, `parentItemId`, `name`, `description`, `slug`, `fullPath`, `depth`, `cfgData`, `createdAt`, `createdBy`, `createdByIdentity`, `modifiedAt`, `modifiedBy`, `modifiedByIdentity`, `deletedAt`, `area`, `aclRequired`, `published_area`, `access` (§8.1).
 - `get` `{ "id": "<uuid>" }` → the same plus `publish_status`: the `status` of one attempt at the item's current `version` (`complete` also ends a failed attempt), absent when there is none (§8.2). It says nothing about the outcome: read `list_domain_publications`.
-- `list` → `data` = rows (`id`, `itemType`, `version`, `enabled`, `name`, `description`, `slug`, `fullPath`, `depth`, `cfgData`, `createdAt`, `createdBy`, `modifiedAt`, `modifiedBy`, `parentItemId`, `area`, `is_published`) and `pagination` `{ page, page_size, total_records }`. `is_published` is true when an attempt at the current version has status `complete`, so it does not prove success (§8.3). Disabled and unpublished domains are included.
+- `list` → `data` = rows and `pagination` `{ page, page_size, total_records }`. By default the rows are short (T8, K28): `id`, `slug`, `name`, `version` (the saved version), `enabled`, `area`, `modifiedAt` and `counts.attributes` (the number of attributes), and `meta.mcp_list_detail` says so. Whole rows (`id`, `itemType`, `version`, `enabled`, `name`, `description`, `slug`, `fullPath`, `depth`, `cfgData`, `createdAt`, `createdBy`, `modifiedAt`, `modifiedBy`, `parentItemId`, `area`, `is_published`) need `detail: "full"`. `is_published` (only in `detail: "full"` rows; K28 never relies on it) is true when an attempt at the current version has status `complete`, so it does not prove success (§8.3). Disabled and unpublished domains are included.
 - `published_area`: `null` when never published (or torn down); otherwise the area codes at the last publish. `access`: `can_view`, `can_edit`, `can_execute`, `can_publish`, `can_delete`, `can_manage`, `acl_required` for the caller.
 - Errors: 404 `NOT_FOUND` (no such domain, or one the caller may not view); 403 `ACCESS_DENIED` (restricted); 404 `Config item type mismatch: expected domain, got <item_type> not found` on `get` with another type's id.
 
@@ -365,7 +366,7 @@ Example (after the card and the typed slug): `{ "operation": "soft_delete", "arg
   - 400 `INVALID_PARAMETER` → the saved config can't be published as it stands; the message gives the reason (for example a field without `column_name`): fix it with `update`, then publish again, each its own gate.
   - 404 `NOT_FOUND` or `CFG_NOT_FOUND` → no domain with this slug, or one the user may not view: check the slug with `list` (K20).
   - 403 `ACCESS_DENIED` without `meta.restricted_by` (`domain.publish (and the item's resource ACL publish when restricted) is required`) → the user may not publish this domain: report the missing permission or grant (K20). Stop. A confirmed resend can be refused this way too: report it the same way.
-- **Success: 200** `Domain publish complete`. Read `meta.pub_id` (the publication record id), `meta.create_result` (`success` or `warning`), `meta.prune_result`, `meta["archive result"]` (the key has a space) and `data.response.result` (`success` or `warning`). `data.pub_id`, `data.statuses.*` are always `""` and `data.has_warnings` always `false`: ignore them. `data.response.data.publish.dvw_dependents` reports the dependent data view check (`checked`, `clean`, `additive`, `regressions`, `failed`, `refs_unknown`, `cycles_dropped`, `warnings[{ view_slug, depth, classification, detail }]`); regressions or a failed check make the publish a `warning`, never a failure; `dvw_dependents_recompiled` lists rebuilt data views.
+- **Success: 200** `Domain publish complete`. Read `meta.pub_id` (the publication record id), `meta.create_result` (`success` or `warning`), `meta.prune_result`, `meta["archive result"]` (the key has a space) and `data.response.result` (`success` or `warning`). `data.pub_id`, `data.statuses.*` are always `""` and `data.has_warnings` always `false`: ignore them. `data.response.data.publish.dvw_dependents` reports the dependent data view check (`checked`, `clean`, `additive`, `regressions`, `failed`, `refs_unknown`, `cycles_dropped`, `warnings[{ view_slug, depth, classification, detail }]`); regressions or a failed check make the publish a `warning`, never a failure; don't report a `refs_unknown` count as a problem with the domain (K14); `dvw_dependents_recompiled` lists rebuilt data views.
 - **No failure answers 200** (§9.1). Every failure is an HTTP error; Errors → next action lists them.
 - Publishing an unchanged config again adds a record, changes nothing else and answers 200.
 
@@ -397,8 +398,8 @@ Example: `{ "operation": "restore_backup", "args": { "id": "c4b2a1f0-5e6d-4a3b-8
 ### Published information: `get_published_info`, `list_published` (§10.1, §10.2)
 
 - `get_published_info` `{ "domain": "work_order", "version": 3 }` → `data.domainInfoCache` (`domain`, `domainCfg`, `version`, `enabled`, `colsAll`, `colTypes`, `notnullCols`, `tvcCols`, `fwwCols`, `fkResolverCfg`, `archiveEnabled`, `archiveMaxRecordVersions`, `archiveRetentionDays`, `xrefEnabled`, `uniqueCols`, `metaDataCols`, `trackVersions`, `multiTenant`, `dedupeEnabled`, `area`, …) and `data.domainSystemInfoCache[]` (one per system: `system`, `changeTrackingCols`, …). Only the currently published version answers; another gives 404 `Domain found in cache but version <N> not found. Available: <M>`; never published gives 404 `Domain not found in cache: <key>`. Backup columns never appear here. `createdAt` and `modifiedAt` are the platform's own timestamp text, whose form depends on server settings: don't assume the ISO 8601 form of the config-item reads (§10.1, §14).
-- `list_published` → `data.domainInfoList[]` (full rows with the keys above, or locked rows) and `pagination`. Rows ordered by domain key; `search` matches the domain key only. Find a domain's published `version` here before `get_published_info`.
-- `list_published` paging: with no `page` or `pageSize` it returns every row; either one turns paging on, the other defaulting (`page` 0, `pageSize` 25) (§5.2). Without `include_locked`, its rows include platform system datasets, disabled domains and domains whose config item was deleted; `activeOnly: true` leaves out domains whose config item is disabled, while rows without a config item stay (§10.2).
+- `list_published` → `data.domainInfoList[]` and `pagination`. By default the rows are short (T8, K28): `domain`, `version` (the live, published version), `enabled`, `area`, `modifiedAt`, `trackVersions`, `multiTenant`, `archiveEnabled`, `domain_name_singular` (from its definition) and `counts.attributes` (`null` for a platform system dataset), and `meta.mcp_list_detail` says so. Full rows with the keys above need `detail: "full"`; locked rows come as the doc gives them. Rows ordered by domain key; `search` matches the domain key only, and also returns keys that only contain it: take the row whose `domain` equals the key (K28). Find a domain's published `version` here before `get_published_info`.
+- `list_published` paging: with no `page` or `pageSize` it returns every row; either one turns paging on, the other defaulting (`page` 0, `pageSize` 25) (§5.2). To go through many published domains, send `pageSize` 100 and page on: an answer too long for the tool is cut to whole rows, and its note says how to continue. Its rows are short unless `detail` is `full` (K28). Without `include_locked`, its rows include platform system datasets, disabled domains and domains whose config item was deleted; `activeOnly: true` leaves out domains whose config item is disabled, while rows without a config item stay (§10.2).
 
 ### `delete_permanently` (⚠️⚠️, §10.3)
 
@@ -424,7 +425,7 @@ Example: `{ "operation": "validate_schema", "validate_schema_as": "create", "arg
 
 **Envelopes (§4).** Success `{ data, meta, status, error: false, message?, pagination? }`. Error `{ data: null, meta, status, error: true, message, details?, error_code? }`. Request-layer failures: 400, no `error_code`, `details` `[{ field, message, code }]`. A code can sit in `error_code`, inside `details` (`details.error_code` on `delete_permanently`; `details.error_detail` for `VERSION_BACKFILL_*`; the whole `details` string for `DVW_DEPENDENT_COMPILE_FAILED`), or only in the message. Database state codes (`22023`, `23505`, `23514`, `23502`, `P0001`, …) arrive in `error_code` with the status by class (`22`/`P0` → 400, `23`/`40` → 409).
 
-**Name styles are mixed; copy each as the source spells it.** Saves take and return snake_case (`cfg_data`, `item_type`, `full_path`, `parent_item_id`, `acl_required`); the reads `get_by_slug`, `get`, `list` return camelCase (`cfgData`, `itemType`, `fullPath`, `parentItemId`, `aclRequired`) beside snake_case `published_area`, `publish_status`, `is_published`; list parameters are camelCase (`fetchType`, `pageSize`, `slugContains`, `sortModel`) except `include_locked`; publication records and published information are camelCase (`createResult`, `colsAll`); backups are snake_case (`column_name`, `backup_column_name`); the publish `meta` has the key `archive result` with a space. Send `cfg_data` on a save even though a read returned `cfgData`.
+**Name styles are mixed; copy each as the source spells it.** Saves take and return snake_case (`cfg_data`, `item_type`, `full_path`, `parent_item_id`, `acl_required`); the reads `get_by_slug` and `get`, and `list`'s `detail: "full"` rows, return camelCase (`cfgData`, `itemType`, `fullPath`, `parentItemId`, `aclRequired`) beside snake_case `published_area`, `publish_status`, `is_published`; short list rows (K28) are camelCase too, except `domain_name_singular` in `list_published`; list parameters are camelCase (`fetchType`, `pageSize`, `slugContains`, `sortModel`) except `include_locked`; publication records and published information are camelCase (`createResult`, `colsAll`); backups are snake_case (`column_name`, `backup_column_name`); the publish `meta` has the key `archive result` with a space. Send `cfg_data` on a save even though a read returned `cfgData`.
 
 **`cfg_data` keys (§6.2).** Checked at save by the domain validator (also on an update that does not send `cfg_data`):
 
@@ -463,14 +464,22 @@ Example: `{ "operation": "validate_schema", "validate_schema_as": "create", "arg
 ### Find and read
 1. By name or words → `list` with `search`; by functional area → `list` with `area`; unclassified → `unclassified: true`.
 2. One domain → `get_by_slug` (slug) or `get` (id). Show name, slug, version, enabled, area, attributes in plain words (K7), and `published_area`.
-3. Published or not, and how → `list_domain_publications` and the K14 reading; the published shape → `list_published` with `search` = slug for its `version`, then `get_published_info`.
+3. Published or not → K28 below (`published_area`, never `is_published` or `list_domain_publications`); how a publish ended → `list_domain_publications` and the K14 reading; the published shape → `list_published` with `search` = slug, the row whose `domain` equals the slug, for its `version`, then `get_published_info`.
 4. **K26 · Locked rows.** Pass `include_locked` only when the user asks about domains they can't open. Show a locked row as "Restricted: you can't view it", with its name and area, and offer no action on it (§8.3, §10.2; T5).
+
+**K28 · Light lists, and "is X published"** (§5.2, §6.1, §8.1, §8.2, §8.3, §9.7, §10.1, §10.2; T7, T8):
+- **Rows are short by default.** `list` and `list_published` return only the keys T8 names (listed under each operation above), without definitions or columns, and the number of attributes in `counts.attributes` (`null` for a platform system dataset). That is enough to find a domain, or to say which domains exist or are published. Locked rows (K26) come as the doc gives them.
+- **One domain's definition** comes from `get_by_slug` (the saved one, `cfgData`) or `get_published_info` (the live one, `domainCfg`), never from a list. Send `detail: "full"` only when several whole definitions are needed at once, with a small `pageSize`.
+- **Two versions.** A `list` row's `version` is the saved version. A `list_published` row's `version` is the live one, which `get_published_info` takes. Never give one for the other.
+- **"Is X published?"** → `published_area` from `get_by_slug` or `get`: `null` means not published; anything else, `[]` included, means published (§6.1).
+- **When that read answers 404** (for example a domain whose config item was deleted, or a platform system dataset) → `list_published` with `search` set to the slug and `pageSize` 100. It is published when a row's `domain` equals the slug exactly: `search` also returns keys that only contain it. With no such row, and `pagination.total_records` larger than the rows read so far, read the next `page`. After the last one, say that no published domain with this slug was found; the 404 itself can also mean a wrong slug or a domain the user may not view (K20).
+- **Not from `is_published`** (it is only in `list`'s `detail: "full"` rows): it doesn't track what is live. **Not from `list_domain_publications`** either: it lists attempts, failed ones included, and doesn't mark the live one. It stays the source for how a publish ended (K14) and for a record left `pending` or `processing` (K16, K18).
 
 ### Create a domain
 The S1 slug check (the block under `create`) runs at step 3.
 1. **K11 · Gather:** the display name; the slug, proposed from the name in lowercase with underscores; the attributes (name, `data_type`, required?, unique?); the one-way flags; change history (`archive`, `archive_policy`). Ask only what is missing; never propose an attribute name ending `_bk` (K24) or a reserved name.
 2. Functional areas, if wanted: codes from `config-item_functional-area` `list_published` (K10).
-3. `pivotly_check_slug` `{ "slug": "<slug>" }` (S1). Then **K13 · A published domain of the same name:** `list_published` with `search` set to the slug (it searches the domain key; names are not searched); if a published domain with that key exists, say the new item will be validated against its published config and table (§6.9, §8.6).
+3. `pivotly_check_slug` `{ "slug": "<slug>" }` (S1). Then **K13 · A published domain of the same name:** `list_published` with `search` set to the slug (it searches the domain key; names are not searched); if a row's `domain` equals the slug (K28: `search` also returns keys that only contain it), say the new item will be validated against its published config and table (§6.9, §8.6).
 4. **K12 · Build the payload with the authoring conventions, shown on the card:** `column_name` = `name`; `triggers_version_change: true`; `default_conflict_resolution.code` `lww`. `track_versions`, `xref_enabled` and `dedupe_enabled` always sent, `false` unless asked, so every read reports the same value. `archive` always sent as chosen in K11 (`true` with `archive_policy`, or `false`), never left out: when it is absent, a publish builds the history table while the published information reads it as `false` (§6.2), and a permanent delete drops the history table only when the domain archives (§10.3). `multi_tenant` is left out unless the user asks for it: sending `false` is what makes it one-way, since `IMMUTABLE_MULTI_TENANT_FALSE` does not apply when the published config had no `multi_tenant` key (§6.9), and an absent key is read as `false` (§6.2). `domain_table_name` = slug; `domain_name_singular` = the display name.
 5. Validate, only if the live tool lists `validate_schema` (otherwise go to step 6): `validate_schema` with `validate_schema_as: "create"` and the exact `create` args. Rejected → fix mechanical issues yourself; a fix that changes a value the user gave or what they asked for: show it and ask first; values you can't know: ask. Validate again; after 3 rounds, stop and report. Passed → step 6.
 6. ⚠️ Preview the same payload: `create` card (K5, K7, K8, K9; warning "After publish, the slug and attribute data types can't change"; one "After publish, {flag} can't be set back to false" line for each of `track_versions`, `xref_enabled`, `dedupe_enabled` sent as `true`; "Multi-tenant can't be turned on after publish" when it sends `multi_tenant: false`; the S1 warning line when the check said `unknown`). The user requests a change → back to step 5. → Review card (render, then wait).
@@ -479,10 +488,10 @@ The S1 slug check (the block under `create`) runs at step 3.
 
 ### Update a domain
 **K15 · Before an update:**
-1. Read fresh: `get` (or `get_by_slug`) for `id`, current `slug`, `version`, `cfgData`; check the publication state with `list_domain_publications`.
+1. Read fresh: `get` (or `get_by_slug`) for `id`, current `slug`, `version`, `cfgData`, and `published_area`, which says whether the domain is published (K28); check its publish attempts with `list_domain_publications`.
 2. Item fields only (name, description, enabled, area): leave `cfg_data` out. Definition change: send the complete stored `cfg_data` (from `cfgData`) with the change applied, never a part of it (T6). The slug stays the current one; a new slug only while the domain was never published (§8.5).
 3. Definition change only, and only if the live tool lists `validate_schema`: run it as `create` with `args.data` = the update's `slug`, `item_type: "domain"` and that complete `cfg_data`. The platform runs the same checks on an update's `cfg_data` as on a create's (§6.2, §8.5); only the update itself reports the published-state rules (§6.9). Rejected → fix as in the create workflow; after 3 rounds, stop.
-4. **Published domain: the published-state check, before the card.** When the domain is published (it has published information, §6.9; `published_area` is not `null`), compare the change with the published config: `list_published` with `search` = the slug for its `version`, then `get_published_info` and its `domainCfg` (§10.1). Check §6.9's published-state rules:
+4. **Published domain: the published-state check, before the card.** When the domain is published (it has published information, §6.9; `published_area` is not `null`), compare the change with the published config: `list_published` with `search` = the slug, the row whose `domain` equals the slug (K28), for its `version`, then `get_published_info` and its `domainCfg` (§10.1). Check §6.9's published-state rules:
    - no `data_type` change on an existing `column_name` (`IMMUTABLE_DATA_TYPE`, `TYPE_CHANGE_NOT_ALLOWED`);
    - no slug change (`IMMUTABLE_SLUG`, §8.5);
    - `track_versions`, `xref_enabled` and `dedupe_enabled` not from a published `true` to `false`;
@@ -514,7 +523,7 @@ The S1 slug check (the block under `create`) runs at step 3.
 5. Call `publish` with `{ "slug": "<slug>" }` only, no `confirm_data_loss` (K23).
 6. 200 → report `data.response.result`, `meta.create_result` and any `dvw_dependents` warnings; then step 8.
 7. **K23 · 409 `DATA_LOSS_UNCONFIRMED`:** nothing was published. STOP. Show a ⚠️⚠️ card that names each `details.drops[]` entry and each `details.stranded_backups[]` entry in plain words: what is dropped, where it is kept (`<column_name>_bk`), what is lost for good (`system` drops, `replaces_backup`, stranded backups), with the facts of the data-loss refusal above; show the message lines too. Button "Publish with data loss ↗". → Review card (render, then wait). Only after a yes to that card: resend `{ "operation": "publish", "args": { "slug": "<slug>", "confirm_data_loss": true }, "confirm_irreversible": true }`. Never add either flag just to get past the refusal; confirm only what the 409 listed (a column that became a drop since is backed up without a new refusal). A "publish it anyway" from the user before that card → show the card first.
-8. **K14 · Did the publish work?** The publish's own answer says it: a 200 means it worked, and every failure answers an HTTP error (§9.1). Then `list_domain_publications` and the record whose `id` is the answer's `meta.pub_id` (`meta.p_pub_id` where a create-step failure gives one), with its `status`, `createResult`, `pruneResult` and `archiveResult`, in one of the §9.4 end states; when the answer gives neither id, name the published version and show that version's attempts. A refusal before the publish starts (§9.1 table A) writes no record. The published information (`get_published_info`) shows `colsAll`, `colTypes`, `notnullCols`, `uniqueCols` and the flags.
+8. **K14 · Did the publish work?** The publish's own answer says it: a 200 means it worked, and every failure answers an HTTP error (§9.1). Then `list_domain_publications` and the record whose `id` is the answer's `meta.pub_id` (`meta.p_pub_id` where a create-step failure gives one), with its `status`, `createResult`, `pruneResult` and `archiveResult`, in one of the §9.4 end states; when the answer gives neither id, name the published version and show that version's attempts. A refusal before the publish starts (§9.1 table A) writes no record. The published information (`get_published_info`) shows `colsAll`, `colTypes`, `notnullCols`, `uniqueCols` and the flags. Don't report a `refs_unknown` count in the answer's `dvw_dependents` as a problem with the domain: §9.1 names regressions or a failed check as what makes the publish a `warning`, and doesn't say what `refs_unknown` counts.
 
 ### Get a dropped column back (K25)
 1. "Can I get the dropped column back?" → `list_backups` `{ "slug": "<slug>" }`; show each row's column, backup name, type, state and `is_restorable`.
@@ -525,7 +534,7 @@ The S1 slug check (the block under `create`) runs at step 3.
 
 ### Delete the config item only (`soft_delete`, ⚠️⚠️)
 **K17 · The config-item delete.**
-1. Before the card: `id`, `slug`, `version` (`get` or `get_by_slug`; check `itemType` is `domain`), and whether it is published (`list_domain_publications`).
+1. Before the card: `id`, `slug`, `version` (`get` or `get_by_slug`; check `itemType` is `domain`), and whether it is published (`published_area` of the same read, K28).
 2. ⚠️⚠️ Card "Delete config item · {slug} v{n}", rows id, slug, version, published yes/no, warning "Permanent. The published domain and its records stay", and the text: "Deletes the config item and its access grants permanently. The published domain, its records, history, publication records and column backups stay; a new item with this slug is validated against the published configuration, and its publish treats columns the new configuration lacks as removed (backed up once the data loss is confirmed). To remove the published domain too, use delete_permanently." Button "Delete config item ↗". → Review card (render, then wait).
 3. **K3:** after the button, ask in chat for the slug to be typed. Call only when it matches exactly.
 4. Call `{ "operation": "soft_delete", "args": { "id": "<id>" }, "confirm_irreversible": true }`. A refusal naming `confirm_irreversible` → K1.
@@ -533,7 +542,7 @@ The S1 slug check (the block under `create`) runs at step 3.
 
 ### Delete the domain and all its data (`delete_permanently`, ⚠️⚠️)
 **K18 · The permanent delete.**
-1. Before the card: `get_by_slug` (it may 404 after a `soft_delete`); `list_published` with `search` = the slug and `get_published_info` (version, columns); `list_domain_publications` (a `pending` or `processing` record means it will be refused with `PUBLISH_IN_FLIGHT`: say so first).
+1. Before the card: `get_by_slug` (it may 404 after a `soft_delete`); `list_published` with `search` = the slug (the row whose `domain` equals the domain's key, K28, for its version) and `get_published_info` (columns); `list_domain_publications` (a `pending` or `processing` record means it will be refused with `PUBLISH_IN_FLIGHT`: say so first).
 2. ⚠️⚠️ Card "Permanently delete domain and its data", rows published version, columns, publications, mode (`published_domain`, or `unpublished_config_only` when never published). It lists what §10.3 removes: the published table with its records and backup columns, the read views, the history table when the domain archives, the cross-reference partitions when `xref_enabled` is on, objects that depend on them, and the published information, relationships, column backups, publication records, access grants and config item. It says "cannot be undone, every record is lost". Warning "Permanent. Removes every record, publication and column backup of this domain, its history when it archives, and objects that depend on its tables". Button "Delete permanently ↗". → Review card (render, then wait).
 3. **K3:** after the button, ask in chat for the domain name (the `domain` value, the slug) to be typed. Call only when it matches exactly.
 4. Call `{ "operation": "delete_permanently", "args": { "domain": "<slug>" }, "confirm_irreversible": true }`. A refusal naming `confirm_irreversible` → K1.
@@ -547,7 +556,7 @@ The S1 slug check (the block under `create`) runs at step 3.
 |---|---|
 | 400 `INVALID` `Validation failed` | List `details[]` by `path` in plain words; `rename_and_retry` → propose a new value (ask when it is the user's value); `drop_and_recreate` → this change needs a permanent delete and a new create: say so, never propose it lightly (⚠️⚠️, every record lost) |
 | 400 / 409 `22023` / `23505` on create | The slug is taken (another type / a domain): ask for another slug (S1 again), or, when the holder S1 names is a domain, offer to update that domain instead |
-| 409 `23514` on create, or on a new slug of a never-published domain | The slug must start with a lower-case letter: propose one and run S1 again. A slug starting with a digit passes `validate_schema` and is refused when stored (§6.1, §8.4, §8.5) |
+| `23514`: the slug starts with a digit. The tool refuses it before the call, in `validate_schema`, `create` and `update`; from the API it is a 409 | The slug must start with a lower-case letter: propose one and run S1 again (§6.1, §8.4, §8.5) |
 | 400 `IMMUTABLE_SLUG` | Published domains keep their slug: update with the current slug |
 | 400 `FA_NOT_PUBLISHED` | K10: look the area codes up again and ask |
 | 409 `CFG_ITEM_LOCKED` | Locked by configuration transport or a file import, as the message says; it is changed where it came from. Stop |
@@ -581,8 +590,9 @@ The S1 slug check (the block under `create`) runs at step 3.
 | "publish it", "make it live" | Publish a domain workflow (K16) |
 | "publish it anyway" after a data-loss refusal | K23's ⚠️⚠️ card, then the confirmed resend |
 | "did the publish work", "why did the publish fail" | K14: the publish answer, then `list_domain_publications` |
-| "which domains are published / live" | `list_published` (`activeOnly: true` leaves out domains whose config item is disabled; rows without a config item stay, §10.2) |
-| "what is live for this domain", "which columns are published" | `list_published` (version) → `get_published_info` |
+| "which domains are published / live" | `list_published` (`activeOnly: true` leaves out domains whose config item is disabled; rows without a config item stay, §10.2). The light rows answer it (K28) |
+| "is customer published", "is this domain live" | K28: `published_area` from `get_by_slug`; on a 404, `list_published` with `search` = the slug and the row whose `domain` equals it |
+| "what is live for this domain", "which columns are published" | `list_published` with `search` = the slug, the row whose `domain` equals the slug (K28), for its `version` → `get_published_info` |
 | "can I get the dropped column back" | `list_backups` → K25 |
 | "turn the domain off" | K2: update with `data.enabled: false` |
 | "put it in the Sales area" | K10: `config-item_functional-area` `list_published` → update with `data.area` |
@@ -604,10 +614,10 @@ The S1 slug check (the block under `create`) runs at step 3.
 - The data-loss check and the publish are separate: confirm only what the 409 listed.
 - A second publish started while another runs waits for its locks; whether it then completes is not settled (§14). Don't start two.
 - Slugs are matched exactly on `publish`, `list_backups`, `list_domain_publications`: send the stored lower-case slug.
-- `validate_schema` accepts only `validate_schema_as: "create"`; an update's definition is checked as a create (K15). It doesn't check the published-state rules or the storage slug rule: a slug starting with a digit passes it and is refused with `23514` when stored.
-- UUIDs in `data.id`, `data.parent_item_id`, `parameters.id` and `acl_grant.role_id`: the tool accepts lower case only, where the doc accepts either case (§7.7). Send lower case.
+- `validate_schema` accepts only `validate_schema_as: "create"`; an update's definition is checked as a create (K15). It doesn't check the published-state rules. It does refuse a slug that starts with a digit, naming `23514`.
+- UUIDs in `data.id`, `data.parent_item_id`, `parameters.id` and `acl_grant.role_id`: the tool listing's pattern shows lower case only, while the tool itself takes either case, as the doc does (§7.7). Send lower case.
 - `delete_permanently` lower-cases and trims `domain` but does not turn `-` into `_`, unlike `get_published_info` (§10.1, §10.3).
-- `list_published` without `page` or `pageSize` returns every row (§5.2).
+- `list_published` without `page` or `pageSize` returns every row (§5.2). To go through many published domains, send `pageSize` 100 and page on: an answer too long for the tool is cut to whole rows, and its note says how to continue.
 - Published information's `createdAt` / `modifiedAt` are the platform's own timestamp text, whose form depends on server settings: don't assume the ISO 8601 form of the config-item reads (§10.1, §14).
 - The tool's published list of boolean texts says "any case", while its schema pattern lists the lower-case forms only: send JSON booleans.
 - The inner shapes of `createResponse`, `createChanges`, `createLog`, `prune*` and `archive*` in publication records are not documented: read them, don't rely on them (§14).
